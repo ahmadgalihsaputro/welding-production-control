@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma.js'
 import { hasCompletedSource } from './queue.js'
+import { applyStockMovement } from './stock.js'
+import { resolveSupplierLine } from './materialScan.js'
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
@@ -162,10 +164,11 @@ export async function createSupplierQueueRequest(
   code: string,
   actor: ScanActor,
   note?: string,
-): Promise<ScanResult<{ id: string; code: string; partNumber: string; pcsPerBox: number }>> {
+): Promise<ScanResult<{ id: string; code: string; partNumber: string; pcsPerBox: number; line: string | null }>> {
   const trimmed = code.trim()
   let partNumber = trimmed.toUpperCase()
   let qty: number | undefined
+  let payloadLine: unknown
   if (trimmed.startsWith('{')) {
     try {
       const payload: unknown = JSON.parse(trimmed)
@@ -173,6 +176,7 @@ export async function createSupplierQueueRequest(
         const record = payload as Record<string, unknown>
         if (typeof record.partNumber === 'string') partNumber = record.partNumber.trim().toUpperCase()
         if (Number.isInteger(record.qty) && (record.qty as number) > 0) qty = record.qty as number
+        payloadLine = record.line
       }
     } catch {
       // Bukan JSON, dibaca sebagai part number polos.
@@ -180,7 +184,10 @@ export async function createSupplierQueueRequest(
   }
   if (!partNumber) return { ok: false, status: 400, message: 'Kode scan tidak valid.' }
 
-  const stock = await prisma.stockItem.findUnique({ where: { partNumber } })
+  const [stock, part] = await Promise.all([
+    prisma.stockItem.findUnique({ where: { partNumber } }),
+    prisma.productionPart.findUnique({ where: { partNumber } }),
+  ])
   if (!stock) {
     return {
       ok: false,
@@ -195,30 +202,48 @@ export async function createSupplierQueueRequest(
       message: `Antrian supplier hanya untuk Press Part, Child Part, Nut, dan Bolt. ${partNumber} adalah ${stock.category}.`,
     }
   }
+  const line = resolveSupplierLine(payloadLine, part?.line)
   const quantity = qty ?? (stock.packaging > 0 ? stock.packaging : 1)
   const requestCode = `SQ-${randomUUID()}`
-  const request = await prisma.$transaction(async (tx) => {
-    const created = await tx.materialRequest.create({
-      data: {
-        code: requestCode,
-        kind: 'receiving',
+  try {
+    const request = await prisma.$transaction(async (tx) => {
+      const created = await tx.materialRequest.create({
+        data: {
+          code: requestCode,
+          kind: 'receiving',
+          partNumber,
+          boxes: 1,
+          pcsPerBox: quantity,
+          destination: 'Supplier',
+          line,
+          stockMovedAtScan: true,
+          requester: actor.name,
+          note: note ?? `Kanban ${partNumber} diambil dari store.`,
+          status: 'waiting',
+        },
+      })
+      await applyStockMovement(tx, {
         partNumber,
-        boxes: 1,
-        pcsPerBox: quantity,
-        destination: 'Supplier',
-        requester: actor.name,
-        note: note ?? `Kanban ${partNumber} menunggu masuk stok.`,
-        status: 'waiting',
-      },
+        delta: -quantity,
+        type: 'Supply Issue',
+        reference: requestCode,
+        user: actor.name,
+      })
+      await tx.auditLog.create({
+        data: {
+          title: `Scan kanban supplier ${partNumber}`,
+          detail: `${quantity} pcs diambil dari store · ${line ?? 'line belum diisi'} · ${requestCode} · ${actor.name}`,
+          type: 'inventory',
+          line,
+        },
+      })
+      return created
     })
-    await tx.auditLog.create({
-      data: {
-        title: `Scan kanban supplier ${partNumber}`,
-        detail: `${quantity} pcs masuk antrian supplier · ${requestCode} · scanner ${actor.name}`,
-        type: 'inventory',
-      },
-    })
-    return created
-  })
-  return { ok: true, value: request }
+    return { ok: true, value: request }
+  } catch (error) {
+    if (error instanceof Error && /stok/i.test(error.message)) {
+      return { ok: false, status: 409, message: error.message }
+    }
+    throw error
+  }
 }

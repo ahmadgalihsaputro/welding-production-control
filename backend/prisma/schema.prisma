@@ -298,6 +298,8 @@ model MaterialRequest {
   pcsPerBox   Int
   status      String   @default("waiting")
   destination String
+  line        String?
+  stockMovedAtScan Boolean @default(false)
   note        String?
   createdAt   DateTime @default(now())
   requester   String

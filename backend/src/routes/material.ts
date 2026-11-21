@@ -129,7 +129,9 @@ router.patch('/requests/:id/status', requireRole('leader', 'admin'), async (req:
 
     const kind = request.kind as MaterialKind
     const shouldMoveStock =
-      closedStatuses.has(body.status) && !closedStatuses.has(request.status)
+      closedStatuses.has(body.status) &&
+      !closedStatuses.has(request.status) &&
+      !request.stockMovedAtScan
 
     const updated = await prisma.$transaction(async (tx) => {
       if (!shouldMoveStock) {

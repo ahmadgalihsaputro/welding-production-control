@@ -46,6 +46,9 @@ export interface MaterialRequestRecord {
   boxes: number
   pcsPerBox: number
   destination: string
+  line?: string | null
+  qty?: number
+  stockMovedAtScan?: boolean
   requester: string
   note: string | null
   status: string

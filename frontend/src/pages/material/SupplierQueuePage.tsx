@@ -98,8 +98,9 @@ export function SupplierQueuePage() {
           : result.destination === 'assy'
             ? 'Antrian Assy'
             : 'Antrian Sub Assy'
-      const quantity = result.request.boxes * result.request.pcsPerBox
-      setNotice(`${result.request.partNumber} · ${formatNumber(quantity)} pcs masuk ${destination} via ${result.device} (${result.request.code}).`)
+      const quantity = result.request.qty ?? (result.request.boxes ?? 0) * (result.request.pcsPerBox ?? 0)
+      const line = result.request.line ? ` · ${result.request.line}` : ''
+      setNotice(`${result.request.partNumber}${line} · ${formatNumber(quantity)} pcs masuk ${destination} via ${result.device} (${result.request.code}).`)
       setCode('')
       codeRef.current?.focus()
       await loadData()
@@ -116,15 +117,15 @@ export function SupplierQueuePage() {
     try {
       const quantity = request.boxes * request.pcsPerBox
       if (!(await confirm({
-        title: 'Masukkan stok kanban?',
-        message: `${formatNumber(quantity)} pcs ${request.partNumber} dari ${request.code} akan ditambahkan ke Store dan tercatat di Mutasi Stok.`,
-        confirmLabel: 'Masukkan Stok',
+        title: 'Selesaikan pengambilan kanban?',
+        message: `${formatNumber(quantity)} pcs ${request.partNumber} dari ${request.code} sudah dikurangi dari Store saat scan. Tandai selesai tanpa mutasi stok tambahan?`,
+        confirmLabel: 'Tandai Selesai',
       }))) return
 
       setError('')
       setNotice('')
       await updateMaterialRequestStatus(request.id, 'received')
-      setNotice(`${request.code} selesai. Stok ${request.partNumber} bertambah ${formatNumber(quantity)} pcs.`)
+      setNotice(`${request.code} selesai. ${formatNumber(quantity)} pcs ${request.partNumber} sudah tercatat keluar dari Store saat scan.`)
       await loadData()
     } catch (stockError) {
       setError(describeApiError(stockError, 'Gagal memasukkan stok.'))
@@ -143,6 +144,11 @@ export function SupplierQueuePage() {
           <span className="cell-sub">{request.code}</span>
         </div>
       ),
+    },
+    {
+      key: 'line',
+      header: 'Line tujuan',
+      render: (request) => request.line ?? '—',
     },
     {
       key: 'category',
@@ -175,7 +181,7 @@ export function SupplierQueuePage() {
           disabled={processingId !== null}
           onClick={() => void putIntoStock(request)}
         >
-          Masukkan Stok
+          Tandai Selesai
         </Button>
       ),
     },
@@ -186,7 +192,7 @@ export function SupplierQueuePage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Antrian Supplier"
-        subtitle="Hasil scan scanner masuk ke sini otomatis. Tekan Masukkan Stok pada tiap kanban untuk menambah saldo Store dan catatan Mutasi Stok."
+        subtitle="Hasil scan scanner masuk ke sini otomatis. Stok Store dikurangi dan dicatat sebagai Supply Issue saat scan; tekan Tandai Selesai tanpa mutasi tambahan."
         meta={<span className="page-meta__item"><Truck size={12} /> {requests.length} kanban menunggu</span>}
         actions={
           <Button variant="secondary" leftIcon={<RefreshCw size={15} />} loading={loading} onClick={() => void loadData()}>
@@ -287,7 +293,7 @@ export function SupplierQueuePage() {
         <div className="section-head">
           <div>
             <h2 className="section-title">Menunggu masuk stok</h2>
-            <p className="section-sub">Satu baris = satu kanban hasil scan. Tombol Masukkan Stok tersedia di setiap baris.</p>
+            <p className="section-sub">Satu baris = satu kanban hasil scan. Tombol Tandai Selesai tersedia di setiap baris.</p>
           </div>
           <Badge tone="orange">{requests.length} kanban</Badge>
         </div>
