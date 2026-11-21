@@ -219,7 +219,9 @@ export function ProductionAllocationPage() {
     setMessage('Mengalokasikan permintaan…')
     const result = await allocateRequest(id, shift, user.role)
     if (!result.ok) {
-      setMessage(result.error ?? 'Permintaan gagal dialokasikan.')
+      setMessage(
+        `${result.error ?? 'Permintaan gagal dialokasikan.'}${result.suggestedShift ? ` Gunakan Shift ${result.suggestedShift}.` : ''}`,
+      )
       return
     }
     setMessage(

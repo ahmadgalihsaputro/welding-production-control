@@ -11,7 +11,7 @@ import {
 import { useAuth } from './AuthContext'
 import { usePreferences } from './PreferencesContext'
 import { useShiftConfig } from './ShiftConfigContext'
-import { describeApiError } from '../lib/api'
+import { ApiError, describeApiError } from '../lib/api'
 import {
   allocateProductionRequest,
   loadProductionState,
@@ -53,7 +53,13 @@ interface QueueContextValue extends QueueState {
     id: string,
     targetShift: ShiftNumber,
     role: Role,
-  ) => Promise<{ ok: boolean; item?: QueueItem; generatedSubAssy?: number; error?: string }>
+  ) => Promise<{
+    ok: boolean
+    item?: QueueItem
+    generatedSubAssy?: number
+    error?: string
+    suggestedShift?: ShiftNumber
+  }>
   printKanban: (
     id: string,
     operator: string,
@@ -191,9 +197,17 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         ).length
         return { ok: true, item, generatedSubAssy }
       } catch (error) {
+        const details = error instanceof ApiError ? error.details : undefined
+        const suggested =
+          details && typeof details === 'object' && 'suggestedShift' in details
+            ? Number(Reflect.get(details, 'suggestedShift'))
+            : undefined
+        const suggestedShift: ShiftNumber | undefined =
+          suggested === 1 ? 1 : suggested === 2 ? 2 : undefined
         return {
           ok: false,
           error: describeApiError(error, t('Permintaan gagal dialokasikan.', 'Request failed to allocate.')),
+          suggestedShift,
         }
       }
     },

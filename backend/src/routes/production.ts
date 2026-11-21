@@ -5,6 +5,11 @@ import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
 import { createQueueItemsForRequest } from '../lib/queue.js'
+import {
+  AllocationConflictError,
+  chooseAllocationShift,
+  type ShiftNumber,
+} from '../lib/allocation.js'
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
@@ -71,8 +76,14 @@ router.get('/requests', authenticate, async (req, res, next) => {
 })
 
 const allocateSchema = z.object({
-  targetShift: z.number().int().min(1).max(2),
+  targetShift: z.number().int().min(1).max(2).optional(),
 })
+
+function shiftNumberFromName(name: string): ShiftNumber | undefined {
+  if (/^shift\s*1$/i.test(name)) return 1
+  if (/^shift\s*2$/i.test(name)) return 2
+  return undefined
+}
 
 router.post(
   '/requests/:id/allocate',
@@ -93,23 +104,84 @@ router.post(
       })
       if (!part) return res.status(400).json({ message: 'Part not found.' })
 
+      const [shiftRows, queueItems] = await Promise.all([
+        prisma.shiftConfig.findMany({ where: { active: true } }),
+        prisma.queueItem.findMany({
+          where: {
+            line: part.line,
+            status: { not: 'complete' },
+            targetShift: { in: [1, 2] },
+          },
+          select: { partNumber: true, targetShift: true, taken: true, printedQty: true },
+        }),
+      ])
+      const shifts = shiftRows
+        .map((row) => ({ ...row, shift: shiftNumberFromName(row.name) }))
+        .filter((row) => row.shift !== undefined)
+        .map((row) => ({
+          shift: row.shift as ShiftNumber,
+          active: row.active,
+          workHours: row.workHours,
+          start: row.start,
+          end: row.end,
+          breakStart: row.breakStart,
+          breakEnd: row.breakEnd,
+        }))
+      const partNumbers = Array.from(
+        new Set([request.partNumber, ...queueItems.map((item) => item.partNumber)]),
+      )
+      const parts = await prisma.productionPart.findMany({
+        where: { partNumber: { in: partNumbers } },
+        select: { partNumber: true, cycleTime: true },
+      })
+      const cycleTimes = new Map(parts.map((row) => [row.partNumber, row.cycleTime]))
+
+      let decision
+      try {
+        decision = chooseAllocationShift({
+          shifts,
+          loads: queueItems
+            .filter((item) => item.targetShift)
+            .map((item) => ({
+              shift: item.targetShift as ShiftNumber,
+              remainingQty: Math.max(item.taken - (item.printedQty ?? 0), 0),
+              cycleTime: cycleTimes.get(item.partNumber) ?? null,
+            })),
+          newQty: request.qty,
+          newCycleTime: part.cycleTime ?? null,
+          requestedShift: (targetShift as ShiftNumber | undefined) ?? null,
+        })
+      } catch (error) {
+        if (error instanceof AllocationConflictError) {
+          return res.status(409).json({
+            message: error.message,
+            suggestedShift: error.suggestedShift,
+          })
+        }
+        throw error
+      }
+      const allocatedShift = decision.shift
+      const loadDetail = decision.loads
+        .map((load) => `Shift ${load.shift} ${Math.round(load.loadMinutes)}/${Math.round(load.capacityMinutes)} menit`)
+        .join(' · ')
+
       const queueItem = await prisma.$transaction(async (tx) => {
         const mainItem = await createQueueItemsForRequest(tx, {
           request,
           part,
-          targetShift,
+          targetShift: allocatedShift,
           sourceBarcodePayload: request.barcodePayload,
         })
 
         await tx.productionRequest.update({
           where: { id: request.id },
-          data: { status: 'allocated', targetShift },
+          data: { status: 'allocated', targetShift: allocatedShift },
         })
 
         await tx.auditLog.create({
           data: {
-            title: `Permintaan ${request.code} dialokasikan ke Shift ${targetShift}`,
-            detail: `${request.partNumber} · ${request.qty} pcs · alokasi master`,
+            title: `Permintaan ${request.code} dialokasikan ke Shift ${allocatedShift}`,
+            detail: `${request.partNumber} · ${request.qty} pcs · ${loadDetail}${decision.warnings.length ? ` · ${decision.warnings.join('; ')}` : ''}`,
             type: request.type,
             line: part.line,
             process: request.type === 'Sub_Assy' ? (request.process ?? part.process) : null,
@@ -119,7 +191,13 @@ router.post(
         return mainItem
       })
 
-      res.json({ ok: true, item: queueItem })
+      res.json({
+        ok: true,
+        item: queueItem,
+        targetShift: allocatedShift,
+        loads: decision.loads,
+        warnings: decision.warnings,
+      })
     } catch (error) {
       next(error)
     }
