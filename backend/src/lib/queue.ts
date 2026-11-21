@@ -8,6 +8,25 @@ export function shouldQueueDirectly(partType: string): boolean {
   return partType === 'Sub_Assy' || partType === 'Sub Assy'
 }
 
+export function productionScanRouting(partType: string): {
+  directQueue: boolean
+  status: 'allocated' | 'pending'
+  auditTitle: string
+} {
+  if (shouldQueueDirectly(partType)) {
+    return {
+      directQueue: true,
+      status: 'allocated',
+      auditTitle: 'Kanban Sub Assy langsung masuk antrean produksi',
+    }
+  }
+  return {
+    directQueue: false,
+    status: 'pending',
+    auditTitle: 'Permintaan produksi menunggu alokasi',
+  }
+}
+
 interface QueueRequestInput {
   partNumber: string
   model: string

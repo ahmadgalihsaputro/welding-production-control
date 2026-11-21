@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma.js'
-import { hasCompletedSource } from './queue.js'
+import {
+  createQueueItemsForRequest,
+  hasCompletedSource,
+  productionScanRouting,
+} from './queue.js'
 import { applyStockMovement } from './stock.js'
 import { resolveSupplierLine } from './materialScan.js'
 
@@ -132,28 +136,52 @@ export async function createProductionScanRequest(
     }
   }
 
-  const request = await prisma.productionRequest.create({
-    data: {
-      code: `SCAN-${randomUUID()}`,
-      barcodePayload: canonicalBarcode,
-      partNumber,
-      model,
-      type: part.type,
-      line: part.line,
-      process: part.type === 'Sub_Assy' ? part.process : null,
-      qty: barcode.qty,
-      sourceShift: barcode.shift,
-      status: 'pending',
-    },
-  })
-  await prisma.auditLog.create({
-    data: {
-      title: `Permintaan ${partNumber} menunggu alokasi`,
-      detail: `${partNumber} · ${barcode.qty} pcs · scan ${part.type} oleh ${actor.name}`,
-      type: part.type,
-      line: part.line,
-      process: part.type === 'Sub_Assy' ? part.process : null,
-    },
+  const partType = part.type as 'Assy' | 'Sub_Assy'
+  const routing = productionScanRouting(partType)
+  const request = await prisma.$transaction(async (tx) => {
+    const created = await tx.productionRequest.create({
+      data: {
+        code: `SCAN-${randomUUID()}`,
+        barcodePayload: canonicalBarcode,
+        partNumber,
+        model,
+        type: partType,
+        line: part.line,
+        process: partType === 'Sub_Assy' ? part.process : null,
+        qty: barcode.qty,
+        sourceShift: barcode.shift,
+        targetShift: routing.directQueue ? barcode.shift : null,
+        status: routing.status,
+      },
+    })
+    if (routing.directQueue) {
+      await createQueueItemsForRequest(tx, {
+        request: {
+          partNumber,
+          model,
+          type: partType,
+          process: partType === 'Sub_Assy' ? part.process : null,
+          sourceShift: barcode.shift,
+          qty: barcode.qty,
+          scannedAt: new Date(),
+          code: created.code,
+          barcodePayload: canonicalBarcode,
+        },
+        part: { line: part.line, process: part.process },
+        targetShift: barcode.shift,
+        sourceBarcodePayload: canonicalBarcode,
+      })
+    }
+    await tx.auditLog.create({
+      data: {
+        title: `${routing.auditTitle} · ${partNumber}`,
+        detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}`,
+        type: partType,
+        line: part.line,
+        process: partType === 'Sub_Assy' ? part.process : null,
+      },
+    })
+    return created
   })
   return { ok: true, value: request }
 }

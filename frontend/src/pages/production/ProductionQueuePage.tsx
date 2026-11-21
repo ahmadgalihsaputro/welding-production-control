@@ -444,10 +444,15 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             <strong>{t('Antrian', 'Queue')} {type} {t('kosong', 'empty')}</strong>
             <p>
               {queue.length === 0
-                ? t(
-                    `Belum ada box yang menunggu. Antrian akan terisi otomatis saat Supply melakukan scan kanban ${type}.`,
-                    `No boxes waiting yet. The queue will fill automatically when Supply scans the ${type} kanban.`,
-                  )
+                ? type === 'Sub Assy'
+                  ? t(
+                      'Belum ada box yang menunggu. Kanban Sub Assy masuk antrean langsung saat scan.',
+                      'No boxes waiting yet. Sub Assy kanbans enter the queue directly on scan.',
+                    )
+                  : t(
+                      'Belum ada box yang menunggu. Kanban Assy masuk antrean setelah Admin mengalokasikan permintaan.',
+                      'No boxes waiting yet. Assy kanbans enter the queue after an admin allocates the request.',
+                    )
                 : t(
                     `Tidak ada antrian Sub Assy untuk line proses ${processFilter}.`,
                     `No Sub Assy queue for process line ${processFilter}.`,
