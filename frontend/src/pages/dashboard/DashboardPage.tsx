@@ -33,6 +33,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { Tabs } from '../../components/ui/Tabs'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import { quickActions } from '../../data/mock'
 import { getShiftNumberAt, getShiftProgressAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
@@ -89,6 +90,7 @@ function cumulative(values: number[]) {
 export function DashboardPage() {
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t, locale, formatDate, formatTime } = usePreferences()
+  const { shifts } = useShiftConfig()
   const navigate = useNavigate()
   const [trendView, setTrendView] = useState<'hourly' | 'cumulative'>('hourly')
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
@@ -121,8 +123,8 @@ export function DashboardPage() {
   const data = dashboard
   const kpi = data?.kpi
   const firstName = user?.name.split(' ')[0] ?? 'Operator'
-  const activeShift = getShiftNumberAt(now)
-  const shiftProgress = getShiftProgressAt(now)
+  const activeShift = getShiftNumberAt(now, shifts)
+  const shiftProgress = getShiftProgressAt(now, shifts)
   const queueType = activeWorkArea?.type ??
     (user?.role === 'operator_sub_assy' ? 'Sub Assy' : 'Assy')
   const queuePath = queueType === 'Assy' ? '/production/assy-queue' : '/production/queue'

@@ -370,6 +370,7 @@ export interface ShiftConfig {
   breakStart: string
   breakEnd: string
   active: boolean
+  workHours?: number
   operatorCount?: number
   maxOvertimeMinutes?: number
 }

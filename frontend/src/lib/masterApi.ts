@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { Role } from '../types'
+import type { Role, ShiftConfig } from '../types'
 
 export type UserStatus = 'active' | 'inactive'
 export type WorkAreaType = 'Assy' | 'Sub_Assy'
@@ -625,4 +625,29 @@ export function updateDevice(id: string, input: UpdateDeviceInput) {
 
 export function deleteDevice(id: string) {
   return api.delete<{ ok: boolean }>(`/users/devices/${encodeURIComponent(id)}`)
+}
+
+export interface ShiftConfigRecord extends ShiftConfig {
+  workHours: number
+  operatorCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type ShiftConfigInput = Pick<
+  ShiftConfigRecord,
+  'name' | 'start' | 'end' | 'breakStart' | 'breakEnd'
+> &
+  Partial<Pick<ShiftConfigRecord, 'workHours' | 'maxOvertimeMinutes' | 'operatorCount' | 'active'>>
+
+export function listShiftConfigs() {
+  return api.get<ShiftConfigRecord[]>('/master/shifts')
+}
+
+export function upsertShiftConfig(input: ShiftConfigInput) {
+  return api.post<ShiftConfigRecord>('/master/shifts', input)
+}
+
+export function patchShiftConfig(id: string, input: Partial<ShiftConfigInput>) {
+  return api.patch<ShiftConfigRecord>(`/master/shifts/${encodeURIComponent(id)}`, input)
 }

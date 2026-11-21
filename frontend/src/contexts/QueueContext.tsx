@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useAuth } from './AuthContext'
 import { usePreferences } from './PreferencesContext'
+import { useShiftConfig } from './ShiftConfigContext'
 import { describeApiError } from '../lib/api'
 import {
   allocateProductionRequest,
@@ -110,6 +111,7 @@ const QueueContext = createContext<QueueContextValue | null>(null)
 
 export function QueueProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
+  const { shifts } = useShiftConfig()
   const { t } = usePreferences()
   const [state, setState] = useState<QueueState>(initialState)
   const itemsRef = useRef<QueueItem[]>([])
@@ -153,7 +155,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       try {
         let sourceShift: ShiftNumber | undefined
         try {
-          sourceShift = getShiftNumberAt()
+          sourceShift = getShiftNumberAt(undefined, shifts)
         } catch {
           sourceShift = undefined
         }
@@ -171,7 +173,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [refresh, t],
+    [refresh, t, shifts],
   )
 
   const allocateRequest = useCallback(

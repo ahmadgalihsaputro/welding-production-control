@@ -7,41 +7,23 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { StatCard } from '../../components/ui/StatCard'
 import { useAuth } from '../../contexts/AuthContext'
 import { useQueue } from '../../contexts/QueueContext'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import {
-  readShiftConfigs,
   estimateProductionMinutes,
+  findShiftByNumber,
   getProductionResourceKey,
   shiftWorkMinutes,
   type CycleTimeConfig,
 } from '../../data/productionPlanning'
-import type { ShiftConfig, ShiftNumber } from '../../types'
+import type { ShiftNumber } from '../../types'
 import { formatNumber } from '../../lib/utils'
 import { describeApiError } from '../../lib/api'
 import { listBom, listParts, type ProductionPartRecord } from '../../lib/masterApi'
 
-interface ShiftPlanningConfig {
-  shifts: ShiftConfig[]
-  error: string
-}
-
-function readShiftPlanningConfig(): ShiftPlanningConfig {
-  try {
-    return {
-      shifts: readShiftConfigs(),
-      error: '',
-    }
-  } catch (error) {
-    return {
-      shifts: [],
-      error: error instanceof Error ? error.message : 'Konfigurasi shift gagal dibaca.',
-    }
-  }
-}
-
 export function ProductionAllocationPage() {
   const { user, activeLine } = useAuth()
   const { requests, items, allocateRequest } = useQueue()
-  const [planning] = useState(readShiftPlanningConfig)
+  const { shifts, error: shiftError } = useShiftConfig()
   const [message, setMessage] = useState('')
   const [parts, setParts] = useState<ProductionPartRecord[]>([])
   const [bomParents, setBomParents] = useState<Set<string>>(new Set())
@@ -116,8 +98,8 @@ export function ProductionAllocationPage() {
   const cycleTimes = new Map(
     cycles.map((item) => [item.partNumber, item.secondsPerPiece]),
   )
-  const shiftOne = planning.shifts.find((item) => item.id === 'sh-1')
-  const shiftTwo = planning.shifts.find((item) => item.id === 'sh-2')
+  const shiftOne = findShiftByNumber(shifts, 1)
+  const shiftTwo = findShiftByNumber(shifts, 2)
   const shiftOneMinutes = shiftOne?.active ? shiftWorkMinutes(shiftOne) : undefined
   const shiftTwoMinutes = shiftTwo?.active ? shiftWorkMinutes(shiftTwo) : undefined
   const itemsForLine = items.filter(
@@ -269,9 +251,9 @@ export function ProductionAllocationPage() {
         tersimpan di server, sehingga operator di perangkat lain melihat data yang sama.
       </Callout>
 
-      {planning.error && (
+      {shiftError && (
         <Callout tone="danger" title="Konfigurasi shift tidak tersedia">
-          {planning.error} Permintaan masih dapat dialokasikan manual setelah konfigurasi diperbaiki.
+          {shiftError} Permintaan masih dapat dialokasikan manual setelah konfigurasi diperbaiki.
         </Callout>
       )}
       {cycleError && (

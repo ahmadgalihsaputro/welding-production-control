@@ -18,6 +18,7 @@ import { SectionCard } from '../../components/ui/SectionCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import { getProductionDateForShift, getShiftNumberAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
 import { listParts } from '../../lib/masterApi'
@@ -31,6 +32,7 @@ export function AssyProductionPage() {
   const requestedJobId = searchParams.get('job') ?? ''
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t } = usePreferences()
+  const { shifts } = useShiftConfig()
   const productionLine = user?.productionLine ??
     (activeLine === 'Robot H' ? 'Robot H' : 'Robot G')
   const [schedules, setSchedules] = useState<ScheduleItem[]>([])
@@ -70,7 +72,7 @@ export function AssyProductionPage() {
       ),
     [schedules, productionLine, activeWorkArea?.type, activeWorkArea?.process, partProcesses],
   )
-  const activeShift = getShiftNumberAt()
+  const activeShift = getShiftNumberAt(undefined, shifts)
   const [jobId, setJobId] = useState(requestedJobId)
   const [ok, setOk] = useState(0)
   const [ng, setNg] = useState(0)
@@ -96,7 +98,7 @@ export function AssyProductionPage() {
     }
     let active = true
     loadShiftResults({
-      date: getProductionDateForShift(activeShift),
+      date: getProductionDateForShift(activeShift, undefined, shifts),
       line: productionLine,
       type: 'Assy',
     })
@@ -137,7 +139,7 @@ export function AssyProductionPage() {
     }
     setMessage(t('Menyimpan hasil shift ke server…', 'Saving shift results to server…'))
     try {
-      const date = getProductionDateForShift(activeShift)
+      const date = getProductionDateForShift(activeShift, undefined, shifts)
       await Promise.all([
         saveShiftResult({
           date,

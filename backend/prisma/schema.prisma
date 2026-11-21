@@ -404,6 +404,7 @@ model ShiftConfig {
   breakEnd           String
   workHours          Float    @default(0)
   maxOvertimeMinutes Int      @default(0)
+  operatorCount      Int      @default(0)
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt

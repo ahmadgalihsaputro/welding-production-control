@@ -4,6 +4,7 @@ import { RequireAuth } from './components/layout/RequireAuth'
 import { RoleGuard } from './components/layout/RoleGuard'
 import { AuthProvider } from './contexts/AuthContext'
 import { QueueProvider } from './contexts/QueueContext'
+import { ShiftConfigProvider } from './contexts/ShiftConfigContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { ConfirmationProvider } from './contexts/ConfirmationContext'
 import { PreferencesProvider } from './contexts/PreferencesContext'
@@ -53,6 +54,7 @@ export default function App() {
       <PreferencesProvider>
         <ConfirmationProvider>
         <AuthProvider>
+          <ShiftConfigProvider>
           <QueueProvider>
             <BrowserRouter>
             <Routes>
@@ -116,7 +118,8 @@ export default function App() {
             </Route>
           </Routes>
           </BrowserRouter>
-        </QueueProvider>
+          </QueueProvider>
+          </ShiftConfigProvider>
         </AuthProvider>
         </ConfirmationProvider>
       </PreferencesProvider>

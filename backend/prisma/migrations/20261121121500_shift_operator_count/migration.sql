@@ -1,0 +1,1 @@
+ALTER TABLE "ShiftConfig" ADD COLUMN "operatorCount" INTEGER NOT NULL DEFAULT 0;

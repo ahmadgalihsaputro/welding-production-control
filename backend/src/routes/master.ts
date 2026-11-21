@@ -1246,6 +1246,7 @@ const shiftSchema = z.object({
   breakEnd: z.string(),
   workHours: z.number().nonnegative().optional(),
   maxOvertimeMinutes: z.number().int().nonnegative().optional(),
+  operatorCount: z.number().int().nonnegative().optional(),
   active: z.boolean().optional(),
 })
 

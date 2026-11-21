@@ -13,6 +13,7 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { SectionCard } from '../../components/ui/SectionCard'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import { getProductionDateForShift, getShiftNumberAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
 import { listParts, type ProductionPartRecord } from '../../lib/masterApi'
@@ -22,6 +23,7 @@ export function SubAssyProductionPage() {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t } = usePreferences()
+  const { shifts } = useShiftConfig()
   const productionLine = user?.productionLine ??
     (activeLine === 'Robot H' ? 'Robot H' : 'Robot G')
   const [parts, setParts] = useState<ProductionPartRecord[]>([])
@@ -56,7 +58,7 @@ export function SubAssyProductionPage() {
       ),
     [parts, activeWorkArea?.type, activeWorkArea?.process],
   )
-  const activeShift = getShiftNumberAt()
+  const activeShift = getShiftNumberAt(undefined, shifts)
   const [partNumber, setPartNumber] = useState(
     () => availableParts[0]?.partNumber ?? '',
   )
@@ -76,7 +78,7 @@ export function SubAssyProductionPage() {
     }
     let active = true
     loadShiftResults({
-      date: getProductionDateForShift(activeShift),
+      date: getProductionDateForShift(activeShift, undefined, shifts),
       line: selectedPart.line,
       type: 'Sub Assy',
     })
@@ -115,7 +117,7 @@ export function SubAssyProductionPage() {
     }
     setMessage('Menyimpan hasil shift ke server…')
     try {
-      const date = getProductionDateForShift(activeShift)
+      const date = getProductionDateForShift(activeShift, undefined, shifts)
       await Promise.all([
         saveShiftResult({
           date,

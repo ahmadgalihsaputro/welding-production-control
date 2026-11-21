@@ -1,5 +1,5 @@
 import { getProductionParts } from './productionLines'
-import { shifts as defaultShifts } from './mock'
+import { getShiftConfigs } from './shiftConfigStore'
 import type {
   ProductionRequest,
   QueueItem,
@@ -7,7 +7,6 @@ import type {
   ShiftNumber,
 } from '../types'
 
-const SHIFT_CONFIG_KEY = 'wpc.shift-config.v1'
 const CYCLE_TIME_KEY = 'wpc.production-cycle-times.v2'
 const LEGACY_CYCLE_TIME_KEY = 'wpc.robot-g-cycle-times.v1'
 const WORKDAYS_KEY = 'wpc.workdays.v1'
@@ -174,33 +173,47 @@ export function estimateProductionMinutes(
 }
 
 export function readShiftConfigs(): ShiftConfig[] {
-  const raw = localStorage.getItem(SHIFT_CONFIG_KEY)
-  if (!raw) return defaultShifts.map((shift) => ({ ...shift }))
-  const parsed: unknown = JSON.parse(raw)
-  if (
-    !Array.isArray(parsed) ||
-    !parsed.every(
-      (shift) =>
-        shift &&
-        typeof shift === 'object' &&
-        typeof shift.id === 'string' &&
-        typeof shift.name === 'string' &&
-        typeof shift.start === 'string' &&
-        typeof shift.end === 'string' &&
-        typeof shift.breakStart === 'string' &&
-        typeof shift.breakEnd === 'string' &&
-        typeof shift.active === 'boolean',
-    )
-  ) {
-    throw new Error('Data shift tidak valid. Periksa konfigurasi Shift & Working Hours.')
-  }
-  validateShiftConfigs(parsed as ShiftConfig[])
-  return parsed as ShiftConfig[]
+  return getShiftConfigs()
 }
 
-export function saveShiftConfigs(configs: ShiftConfig[]): void {
-  validateShiftConfigs(configs)
-  localStorage.setItem(SHIFT_CONFIG_KEY, JSON.stringify(configs))
+export function shiftNumberFromConfig(shift: ShiftConfig): ShiftNumber | undefined {
+  if (shift.id === 'sh-1' || /^shift\s*1$/i.test(shift.name)) return 1
+  if (shift.id === 'sh-2' || /^shift\s*2$/i.test(shift.name)) return 2
+  return undefined
+}
+
+export function findShiftByNumber(shifts: ShiftConfig[], number: ShiftNumber): ShiftConfig | undefined {
+  return shifts.find((shift) => shiftNumberFromConfig(shift) === number)
+}
+
+export function validateShiftConfigs(configs: ShiftConfig[]): void {
+  const active = configs.filter((shift) => shift.active)
+  for (const shift of configs) {
+    const start = timeToMinutes(shift.start)
+    const end = timeToMinutes(shift.end)
+    const breakStart = timeToMinutes(shift.breakStart)
+    const breakEnd = timeToMinutes(shift.breakEnd)
+    if (start === end) throw new Error(`${shift.name}: jam mulai dan selesai tidak boleh sama.`)
+    if (
+      shift.active &&
+      breakStart !== breakEnd &&
+      Array.from({ length: 1440 }, (_, minute) => minute).some(
+        (minute) =>
+          timeInRange(minute, breakStart, breakEnd) &&
+          !timeInRange(minute, start, end),
+      )
+    ) {
+      throw new Error(`${shift.name}: jam istirahat harus berada di dalam jam shift.`)
+    }
+  }
+  for (let minute = 0; minute < 1440; minute += 1) {
+    const activeCount = active.filter((shift) =>
+      timeInRange(minute, timeToMinutes(shift.start), timeToMinutes(shift.end)),
+    ).length
+    if (activeCount > 1) {
+      throw new Error('Jam shift aktif saling tumpang tindih. Sesuaikan jadwal sebelum menyimpan.')
+    }
+  }
 }
 
 export function readWorkdays(): string[] {
@@ -246,39 +259,11 @@ function timeToMinutes(value: string): number {
   return hours * 60 + minutes
 }
 
-function validateShiftConfigs(configs: ShiftConfig[]): void {
-  const active = configs.filter((shift) => shift.active)
-  for (const shift of configs) {
-    const start = timeToMinutes(shift.start)
-    const end = timeToMinutes(shift.end)
-    const breakStart = timeToMinutes(shift.breakStart)
-    const breakEnd = timeToMinutes(shift.breakEnd)
-    if (start === end) throw new Error(`${shift.name}: jam mulai dan selesai tidak boleh sama.`)
-    if (
-      shift.active &&
-      breakStart !== breakEnd &&
-      Array.from({ length: 1440 }, (_, minute) => minute).some(
-        (minute) =>
-          timeInRange(minute, breakStart, breakEnd) &&
-          !timeInRange(minute, start, end),
-      )
-    ) {
-      throw new Error(`${shift.name}: jam istirahat harus berada di dalam jam shift.`)
-    }
-  }
-  for (let minute = 0; minute < 1440; minute += 1) {
-    const activeCount = active.filter((shift) =>
-      timeInRange(minute, timeToMinutes(shift.start), timeToMinutes(shift.end)),
-    ).length
-    if (activeCount > 1) {
-      throw new Error('Jam shift aktif saling tumpang tindih. Sesuaikan jadwal sebelum menyimpan.')
-    }
-  }
-}
-
-export function getShiftNumberAt(date = new Date()): ShiftNumber | undefined {
+export function getShiftNumberAt(
+  date = new Date(),
+  shifts: ShiftConfig[] = readShiftConfigs(),
+): ShiftNumber | undefined {
   const minute = date.getHours() * 60 + date.getMinutes()
-  const shifts = readShiftConfigs()
   const shift = shifts.find((item) => {
     if (!item.active) return false
     const start = timeToMinutes(item.start)
@@ -301,16 +286,15 @@ export function getShiftNumberAt(date = new Date()): ShiftNumber | undefined {
     const dayName = workingDays[(workDate.getDay() + 6) % 7]
     return readWorkdays().includes(dayName)
   })
-  if (shift?.id === 'sh-1') return 1
-  if (shift?.id === 'sh-2') return 2
-  return undefined
+  return shift ? shiftNumberFromConfig(shift) : undefined
 }
 
 export function getProductionDateForShift(
   shiftNumber: ShiftNumber,
   date = new Date(),
+  shifts: ShiftConfig[] = readShiftConfigs(),
 ): string {
-  const shift = readShiftConfigs().find((item) => item.id === `sh-${shiftNumber}`)
+  const shift = findShiftByNumber(shifts, shiftNumber)
   if (!shift) return localDateKey(date)
   const minute = date.getHours() * 60 + date.getMinutes()
   const start = timeToMinutes(shift.start)
@@ -321,10 +305,13 @@ export function getProductionDateForShift(
   return localDateKey(productionDate)
 }
 
-export function getShiftProgressAt(date = new Date()): number | undefined {
-  const shiftNumber = getShiftNumberAt(date)
+export function getShiftProgressAt(
+  date = new Date(),
+  shifts: ShiftConfig[] = readShiftConfigs(),
+): number | undefined {
+  const shiftNumber = getShiftNumberAt(date, shifts)
   if (!shiftNumber) return undefined
-  const shift = readShiftConfigs().find((item) => item.id === `sh-${shiftNumber}`)
+  const shift = findShiftByNumber(shifts, shiftNumber)
   if (!shift) return undefined
 
   const currentMinute = date.getHours() * 60 + date.getMinutes()
@@ -354,6 +341,9 @@ function localDateKey(date: Date): string {
 }
 
 export function shiftWorkMinutes(shift: ShiftConfig): number {
+  if (shift.workHours && shift.workHours > 0) {
+    return shift.workHours * 60 + Math.max(0, shift.maxOvertimeMinutes ?? 0)
+  }
   const start = timeToMinutes(shift.start)
   const end = timeToMinutes(shift.end)
   const breakStart = timeToMinutes(shift.breakStart)

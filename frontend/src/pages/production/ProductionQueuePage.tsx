@@ -25,6 +25,7 @@ import askaLogo from '../../assets/aska_icon.png'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { useQueue } from '../../contexts/QueueContext'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import { formatNumber } from '../../lib/utils'
 import {
   getProductionPart,
@@ -64,13 +65,14 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t } = usePreferences()
+  const { shifts } = useShiftConfig()
   const { items, audit, printKanban, moveItem, cyclePriority } = useQueue()
   const isAdmin = user?.role === 'admin'
   const userLine: RobotLine = user?.productionLine ??
     (user?.line.includes('Robot H') ? 'Robot H' : 'Robot G')
   const activeShift = user?.shiftMode
     ? user.currentShift ?? undefined
-    : getShiftNumberAt()
+    : getShiftNumberAt(undefined, shifts)
   const canOperateQueue = Boolean(
     user &&
       user.role !== 'admin' &&

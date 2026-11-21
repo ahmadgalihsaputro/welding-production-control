@@ -7,25 +7,33 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { StatCard } from '../../components/ui/StatCard'
 import { Toggle } from '../../components/ui/Toggle'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
-import { shifts as initialShifts } from '../../data/mock'
+import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import {
-  readShiftConfigs,
   readWorkdays,
-  saveShiftConfigs,
   saveWorkdays,
   shiftWorkMinutes,
+  validateShiftConfigs,
   workingDays,
 } from '../../data/productionPlanning'
+import { describeApiError } from '../../lib/api'
+import {
+  patchShiftConfig,
+  upsertShiftConfig,
+  type ShiftConfigInput,
+} from '../../lib/masterApi'
 import type { ShiftConfig } from '../../types'
 
-function loadInitialShiftState(): { shifts: ShiftConfig[]; error: string } {
-  try {
-    return { shifts: readShiftConfigs(), error: '' }
-  } catch (error) {
-    return {
-      shifts: initialShifts.map((shift) => ({ ...shift })),
-      error: error instanceof Error ? error.message : 'Data shift gagal dibaca.',
-    }
+function toShiftInput(shift: ShiftConfig): ShiftConfigInput {
+  return {
+    name: shift.name,
+    start: shift.start,
+    end: shift.end,
+    breakStart: shift.breakStart,
+    breakEnd: shift.breakEnd,
+    workHours: shift.workHours ?? 0,
+    maxOvertimeMinutes: shift.maxOvertimeMinutes ?? 0,
+    operatorCount: shift.operatorCount ?? 0,
+    active: shift.active,
   }
 }
 
@@ -41,16 +49,18 @@ function loadInitialWorkdayState(): { workdays: string[]; error: string } {
 }
 
 export function ShiftsPage() {
-  const [shiftState, setShiftState] = useState(loadInitialShiftState)
+  const { shifts: savedShifts, error: loadShiftError, reload } = useShiftConfig()
+  const [shiftError, setShiftError] = useState('')
   const [workdayState, setWorkdayState] = useState(loadInitialWorkdayState)
   const [draftShifts, setDraftShifts] = useState<ShiftConfig[] | null>(null)
   const [draftWorkdays, setDraftWorkdays] = useState<string[] | null>(null)
   const [notice, setNotice] = useState('')
   const { confirm } = useConfirmation()
   const workdays = draftWorkdays ?? workdayState.workdays
-  const shifts = draftShifts ?? shiftState.shifts
+  const shifts = draftShifts ?? savedShifts
+  const shiftMessage = shiftError || loadShiftError
   const hasChanges =
-    JSON.stringify(shifts) !== JSON.stringify(shiftState.shifts) ||
+    JSON.stringify(shifts) !== JSON.stringify(savedShifts) ||
     JSON.stringify(workdays) !== JSON.stringify(workdayState.workdays)
   const availableMinutes = shifts
     .filter((shift) => shift.active)
@@ -77,9 +87,18 @@ export function ShiftsPage() {
     if (!confirmed) return
 
     try {
-      if (JSON.stringify(shifts) !== JSON.stringify(shiftState.shifts)) {
-        saveShiftConfigs(shifts)
-        setShiftState({ shifts, error: '' })
+      setShiftError('')
+      if (JSON.stringify(shifts) !== JSON.stringify(savedShifts)) {
+        validateShiftConfigs(shifts)
+        for (const shift of shifts) {
+          const saved = savedShifts.find((item) => item.id === shift.id)
+          if (!saved) {
+            await upsertShiftConfig(toShiftInput(shift))
+          } else if (JSON.stringify(saved) !== JSON.stringify(shift)) {
+            await patchShiftConfig(shift.id, toShiftInput(shift))
+          }
+        }
+        await reload()
         setDraftShifts(null)
       }
       if (JSON.stringify(workdays) !== JSON.stringify(workdayState.workdays)) {
@@ -89,10 +108,7 @@ export function ShiftsPage() {
       }
       setNotice('Perubahan shift dan hari kerja berhasil disimpan.')
     } catch (error) {
-      setShiftState((current) => ({
-        ...current,
-        error: error instanceof Error ? error.message : 'Perubahan shift gagal disimpan.',
-      }))
+      setShiftError(describeApiError(error, 'Perubahan shift gagal disimpan.'))
     }
   }
 
@@ -119,9 +135,9 @@ export function ShiftsPage() {
       />
 
       {notice && <Callout tone="success">{notice}</Callout>}
-      {shiftState.error && (
+      {shiftMessage && (
         <Callout tone="danger" title="Konfigurasi shift bermasalah">
-          {shiftState.error}
+          {shiftMessage}
         </Callout>
       )}
       {workdayState.error && (
