@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma.js'
+import { hasCompletedSource } from './queue.js'
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
@@ -109,19 +110,23 @@ export async function createProductionScanRequest(
     process: part.process,
     nextProcess: config.nextProcess,
   })
-  const [existingItem, existingRequest] = await Promise.all([
+  const [existingItem, existingRequest, completedBoxes] = await Promise.all([
     prisma.queueItem.findFirst({
       where: { barcodePayload: canonicalBarcode, status: { not: 'complete' } },
     }),
     prisma.productionRequest.findFirst({
       where: { barcodePayload: canonicalBarcode, status: 'pending' },
     }),
+    prisma.completedBox.findMany({
+      where: { sourceBarcodePayload: canonicalBarcode },
+      select: { sourceBarcodePayload: true },
+    }),
   ])
-  if (existingItem || existingRequest) {
+  if (existingItem || existingRequest || hasCompletedSource(completedBoxes)) {
     return {
       ok: false,
       status: 409,
-      message: `Kanban ${partNumber} · ${model} sedang diproses dan tidak dapat discan ulang.`,
+      message: `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`,
     }
   }
 

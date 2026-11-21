@@ -4,6 +4,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
+import { createQueueItemsForRequest } from '../lib/queue.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
 const router = Router()
@@ -91,65 +92,13 @@ router.post(
       })
       if (!part) return res.status(400).json({ message: 'Part not found.' })
 
-      const bom = await prisma.bomComponent.findMany({
-        where: { parentPartNumber: request.partNumber },
-      })
-      const componentParts = bom.length
-        ? await prisma.productionPart.findMany({
-            where: { partNumber: { in: bom.map((component) => component.componentPartNumber) } },
-          })
-        : []
-      const componentMap = new Map(componentParts.map((component) => [component.partNumber, component]))
-      const subComponents = bom.filter(
-        (component) => componentMap.get(component.componentPartNumber)?.type === 'Sub_Assy',
-      )
-
       const queueItem = await prisma.$transaction(async (tx) => {
-        const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
-        let no = (aggregate._max.no ?? 0) + 1
-
-        const mainItem = await tx.queueItem.create({
-          data: {
-            no,
-            partNumber: request.partNumber,
-            model: request.model,
-            type: request.type,
-            line: part.line,
-            process: request.type === 'Sub_Assy' ? (request.process ?? part.process) : null,
-            sourceShift: request.sourceShift,
-            targetShift,
-            kanban: request.code,
-            barcodePayload: request.barcodePayload,
-            taken: request.qty,
-            stock: 0,
-            time: request.scannedAt.toISOString(),
-            priority: 'normal',
-            status: 'waiting',
-          },
+        const mainItem = await createQueueItemsForRequest(tx, {
+          request,
+          part,
+          targetShift,
+          sourceBarcodePayload: request.barcodePayload,
         })
-
-        for (const component of subComponents) {
-          const componentPart = componentMap.get(component.componentPartNumber)!
-          no += 1
-          await tx.queueItem.create({
-            data: {
-              no,
-              partNumber: componentPart.partNumber,
-              model: request.model,
-              type: 'Sub_Assy',
-              line: componentPart.line,
-              process: componentPart.process,
-              sourceShift: request.sourceShift,
-              targetShift,
-              kanban: `AUTO-${request.code}-${componentPart.partNumber}`,
-              taken: request.qty * component.quantityPerAssy,
-              stock: 0,
-              time: request.scannedAt.toISOString(),
-              priority: 'normal',
-              status: 'waiting',
-            },
-          })
-        }
 
         await tx.productionRequest.update({
           where: { id: request.id },
@@ -159,7 +108,7 @@ router.post(
         await tx.auditLog.create({
           data: {
             title: `Permintaan ${request.code} dialokasikan ke Shift ${targetShift}`,
-            detail: `${request.partNumber} · ${request.qty} pcs · ${subComponents.length} komponen Sub Assy`,
+            detail: `${request.partNumber} · ${request.qty} pcs · alokasi master`,
             type: request.type,
             line: part.line,
             process: request.type === 'Sub_Assy' ? (request.process ?? part.process) : null,
@@ -398,6 +347,7 @@ router.post(
             line: item.line,
             qty: totalQty,
             kanban: barcodePayload,
+            sourceBarcodePayload: item.sourceBarcodePayload ?? item.barcodePayload,
             completedAt,
             completedAtEpoch: BigInt(completedAt.getTime()),
             date: dateKey(completedAt),

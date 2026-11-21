@@ -217,6 +217,7 @@ model QueueItem {
   printedQty     Int         @default(0)
   printedKanbans Int         @default(0)
   stock          Int         @default(0)
+  sourceBarcodePayload String?
   time           String
   priority       String      @default("normal")
   status         QueueStatus @default(waiting)
@@ -235,6 +236,7 @@ model CompletedBox {
   line             String?
   qty              Int
   kanban           String
+  sourceBarcodePayload String?
   completedAt      DateTime @default(now())
   completedAtEpoch BigInt?
   date             String?
