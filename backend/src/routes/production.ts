@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
 import { createQueueItemsForRequest } from '../lib/queue.js'
+import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
 const router = Router()
@@ -146,7 +147,7 @@ router.delete(
   },
 )
 
-router.get('/queue', authenticate, async (req, res, next) => {
+router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) => {
   try {
     const type = normalizeQueueType(req.query.type)
     const line = typeof req.query.line === 'string' ? req.query.line : undefined
@@ -161,14 +162,15 @@ router.get('/queue', authenticate, async (req, res, next) => {
       },
       orderBy: { no: 'asc' },
     })
+    const visible = visibleQueueItems(req.user!.role, items, req.user!.areas)
     const configs = await prisma.kanbanPartConfig.findMany({
-      where: { partNumber: { in: Array.from(new Set(items.map((item) => item.partNumber))) } },
+      where: { partNumber: { in: Array.from(new Set(visible.map((item) => item.partNumber))) } },
       select: { partNumber: true, model: true, quantity: true },
     })
     const kanbanQuantities = new Map(
       configs.map((config) => [`${config.partNumber}:${config.model}`, config.quantity]),
     )
-    res.json(items.map((item) => ({
+    res.json(visible.map((item) => ({
       ...item,
       kanbanQuantity: kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
     })))
@@ -191,15 +193,17 @@ router.patch(
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const body = updateQueueSchema.parse(req.body)
-      const role = req.user!.role
-      if (!operatorRoles.includes(role)) {
-        return res.status(403).json({ message: 'You do not have permission to perform this action.' })
-      }
-      if ((body.targetShift !== undefined || body.status !== undefined) && !['admin', 'leader'].includes(role)) {
-        return res.status(403).json({ message: 'Only admin or leader can change shift or status.' })
+      const existing = await prisma.queueItem.findUnique({
+        where: { id: String(req.params.id) },
+      })
+      if (!existing) return res.status(404).json({ message: 'Queue item not found.' })
+      const fields = Object.keys(body)
+      const authorization = authorizeQueueMutation(req.user!.role, existing, req.user!.areas, fields)
+      if (!authorization.ok) {
+        return res.status(authorization.status).json({ message: authorization.message })
       }
       const item = await prisma.queueItem.update({
-        where: { id: String(req.params.id) },
+        where: { id: existing.id },
         data: body,
       })
       res.json(item)
@@ -217,12 +221,16 @@ router.put(
   '/queue/order',
   authenticate,
   requireRole(...operatorRoles),
-  async (req, res, next) => {
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const { ids } = orderSchema.parse(req.body)
-      const found = await prisma.queueItem.count({ where: { id: { in: ids } } })
-      if (found !== ids.length) {
+      const found = await prisma.queueItem.findMany({ where: { id: { in: ids } } })
+      if (found.length !== ids.length) {
         return res.status(400).json({ message: 'One or more queue items were not found.' })
+      }
+      const visible = visibleQueueItems(req.user!.role, found, req.user!.areas)
+      if (visible.length !== ids.length) {
+        return res.status(403).json({ message: 'Kanban di luar area kerja tidak dapat diurutkan.' })
       }
       await prisma.$transaction(
         ids.map((id, index) =>
@@ -264,7 +272,7 @@ const printSchema = z.object({
 router.post(
   '/queue/:id/print',
   authenticate,
-  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),
+  requireRole('operator_assy', 'leader'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       printSchema.parse(req.body ?? {})
@@ -273,6 +281,10 @@ router.post(
       })
       if (!item || item.status === 'complete') {
         return res.status(404).json({ message: 'Queue item not found.' })
+      }
+      const authorization = authorizePrint(req.user!.role, item, req.user!.areas)
+      if (!authorization.ok) {
+        return res.status(authorization.status).json({ message: authorization.message })
       }
 
       const part = await prisma.productionPart.findUnique({

@@ -1,0 +1,72 @@
+export interface AreaKey {
+  line: string
+  type: string
+  partNumbers: string[]
+}
+
+export interface QueueAccessItem {
+  line: string | null
+  type: string
+  partNumber: string
+}
+
+export type AuthorizationResult = { ok: true } | { ok: false; status: number; message: string }
+
+const denied = (message: string): AuthorizationResult => ({ ok: false, status: 403, message })
+
+function matchesOperatorArea(role: string, item: QueueAccessItem, areas: AreaKey[]): boolean {
+  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) return false
+  return areas.some((area) => {
+    if (area.line !== item.line || area.type !== item.type) return false
+    if (role === 'operator_assy' && item.type !== 'Assy') return false
+    if (role === 'operator_sub_assy' && item.type !== 'Sub_Assy') return false
+    if (role === 'operator_both' && item.type !== 'Assy' && item.type !== 'Sub_Assy') return false
+    return area.partNumbers.length === 0 || area.partNumbers.includes(item.partNumber)
+  })
+}
+
+export function visibleQueueItems<T extends QueueAccessItem>(
+  role: string,
+  items: T[],
+  areas: AreaKey[],
+): T[] {
+  if (role === 'admin' || role === 'leader') return items
+  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) return []
+  return items.filter((item) => matchesOperatorArea(role, item, areas))
+}
+
+export function authorizePrint(
+  role: string,
+  item: QueueAccessItem,
+  areas: AreaKey[],
+): AuthorizationResult {
+  if (role === 'leader') return { ok: true }
+  if (role !== 'operator_assy') {
+    return denied('Role ini tidak memiliki izin untuk mencetak kanban.')
+  }
+  if (!matchesOperatorArea(role, item, areas)) {
+    return denied('Kanban ini berada di luar area kerja operator.')
+  }
+  return { ok: true }
+}
+
+export function authorizeQueueMutation(
+  role: string,
+  item: QueueAccessItem,
+  areas: AreaKey[],
+  fields: string[],
+): AuthorizationResult {
+  const privileged = role === 'admin' || role === 'leader'
+  if (fields.some((field) => field === 'status' || field === 'targetShift')) {
+    if (!privileged) return denied('Hanya admin atau leader yang dapat mengubah shift atau status.')
+    return { ok: true }
+  }
+  if (role === 'leader') return { ok: true }
+  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) {
+    return denied('Role ini tidak dapat mengubah antreian.')
+  }
+  if (!matchesOperatorArea(role, item, areas)) {
+    return denied('Kanban ini berada di luar area kerja operator.')
+  }
+  return { ok: true }
+}

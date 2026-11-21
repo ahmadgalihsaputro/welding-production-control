@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { prisma } from '../lib/prisma.js'
+import type { AreaKey } from '../lib/queueAccess.js'
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -11,7 +12,32 @@ export interface AuthenticatedRequest extends Request {
     name: string
     role: string
     roleLabel: string
+    areas: AreaKey[]
   }
+}
+
+function buildAreas(user: {
+  workAreas: Array<{ workArea: { line: string; type: string } }>
+  partSkills: Array<{ part: { partNumber: string; line: string; type: string } }>
+}): AreaKey[] {
+  const grouped = new Map<string, AreaKey>()
+  for (const skill of user.partSkills) {
+    if (skill.part.type !== 'Assy' && skill.part.type !== 'Sub_Assy') continue
+    const key = `${skill.part.line}:${skill.part.type}`
+    const area = grouped.get(key) ?? {
+      line: skill.part.line,
+      type: skill.part.type,
+      partNumbers: [],
+    }
+    area.partNumbers.push(skill.part.partNumber)
+    grouped.set(key, area)
+  }
+  if (grouped.size > 0) return Array.from(grouped.values())
+  return user.workAreas.map((assignment) => ({
+    line: assignment.workArea.line,
+    type: assignment.workArea.type,
+    partNumbers: [],
+  }))
 }
 
 export function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -23,20 +49,30 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
   try {
     const token = header.slice(7)
     const payload = jwt.verify(token, env.jwtSecret) as { sub: string }
-    prisma.user.findUnique({ where: { id: payload.sub } }).then((user) => {
-      if (!user || user.status !== 'active') {
-        return res.status(401).json({ message: 'User is inactive or not found.' })
-      }
-      req.user = {
-        id: user.id,
-        employeeId: user.employeeId,
-        username: user.username,
-        name: user.name,
-        role: user.role,
-        roleLabel: user.roleLabel,
-      }
-      next()
-    }).catch(next)
+    prisma.user
+      .findUnique({
+        where: { id: payload.sub },
+        include: {
+          workAreas: { include: { workArea: true } },
+          partSkills: { include: { part: true } },
+        },
+      })
+      .then((user) => {
+        if (!user || user.status !== 'active') {
+          return res.status(401).json({ message: 'User is inactive or not found.' })
+        }
+        req.user = {
+          id: user.id,
+          employeeId: user.employeeId,
+          username: user.username,
+          name: user.name,
+          role: user.role,
+          roleLabel: user.roleLabel,
+          areas: buildAreas(user),
+        }
+        next()
+      })
+      .catch(next)
   } catch {
     return res.status(401).json({ message: 'Invalid or expired token.' })
   }
