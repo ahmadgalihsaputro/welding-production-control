@@ -1,13 +1,14 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
-import { authenticate } from '../middleware/auth.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import {
   createProductionScanRequest,
   createSupplierQueueRequest,
   getKanbanPartType,
   splitScanCode,
 } from '../lib/scan.js'
+import { authorizeScanRole, scanRoles } from '../lib/scanAccess.js'
 
 const router = Router()
 
@@ -45,7 +46,11 @@ router.get('/pending', async (_req, res, next) => {
   }
 })
 
-router.post('/', async (req, res, next) => {
+router.post(
+  '/',
+  authenticate,
+  requireRole(...scanRoles),
+  async (req: AuthenticatedRequest, res, next) => {
   try {
     const body = scanSchema.parse(req.body)
     const scanned = splitScanCode(body.code)
@@ -70,8 +75,12 @@ router.post('/', async (req, res, next) => {
       data: { lastSeen: new Date() },
     })
 
-    const actor = { name: device.name }
+    const actor = { name: req.user!.name }
     const partType = getKanbanPartType(scanned.code)
+    const authorization = authorizeScanRole(req.user!.role, partType)
+    if (!authorization.ok) {
+      return res.status(authorization.status).json({ message: authorization.message })
+    }
     if (partType) {
       const result = await createProductionScanRequest(scanned.code, actor)
       if (!result.ok) return res.status(result.status).json({ message: result.message })
@@ -88,6 +97,7 @@ router.post('/', async (req, res, next) => {
   } catch (error) {
     next(error)
   }
-})
+  },
+)
 
 export default router
