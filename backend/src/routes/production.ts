@@ -11,6 +11,7 @@ import {
   type ShiftNumber,
 } from '../lib/allocation.js'
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
+import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
 const router = Router()
@@ -32,16 +33,25 @@ const scanSchema = z.object({
   code: z.string().min(1),
 })
 
-router.post('/requests/scan', authenticate, async (req: AuthenticatedRequest, res, next) => {
-  try {
-    const body = scanSchema.parse(req.body)
-    const result = await createProductionScanRequest(body.code, { name: req.user!.name })
-    if (!result.ok) return res.status(result.status).json({ message: result.message })
-    res.status(201).json(result.value)
-  } catch (error) {
-    next(error)
-  }
-})
+router.post(
+  '/requests/scan',
+  authenticate,
+  requireRole(...scanRoles),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const body = scanSchema.parse(req.body)
+      const authorization = authorizeScanCode(req.user!.role, body.code)
+      if (!authorization.ok) {
+        return res.status(authorization.status).json({ message: authorization.message })
+      }
+      const result = await createProductionScanRequest(body.code, { name: req.user!.name })
+      if (!result.ok) return res.status(result.status).json({ message: result.message })
+      res.status(201).json(result.value)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 router.get('/audit', authenticate, async (_req, res, next) => {
   try {

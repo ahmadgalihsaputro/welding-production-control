@@ -1,3 +1,5 @@
+import { getKanbanPartType } from './scan.js'
+
 export type ScanPartType = 'Assy' | 'Sub_Assy' | null
 
 export type ScanAuthorization = { ok: true } | { ok: false; status: number; message: string }
@@ -11,6 +13,10 @@ export const scanRoles = [
 ] as const
 
 const denied = (message: string): ScanAuthorization => ({ ok: false, status: 403, message })
+
+export function authorizeScanCode(role: string, code: string): ScanAuthorization {
+  return authorizeScanRole(role, getKanbanPartType(code))
+}
 
 export function authorizeScanRole(role: string, partType: ScanPartType): ScanAuthorization {
   if (!scanRoles.includes(role as (typeof scanRoles)[number])) {
