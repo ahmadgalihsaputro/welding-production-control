@@ -19,7 +19,9 @@ import {
   type ScanDeviceRecord,
   type StockItemRecord,
 } from '../../lib/inventoryApi'
+import { stockCloseCopy } from '../../data/materialStockCopy'
 import { splitScanPrefix } from '../../lib/kanbanBarcode'
+import { idempotencyKeyForScan } from '../../lib/scanIdempotency'
 import { formatNumber } from '../../lib/utils'
 
 export function SupplierQueuePage() {
@@ -35,6 +37,7 @@ export function SupplierQueuePage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const codeRef = useRef<HTMLInputElement>(null)
+  const idempotencyRef = useRef<{ code: string; key: string } | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -87,11 +90,18 @@ export function SupplierQueuePage() {
       return
     }
 
+    const idempotency = idempotencyKeyForScan(idempotencyRef.current, rawCode)
+    idempotencyRef.current = idempotency
+
     setScanning(true)
     setError('')
     setNotice('')
     try {
-      const result = await scanKanban({ code: rawCode, pairingCode: activePairingCode })
+      const result = await scanKanban({
+        code: rawCode,
+        pairingCode: activePairingCode,
+        idempotencyKey: idempotency.key,
+      })
       const destination =
         result.destination === 'supplier'
           ? 'antrian supplier'
@@ -102,6 +112,7 @@ export function SupplierQueuePage() {
       const line = result.request.line ? ` · ${result.request.line}` : ''
       setNotice(`${result.request.partNumber}${line} · ${formatNumber(quantity)} pcs masuk ${destination} via ${result.device} (${result.request.code}).`)
       setCode('')
+      idempotencyRef.current = null
       codeRef.current?.focus()
       await loadData()
     } catch (scanError) {
@@ -116,16 +127,22 @@ export function SupplierQueuePage() {
     setProcessingId(request.id)
     try {
       const quantity = request.boxes * request.pcsPerBox
+      const copy = stockCloseCopy({
+        stockMovedAtScan: request.stockMovedAtScan === true,
+        quantity: formatNumber(quantity),
+        partNumber: request.partNumber,
+        code: request.code,
+      })
       if (!(await confirm({
         title: 'Selesaikan pengambilan kanban?',
-        message: `${formatNumber(quantity)} pcs ${request.partNumber} dari ${request.code} sudah dikurangi dari Store saat scan. Tandai selesai tanpa mutasi stok tambahan?`,
+        message: copy.confirm,
         confirmLabel: 'Tandai Selesai',
       }))) return
 
       setError('')
       setNotice('')
       await updateMaterialRequestStatus(request.id, 'received')
-      setNotice(`${request.code} selesai. ${formatNumber(quantity)} pcs ${request.partNumber} sudah tercatat keluar dari Store saat scan.`)
+      setNotice(copy.notice)
       await loadData()
     } catch (stockError) {
       setError(describeApiError(stockError, 'Gagal memasukkan stok.'))
@@ -192,7 +209,7 @@ export function SupplierQueuePage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Antrian Supplier"
-        subtitle="Hasil scan scanner masuk ke sini otomatis. Stok Store dikurangi dan dicatat sebagai Supply Issue saat scan; tekan Tandai Selesai tanpa mutasi tambahan."
+        subtitle="Hasil scan scanner masuk ke sini otomatis. Waktu mutasi stok bergantung pada jenis request; konfirmasi Tandai Selesai menampilkan detailnya."
         meta={<span className="page-meta__item"><Truck size={12} /> {requests.length} kanban menunggu</span>}
         actions={
           <Button variant="secondary" leftIcon={<RefreshCw size={15} />} loading={loading} onClick={() => void loadData()}>
@@ -209,8 +226,8 @@ export function SupplierQueuePage() {
       )}
 
       <div className="kpi-grid kpi-grid--3">
-        <StatCard label="Kanban antrian" value={String(requests.length)} suffix="kanban" icon={PackageCheck} tone="orange" note="Menunggu masuk stok" />
-        <StatCard label="Total qty" value={formatNumber(totalQty)} suffix="pcs" icon={Truck} tone="sky" note="Belum masuk stok" />
+        <StatCard label="Kanban antrian" value={String(requests.length)} suffix="kanban" icon={PackageCheck} tone="orange" note="Menunggu diproses" />
+        <StatCard label="Total qty" value={formatNumber(totalQty)} suffix="pcs" icon={Truck} tone="sky" note="Total kanban tertunda" />
         <StatCard label="Part terdaftar" value={String(stocks.length)} suffix="PN" icon={ScanLine} tone="green" note="Semua kategori" />
       </div>
 
@@ -226,7 +243,7 @@ export function SupplierQueuePage() {
             <Badge tone="warning">Belum ada scanner online</Badge>
           )}
         </div>
-        <form className="form-grid" aria-labelledby="supplier-manual-scan-title" onSubmit={(event) => void scan(event)}>
+        <form className="form-grid" style={{ alignItems: 'start' }} aria-labelledby="supplier-manual-scan-title" onSubmit={(event) => void scan(event)}>
           <Field
             label="Scanner (cadangan)"
             htmlFor="supplier-scan-device"
@@ -275,7 +292,7 @@ export function SupplierQueuePage() {
               required
             />
           </Field>
-          <div className="form-actions" style={{ alignSelf: 'end' }}>
+          <div className="form-actions" style={{ gridColumn: '1 / -1' }}>
             <Button
               type="submit"
               variant="primary"

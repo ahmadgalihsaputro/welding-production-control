@@ -292,6 +292,7 @@ model NgShiftRecord {
 model MaterialRequest {
   id          String   @id @default(cuid())
   code        String   @unique
+  idempotencyKey String? @unique
   kind        String   @default("request")
   partNumber  String
   boxes       Int

@@ -4,6 +4,45 @@ export function hasCompletedSource(rows: Array<{ sourceBarcodePayload: string | 
   return rows.some((row) => row.sourceBarcodePayload !== null)
 }
 
+function legacySourceKey(payload: string | null | undefined): string | null {
+  if (!payload) return null
+  let record: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(payload)
+    if (!parsed || typeof parsed !== 'object') return null
+    record = parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (typeof record.partNumber !== 'string' || typeof record.model !== 'string') return null
+  const text = (value: unknown): string =>
+    typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return JSON.stringify([
+    text(record.partNumber),
+    text(record.model),
+    text(record.line),
+    text(record.partType),
+    text(record.process),
+    text(record.storeLocation),
+    text(record.kanbanType),
+    text(record.nextProcess),
+    record.shift,
+  ])
+}
+
+// Legacy boxes predate sourceBarcodePayload. Their printed kanban keeps the same
+// part/model/route/shift fields; operator and box qty differ by design.
+export function hasLegacyCompletedSource(
+  rows: Array<{ sourceBarcodePayload: string | null; kanban: string }>,
+  canonicalPayload: string,
+): boolean {
+  const expected = legacySourceKey(canonicalPayload)
+  if (!expected) return false
+  return rows.some(
+    (row) => row.sourceBarcodePayload === null && legacySourceKey(row.kanban) === expected,
+  )
+}
+
 export function shouldQueueDirectly(partType: string): boolean {
   return partType === 'Sub_Assy' || partType === 'Sub Assy'
 }

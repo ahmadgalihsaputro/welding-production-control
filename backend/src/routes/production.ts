@@ -8,6 +8,7 @@ import { createQueueItemsForRequest } from '../lib/queue.js'
 import {
   AllocationConflictError,
   chooseAllocationShift,
+  resolveShiftSlots,
   type ShiftNumber,
 } from '../lib/allocation.js'
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
@@ -89,12 +90,6 @@ const allocateSchema = z.object({
   targetShift: z.number().int().min(1).max(2).optional(),
 })
 
-function shiftNumberFromName(name: string): ShiftNumber | undefined {
-  if (/^shift\s*1$/i.test(name)) return 1
-  if (/^shift\s*2$/i.test(name)) return 2
-  return undefined
-}
-
 router.post(
   '/requests/:id/allocate',
   authenticate,
@@ -115,7 +110,7 @@ router.post(
       if (!part) return res.status(400).json({ message: 'Part not found.' })
 
       const [shiftRows, queueItems] = await Promise.all([
-        prisma.shiftConfig.findMany({ where: { active: true } }),
+        prisma.shiftConfig.findMany({ where: { active: true }, orderBy: { start: 'asc' } }),
         prisma.queueItem.findMany({
           where: {
             line: part.line,
@@ -125,18 +120,15 @@ router.post(
           select: { partNumber: true, targetShift: true, taken: true, printedQty: true },
         }),
       ])
-      const shifts = shiftRows
-        .map((row) => ({ ...row, shift: shiftNumberFromName(row.name) }))
-        .filter((row) => row.shift !== undefined)
-        .map((row) => ({
-          shift: row.shift as ShiftNumber,
-          active: row.active,
-          workHours: row.workHours,
-          start: row.start,
-          end: row.end,
-          breakStart: row.breakStart,
-          breakEnd: row.breakEnd,
-        }))
+      const shifts = resolveShiftSlots(shiftRows).map((row) => ({
+        shift: row.shift,
+        active: row.active,
+        workHours: row.workHours,
+        start: row.start,
+        end: row.end,
+        breakStart: row.breakStart,
+        breakEnd: row.breakEnd,
+      }))
       const partNumbers = Array.from(
         new Set([request.partNumber, ...queueItems.map((item) => item.partNumber)]),
       )

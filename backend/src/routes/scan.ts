@@ -6,6 +6,7 @@ import {
   createProductionScanRequest,
   createSupplierQueueRequest,
   getKanbanPartType,
+  scopedIdempotencyKey,
   splitScanCode,
 } from '../lib/scan.js'
 import { authorizeScanRole, scanRoles } from '../lib/scanAccess.js'
@@ -15,6 +16,7 @@ const router = Router()
 const scanSchema = z.object({
   code: z.string().min(1),
   pairingCode: z.string().min(1).optional(),
+  idempotencyKey: z.string().min(8).max(128).optional(),
 })
 
 // Daftar scanner hanya untuk UI input manual yang sudah login, bukan untuk scanner.
@@ -91,7 +93,15 @@ router.post(
       })
     }
 
-    const result = await createSupplierQueueRequest(scanned.code, actor)
+    const headerKey = req.header('Idempotency-Key')
+    if (headerKey !== undefined && (headerKey.length < 8 || headerKey.length > 128)) {
+      return res.status(400).json({ message: 'Idempotency-Key harus 8-128 karakter.' })
+    }
+    const providedKey = body.idempotencyKey ?? headerKey
+    const idempotencyKey = providedKey
+      ? scopedIdempotencyKey(req.user!, scanned.code, providedKey)
+      : undefined
+    const result = await createSupplierQueueRequest(scanned.code, actor, undefined, idempotencyKey)
     if (!result.ok) return res.status(result.status).json({ message: result.message })
     res.status(201).json({ destination: 'supplier', device: device.name, request: result.value })
   } catch (error) {

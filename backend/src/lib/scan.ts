@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma.js'
 import {
   createQueueItemsForRequest,
   hasCompletedSource,
+  hasLegacyCompletedSource,
   productionScanRouting,
 } from './queue.js'
 import { applyStockMovement } from './stock.js'
@@ -28,6 +29,20 @@ const supplierCategories = new Set(['Press Part', 'Child Part', 'Nut', 'Bolt', '
 
 export type ScanActor = { name: string }
 export type ScanResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string }
+
+class DuplicateKanbanError extends Error {}
+
+// Scope a client retry key to one actor and one scanned code so a reused key
+// cannot silently replay an older, different material request.
+export function scopedIdempotencyKey(
+  actor: { id: string; name: string },
+  code: string,
+  key: string,
+): string {
+  return createHash('sha256')
+    .update(`${actor.id}\n${code.trim().toUpperCase()}\n${key}`)
+    .digest('hex')
+}
 
 // Scanner HID mengirim kode pairing sebagai prefix tiap hasil scan: SCN-XXXXXXXX|<barcode>
 const scanPrefixPattern = /^(SCN-[A-Z0-9-]+)\s*\|/
@@ -116,74 +131,94 @@ export async function createProductionScanRequest(
     process: part.process,
     nextProcess: config.nextProcess,
   })
-  const [existingItem, existingRequest, completedBoxes] = await Promise.all([
-    prisma.queueItem.findFirst({
-      where: { barcodePayload: canonicalBarcode, status: { not: 'complete' } },
-    }),
-    prisma.productionRequest.findFirst({
-      where: { barcodePayload: canonicalBarcode, status: 'pending' },
-    }),
-    prisma.completedBox.findMany({
-      where: { sourceBarcodePayload: canonicalBarcode },
-      select: { sourceBarcodePayload: true },
-    }),
-  ])
-  if (existingItem || existingRequest || hasCompletedSource(completedBoxes)) {
-    return {
-      ok: false,
-      status: 409,
-      message: `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`,
-    }
-  }
-
   const partType = part.type as 'Assy' | 'Sub_Assy'
   const routing = productionScanRouting(partType)
-  const request = await prisma.$transaction(async (tx) => {
-    const created = await tx.productionRequest.create({
-      data: {
-        code: `SCAN-${randomUUID()}`,
-        barcodePayload: canonicalBarcode,
-        partNumber,
-        model,
-        type: partType,
-        line: part.line,
-        process: partType === 'Sub_Assy' ? part.process : null,
-        qty: barcode.qty,
-        sourceShift: barcode.shift,
-        targetShift: routing.directQueue ? barcode.shift : null,
-        status: routing.status,
-      },
-    })
-    if (routing.directQueue) {
-      await createQueueItemsForRequest(tx, {
-        request: {
+  const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
+  const request = await prisma
+    .$transaction(async (tx) => {
+      // Serialize scans of the same kanban so the duplicate check and insert cannot race.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${canonicalBarcode})::bigint)`
+      const [existingItem, existingRequest, completedBoxes] = await Promise.all([
+        tx.queueItem.findFirst({
+          where: { barcodePayload: canonicalBarcode, status: { not: 'complete' } },
+        }),
+        tx.productionRequest.findFirst({
+          where: { barcodePayload: canonicalBarcode, status: 'pending' },
+        }),
+        tx.completedBox.findMany({
+          where: {
+            OR: [
+              { sourceBarcodePayload: canonicalBarcode },
+              { partNumber, sourceBarcodePayload: null },
+            ],
+          },
+          select: { sourceBarcodePayload: true, kanban: true },
+        }),
+      ])
+      if (
+        existingItem ||
+        existingRequest ||
+        hasCompletedSource(completedBoxes) ||
+        hasLegacyCompletedSource(completedBoxes, canonicalBarcode)
+      ) {
+        throw new DuplicateKanbanError()
+      }
+      const created = await tx.productionRequest.create({
+        data: {
+          code: `SCAN-${randomUUID()}`,
+          barcodePayload: canonicalBarcode,
           partNumber,
           model,
           type: partType,
+          line: part.line,
           process: partType === 'Sub_Assy' ? part.process : null,
-          sourceShift: barcode.shift,
           qty: barcode.qty,
-          scannedAt: new Date(),
-          code: created.code,
-          barcodePayload: canonicalBarcode,
+          sourceShift: barcode.shift,
+          targetShift: routing.directQueue ? barcode.shift : null,
+          status: routing.status,
         },
-        part: { line: part.line, process: part.process },
-        targetShift: barcode.shift,
-        sourceBarcodePayload: canonicalBarcode,
       })
-    }
-    await tx.auditLog.create({
-      data: {
-        title: `${routing.auditTitle} · ${partNumber}`,
-        detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}`,
-        type: partType,
-        line: part.line,
-        process: partType === 'Sub_Assy' ? part.process : null,
-      },
+      if (routing.directQueue) {
+        await createQueueItemsForRequest(tx, {
+          request: {
+            partNumber,
+            model,
+            type: partType,
+            process: partType === 'Sub_Assy' ? part.process : null,
+            sourceShift: barcode.shift,
+            qty: barcode.qty,
+            scannedAt: new Date(),
+            code: created.code,
+            barcodePayload: canonicalBarcode,
+          },
+          part: { line: part.line, process: part.process },
+          targetShift: barcode.shift,
+          sourceBarcodePayload: canonicalBarcode,
+        })
+      }
+      await tx.auditLog.create({
+        data: {
+          title: `${routing.auditTitle} · ${partNumber}`,
+          detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}`,
+          type: partType,
+          line: part.line,
+          process: partType === 'Sub_Assy' ? part.process : null,
+        },
+      })
+      return created
     })
-    return created
-  })
+    .catch((error) => {
+      if (error instanceof DuplicateKanbanError) return null
+      throw error
+    })
+  if (!request) {
+    return { ok: false, status: 409, message: duplicateMessage }
+  }
   return { ok: true, value: request }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002'
 }
 
 // QR supplier berisi part number polos; payload kanban produksi membawa qty eksplisit.
@@ -192,7 +227,12 @@ export async function createSupplierQueueRequest(
   code: string,
   actor: ScanActor,
   note?: string,
+  idempotencyKey?: string,
 ): Promise<ScanResult<{ id: string; code: string; partNumber: string; pcsPerBox: number; line: string | null }>> {
+  if (idempotencyKey) {
+    const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey } })
+    if (existing) return { ok: true, value: existing }
+  }
   const trimmed = code.trim()
   let partNumber = trimmed.toUpperCase()
   let qty: number | undefined
@@ -238,6 +278,7 @@ export async function createSupplierQueueRequest(
       const created = await tx.materialRequest.create({
         data: {
           code: requestCode,
+          idempotencyKey,
           kind: 'receiving',
           partNumber,
           boxes: 1,
@@ -269,6 +310,10 @@ export async function createSupplierQueueRequest(
     })
     return { ok: true, value: request }
   } catch (error) {
+    if (idempotencyKey && isUniqueViolation(error)) {
+      const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey } })
+      if (existing) return { ok: true, value: existing }
+    }
     if (error instanceof Error && /stok/i.test(error.message)) {
       return { ok: false, status: 409, message: error.message }
     }

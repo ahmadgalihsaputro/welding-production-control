@@ -48,6 +48,36 @@ export class AllocationConflictError extends Error {
   }
 }
 
+export function shiftNumberFromName(name: string): ShiftNumber | undefined {
+  const match = name.trim().match(/^shift\s*([12])$/i)
+  return match ? (Number(match[1]) as ShiftNumber) : undefined
+}
+
+export function resolveShiftSlots<T extends { name: string }>(
+  rows: T[],
+): Array<T & { shift: ShiftNumber }> {
+  const used = new Set<ShiftNumber>()
+  const explicit = rows.map((row) => {
+    const shift = shiftNumberFromName(row.name)
+    if (!shift || used.has(shift)) return undefined
+    used.add(shift)
+    return shift
+  })
+  let cursor = 1
+  const takeNext = (): ShiftNumber | undefined => {
+    while (cursor <= 2 && used.has(cursor as ShiftNumber)) cursor += 1
+    if (cursor > 2) return undefined
+    const assigned = cursor as ShiftNumber
+    used.add(assigned)
+    cursor += 1
+    return assigned
+  }
+  return rows.flatMap((row, index) => {
+    const shift = explicit[index] ?? takeNext()
+    return shift ? [{ ...row, shift }] : []
+  })
+}
+
 function toMinutes(value: string): number {
   const [hours, minutes] = value.split(':').map(Number)
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return 0
@@ -152,6 +182,9 @@ export function chooseAllocationShift(input: AllocationInput): AllocationDecisio
   const candidates = feasible.length > 0 ? feasible : loads.filter((load) => load.capacityMinutes > 0)
   if (candidates.length === 0) {
     throw new AllocationConflictError('Konfigurasi shift aktif tidak tersedia.', 1)
+  }
+  if (feasible.length === 0) {
+    warnings.push('semua shift melebihi kapasitas; alokasi memilih beban paling ringan.')
   }
   const chosen = candidates.reduce((best, load) =>
     load.utilization < best.utilization ? load : best,

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AllocationConflictError, chooseAllocationShift } from '../src/lib/allocation.js'
+import {
+  AllocationConflictError,
+  chooseAllocationShift,
+  resolveShiftSlots,
+} from '../src/lib/allocation.js'
 import type { AllocationInput } from '../src/lib/allocation.js'
 
 const shifts: AllocationInput['shifts'] = [
@@ -53,4 +57,67 @@ test('keeps the requested shift when the load difference is within tolerance', (
     }),
   )
   assert.equal(decision.shift, 1)
+})
+
+test('resolves shift numbers from names and falls back to order', () => {
+  assert.deepEqual(
+    resolveShiftSlots([
+      { name: 'Shift 2', start: '20:30' },
+      { name: 'Custom Pagi', start: '07:30' },
+    ]).map((row) => row.shift),
+    [2, 1],
+  )
+  assert.deepEqual(
+    resolveShiftSlots([
+      { name: 'Pagi', start: '07:30' },
+      { name: 'Malam', start: '20:30' },
+    ]).map((row) => row.shift),
+    [1, 2],
+  )
+})
+
+test('drops extra shift configs that cannot map to shift 1 or 2', () => {
+  assert.deepEqual(
+    resolveShiftSlots([
+      { name: 'Shift 1', start: '07:30' },
+      { name: 'Shift 2', start: '20:30' },
+      { name: 'Shift 3', start: '23:30' },
+    ]).map((row) => row.shift),
+    [1, 2],
+  )
+})
+
+test('ignores trailing digits on unrelated shift names', () => {
+  assert.deepEqual(
+    resolveShiftSlots([
+      { name: 'Batch 2', start: '07:30' },
+      { name: 'Malam', start: '20:30' },
+    ]).map((row) => row.shift),
+    [1, 2],
+  )
+})
+
+test('does not assign the same shift to duplicate explicit names', () => {
+  assert.deepEqual(
+    resolveShiftSlots([
+      { name: 'Shift 1', start: '07:30' },
+      { name: 'Shift 1', start: '08:30' },
+      { name: 'Shift 2', start: '20:30' },
+    ]).map((row) => row.shift),
+    [1, 2],
+  )
+})
+
+test('warns when every shift is over capacity', () => {
+  const decision = chooseAllocationShift(
+    input({
+      loads: [
+        { shift: 1, remainingQty: 500, cycleTime: 60 },
+        { shift: 2, remainingQty: 500, cycleTime: 60 },
+      ],
+      newQty: 100,
+      newCycleTime: 60,
+    }),
+  )
+  assert.ok(decision.warnings.some((warning) => warning.includes('melebihi kapasitas')))
 })
