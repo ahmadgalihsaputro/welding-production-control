@@ -116,6 +116,7 @@ router.patch('/requests/:id/status', requireRole('leader', 'admin'), async (req:
         boxes: request.boxes,
         pcsPerBox: request.pcsPerBox,
         stockMovedAtScan: request.stockMovedAtScan,
+        currentStatus: request.status,
       },
       'close',
       body.status,

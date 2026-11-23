@@ -10,8 +10,8 @@ test('CORS accepts a comma separated origin list', () => {
   assert.deepEqual(parseCorsOrigins('http://a, http://b'), ['http://a', 'http://b'])
 })
 
-test('CORS wildcard returns true', () => {
-  assert.equal(parseCorsOrigins('*'), true)
+test('CORS wildcard is rejected when credentials are enabled', () => {
+  assert.throws(() => parseCorsOrigins('*'), /wildcard/i)
 })
 
 test('rate limit uses the safe default without configuration', () => {

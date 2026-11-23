@@ -15,6 +15,10 @@ export function scanResultQuantity(result: {
   return 0
 }
 
+type MovementType = 'Supply Issue' | 'Store In' | 'Collect Pickup' | 'Return Accepted'
+
+const closedStatuses = new Set(['received', 'completed'])
+
 export function stockMovementForRequest(
   request: {
     kind: string
@@ -22,18 +26,27 @@ export function stockMovementForRequest(
     boxes: number
     pcsPerBox: number
     stockMovedAtScan: boolean
+    currentStatus?: string
   },
   phase: 'scan' | 'close',
   nextStatus?: string,
-): { type: 'Supply Issue' | 'Store In'; delta: number } | null {
+): { type: MovementType; delta: number } | null {
   if (phase !== 'close') return null
-  if (nextStatus !== 'received' && nextStatus !== 'completed') return null
+  if (!nextStatus || !closedStatuses.has(nextStatus)) return null
   if (request.stockMovedAtScan) return null
+  if (request.currentStatus && closedStatuses.has(request.currentStatus)) return null
 
   const quantity = request.boxes * request.pcsPerBox
-  const issue =
-    request.destination === 'Supplier' || request.kind === 'request' || request.kind === 'pickup'
-  return issue
-    ? { type: 'Supply Issue', delta: -quantity }
-    : { type: 'Store In', delta: quantity }
+  const movementType: MovementType =
+    request.destination === 'Supplier'
+      ? 'Supply Issue'
+      : request.kind === 'request'
+        ? 'Supply Issue'
+        : request.kind === 'pickup'
+          ? 'Collect Pickup'
+          : request.kind === 'return'
+            ? 'Return Accepted'
+            : 'Store In'
+  const delta = movementType === 'Store In' || movementType === 'Return Accepted' ? quantity : -quantity
+  return { type: movementType, delta }
 }

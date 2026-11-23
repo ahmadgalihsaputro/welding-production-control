@@ -10,6 +10,7 @@ import {
   splitScanCode,
 } from '../lib/scan.js'
 import { authorizeScanRole, scanRoles } from '../lib/scanAccess.js'
+import { scanLimiter } from '../middleware/rateLimit.js'
 
 const router = Router()
 
@@ -50,6 +51,7 @@ router.get('/pending', async (_req, res, next) => {
 
 router.post(
   '/',
+  scanLimiter,
   authenticate,
   requireRole(...scanRoles),
   async (req: AuthenticatedRequest, res, next) => {

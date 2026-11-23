@@ -6,6 +6,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { env } from '../config/env.js'
 import { currentUserShift } from '../lib/userShift.js'
+import { loginLimiter } from '../middleware/rateLimit.js'
 
 const router = Router()
 
@@ -90,7 +91,7 @@ function toPublicUser(user: {
   }
 }
 
-router.post('/login', async (req, res, next) => {
+router.post('/login', loginLimiter, async (req, res, next) => {
   try {
     const { identifier, password } = loginSchema.parse(req.body)
     const user = await prisma.user.findFirst({

@@ -39,6 +39,27 @@ test('close status waiting tidak memindahkan stok', () => {
   assert.equal(stockMovementForRequest(supplierRequest, 'close', 'waiting'), null)
 })
 
+test('close request yang sudah received tidak memotong stok lagi', () => {
+  const alreadyReceived = { ...supplierRequest, currentStatus: 'received' }
+  assert.equal(stockMovementForRequest(alreadyReceived, 'close', 'received'), null)
+})
+
+test('close pickup menulis Collect Pickup dan tetap mengurangi stok', () => {
+  const pickup = { ...supplierRequest, destination: 'Store', kind: 'pickup' }
+  assert.deepEqual(stockMovementForRequest(pickup, 'close', 'received'), {
+    type: 'Collect Pickup',
+    delta: -300,
+  })
+})
+
+test('close return menulis Return Accepted dan tetap menambah stok', () => {
+  const returned = { ...supplierRequest, destination: 'Store', kind: 'return' }
+  assert.deepEqual(stockMovementForRequest(returned, 'close', 'received'), {
+    type: 'Return Accepted',
+    delta: 300,
+  })
+})
+
 test('supplier scan prefers an explicit line from the payload', () => {
   assert.equal(resolveSupplierLine('Line Assy', null), 'Line Assy')
   assert.equal(resolveSupplierLine('  Robot G  ', 'Robot H'), 'Robot G')

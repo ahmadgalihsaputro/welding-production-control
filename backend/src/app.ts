@@ -2,7 +2,6 @@ import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import morgan from 'morgan'
-import rateLimit from 'express-rate-limit'
 import authRoutes from './routes/auth.js'
 import usersRoutes from './routes/users.js'
 import settingsRoutes from './routes/settings.js'
@@ -15,7 +14,7 @@ import masterRoutes from './routes/master.js'
 import reportRoutes from './routes/report.js'
 import { errorHandler, notFoundHandler } from './middleware/error.js'
 import { env } from './config/env.js'
-import { parseCorsOrigins, rateLimitConfig } from './lib/securityConfig.js'
+import { parseCorsOrigins } from './lib/securityConfig.js'
 
 declare global {
   interface BigInt {
@@ -34,22 +33,18 @@ app.use(cors({ origin: parseCorsOrigins(env.corsOrigin), credentials: true }))
 app.use(morgan('dev'))
 app.use(express.json())
 
-const limiterOptions = { ...rateLimitConfig(env.rateLimit), standardHeaders: true, legacyHeaders: false }
-const authLimiter = rateLimit(limiterOptions)
-const scanLimiter = rateLimit(limiterOptions)
-
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'wpc-backend' })
 })
 
-app.use('/api/auth', authLimiter, authRoutes)
+app.use('/api/auth', authRoutes)
 app.use('/api/users', usersRoutes)
 app.use('/api/settings', settingsRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/production', productionRoutes)
 app.use('/api/material', materialRoutes)
 app.use('/api/inventory', inventoryRoutes)
-app.use('/api/scan', scanLimiter, scanRoutes)
+app.use('/api/scan', scanRoutes)
 app.use('/api/master', masterRoutes)
 app.use('/api/report', reportRoutes)
 
