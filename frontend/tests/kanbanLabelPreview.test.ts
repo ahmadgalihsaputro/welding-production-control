@@ -21,3 +21,11 @@ test('shared label renders the company logo at the top right', () => {
   assert.ok(source.includes("import askaLogo from '../../assets/aska_icon.png'"))
   assert.ok(source.includes('kanban-label-preview__logo'))
 })
+
+test('shared label renders a Status detail cell', () => {
+  const source = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("label: 'Status'"), 'shared label must render a Status detail cell')
+})
