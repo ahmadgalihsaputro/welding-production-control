@@ -1,12 +1,14 @@
 import { Router } from 'express'
 import { z, ZodError } from 'zod'
+import { prisma } from '../lib/prisma.js'
+import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegistration.js'
 import { listWindowsPrinters, PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = Router()
 
 const spoolSchema = z.object({
-  printer: z.string(),
+  printerId: z.string(),
   pngBase64: z.string().min(100),
 })
 
@@ -23,12 +25,14 @@ router.get('/windows-printers', requireRole('admin', 'leader'), async (_req, res
 router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (req, res, next) => {
   try {
     const body = spoolSchema.parse(req.body)
-    await spoolPngToPrinter(body)
+    const device = await prisma.device.findUnique({ where: { id: body.printerId } })
+    const printer = requirePrintDevice(device)
+    await spoolPngToPrinter({ printer, pngBase64: body.pngBase64 })
     res.json({ ok: true })
   } catch (error) {
     if (error instanceof ZodError) return next(error)
-    if (error instanceof PrinterNotAllowedError) {
-      return res.status(400).json({ message: 'Printer tidak diizinkan' })
+    if (error instanceof PrintDeviceNotAllowedError || error instanceof PrinterNotAllowedError) {
+      return res.status(400).json({ message: error.message })
     }
     console.error('Failed to spool label', error)
     return res.status(502).json({ message: 'Gagal mencetak label' })
