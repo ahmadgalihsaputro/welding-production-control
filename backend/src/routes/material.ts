@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
 import { applyStockMovement } from '../lib/stock.js'
+import { stockMovementForRequest } from '../lib/materialScan.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
 const router = Router()
@@ -18,25 +19,6 @@ const codePrefix: Record<MaterialKind, string> = {
   return: 'RT',
   receiving: 'RC',
   external: 'EX',
-}
-
-const movementType: Record<
-  MaterialKind,
-  'Store In' | 'Supply Issue' | 'Collect Pickup' | 'Return Accepted'
-> = {
-  request: 'Supply Issue',
-  pickup: 'Collect Pickup',
-  return: 'Return Accepted',
-  receiving: 'Store In',
-  external: 'Store In',
-}
-
-const movementDirection: Record<MaterialKind, 1 | -1> = {
-  request: -1,
-  pickup: -1,
-  return: 1,
-  receiving: 1,
-  external: 1,
 }
 
 router.get('/requests', async (req, res, next) => {
@@ -127,14 +109,20 @@ router.patch('/requests/:id/status', requireRole('leader', 'admin'), async (req:
       })
     }
 
-    const kind = request.kind as MaterialKind
-    const shouldMoveStock =
-      closedStatuses.has(body.status) &&
-      !closedStatuses.has(request.status) &&
-      !request.stockMovedAtScan
+    const movement = stockMovementForRequest(
+      {
+        kind: request.kind,
+        destination: request.destination ?? '',
+        boxes: request.boxes,
+        pcsPerBox: request.pcsPerBox,
+        stockMovedAtScan: request.stockMovedAtScan,
+      },
+      'close',
+      body.status,
+    )
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (!shouldMoveStock) {
+      if (!movement || closedStatuses.has(request.status)) {
         return tx.materialRequest.update({
           where: { id: request.id },
           data: {
@@ -154,11 +142,10 @@ router.patch('/requests/:id/status', requireRole('leader', 'admin'), async (req:
       })
       if (claimed.count === 0) return null
 
-      const qty = request.boxes * request.pcsPerBox
       await applyStockMovement(tx, {
         partNumber: request.partNumber,
-        delta: movementDirection[kind] * qty,
-        type: movementType[kind],
+        delta: movement.delta,
+        type: movement.type,
         reference: request.code,
         user: req.user!.name,
       })

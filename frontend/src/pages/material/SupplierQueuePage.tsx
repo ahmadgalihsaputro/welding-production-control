@@ -129,6 +129,7 @@ export function SupplierQueuePage() {
       const quantity = request.boxes * request.pcsPerBox
       const copy = stockCloseCopy({
         stockMovedAtScan: request.stockMovedAtScan === true,
+        destination: request.destination,
         quantity: formatNumber(quantity),
         partNumber: request.partNumber,
         code: request.code,

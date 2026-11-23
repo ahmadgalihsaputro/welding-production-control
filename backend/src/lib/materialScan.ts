@@ -14,3 +14,26 @@ export function scanResultQuantity(result: {
   }
   return 0
 }
+
+export function stockMovementForRequest(
+  request: {
+    kind: string
+    destination: string
+    boxes: number
+    pcsPerBox: number
+    stockMovedAtScan: boolean
+  },
+  phase: 'scan' | 'close',
+  nextStatus?: string,
+): { type: 'Supply Issue' | 'Store In'; delta: number } | null {
+  if (phase !== 'close') return null
+  if (nextStatus !== 'received' && nextStatus !== 'completed') return null
+  if (request.stockMovedAtScan) return null
+
+  const quantity = request.boxes * request.pcsPerBox
+  const issue =
+    request.destination === 'Supplier' || request.kind === 'request' || request.kind === 'pickup'
+  return issue
+    ? { type: 'Supply Issue', delta: -quantity }
+    : { type: 'Store In', delta: quantity }
+}

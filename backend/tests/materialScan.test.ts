@@ -1,6 +1,43 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveSupplierLine, scanResultQuantity } from '../src/lib/materialScan.js'
+import { resolveSupplierLine, scanResultQuantity, stockMovementForRequest } from '../src/lib/materialScan.js'
+
+const supplierRequest = {
+  kind: 'receiving',
+  destination: 'Supplier',
+  boxes: 1,
+  pcsPerBox: 300,
+  stockMovedAtScan: false,
+}
+
+test('scan phase tidak pernah memindahkan stok supplier', () => {
+  assert.equal(stockMovementForRequest(supplierRequest, 'scan'), null)
+})
+
+test('close supplier memotong stok store sekali', () => {
+  assert.deepEqual(stockMovementForRequest(supplierRequest, 'close', 'received'), {
+    type: 'Supply Issue',
+    delta: -300,
+  })
+})
+
+test('close request lama yang sudah dipotong saat scan tidak memotong stok lagi', () => {
+  assert.equal(
+    stockMovementForRequest({ ...supplierRequest, stockMovedAtScan: true }, 'close', 'received'),
+    null,
+  )
+})
+
+test('close receiving manual tetap menambah stok', () => {
+  assert.deepEqual(
+    stockMovementForRequest({ ...supplierRequest, destination: 'Store' }, 'close', 'received'),
+    { type: 'Store In', delta: 300 },
+  )
+})
+
+test('close status waiting tidak memindahkan stok', () => {
+  assert.equal(stockMovementForRequest(supplierRequest, 'close', 'waiting'), null)
+})
 
 test('supplier scan prefers an explicit line from the payload', () => {
   assert.equal(resolveSupplierLine('Line Assy', null), 'Line Assy')

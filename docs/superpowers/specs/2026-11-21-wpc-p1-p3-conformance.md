@@ -26,7 +26,7 @@
 ### P2 - workflow conformance
 
 - R7: `MaterialRequest` stores a nullable target `line`. The scan path fills it from the QR payload `line`, then from a linked `ProductionPart.line`, then leaves it `null`.
-- R8: Scanning a supplier kanban deducts `store` and writes a `Supply Issue` ledger entry atomically. Closing that request must not deduct a second time.
+- R8: Scanning a supplier kanban only creates a waiting queue request. Closing that request in the supplier queue deducts `store` and writes a `Supply Issue` ledger entry atomically. A request already marked `stockMovedAtScan` or already closed must not deduct a second time. Manual non-supplier receiving still adds stock on close. Superseded by `docs/superpowers/specs/2026-11-21-wpc-audit-corrections-design.md`.
 - R9: Supplier queue UI shows the target line and a correct quantity notice for both supplier and production scan results.
 - R10: Sub Assy scan creates a `QueueItem` immediately on the barcode line with `targetShift` from the barcode. Assy scan keeps the current pending-request path.
 - R11: Empty-state copy states the real rule: Sub Assy fills on scan; Assy fills after admin allocation.

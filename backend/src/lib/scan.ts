@@ -7,7 +7,6 @@ import {
   hasLegacyCompletedSource,
   productionScanRouting,
 } from './queue.js'
-import { applyStockMovement } from './stock.js'
 import { resolveSupplierLine } from './materialScan.js'
 
 const kanbanBarcodeSchema = z.object({
@@ -285,23 +284,16 @@ export async function createSupplierQueueRequest(
           pcsPerBox: quantity,
           destination: 'Supplier',
           line,
-          stockMovedAtScan: true,
+          stockMovedAtScan: false,
           requester: actor.name,
-          note: note ?? `Kanban ${partNumber} diambil dari store.`,
+          note: note ?? `Kanban ${partNumber} masuk antreian supplier.`,
           status: 'waiting',
         },
-      })
-      await applyStockMovement(tx, {
-        partNumber,
-        delta: -quantity,
-        type: 'Supply Issue',
-        reference: requestCode,
-        user: actor.name,
       })
       await tx.auditLog.create({
         data: {
           title: `Scan kanban supplier ${partNumber}`,
-          detail: `${quantity} pcs diambil dari store · ${line ?? 'line belum diisi'} · ${requestCode} · ${actor.name}`,
+          detail: `${quantity} pcs masuk antreian supplier · ${line ?? 'line belum diisi'} · ${requestCode} · ${actor.name}`,
           type: 'inventory',
           line,
         },
