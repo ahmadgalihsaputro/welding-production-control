@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z, ZodError } from 'zod'
 import { PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
-import { authenticate } from '../middleware/auth.js'
+import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -12,7 +12,7 @@ const spoolSchema = z.object({
 
 router.use(authenticate)
 
-router.post('/spool', async (req, res, next) => {
+router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (req, res, next) => {
   try {
     const body = spoolSchema.parse(req.body)
     await spoolPngToPrinter(body)
