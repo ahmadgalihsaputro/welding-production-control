@@ -457,6 +457,7 @@ model Device {
   connectionType String?  // 'wireless' | 'bluetooth' | 'wired' for scanners and printers
   pairingCode    String?  @unique // kode yang dikirim scanner saat scan tanpa login
   isDefault     Boolean   @default(false)
+  windowsPrinterName String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 

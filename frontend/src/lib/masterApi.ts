@@ -75,6 +75,7 @@ export interface DeviceRecord {
   connectionType: 'wireless' | 'bluetooth' | 'wired' | null
   pairingCode: string | null
   isDefault: boolean
+  windowsPrinterName: string | null
   kanbanConfigCount: number
   createdAt: string
   updatedAt: string
@@ -90,6 +91,7 @@ export interface DeviceInput {
   connectionType?: 'wireless' | 'bluetooth' | 'wired' | null
   pairingCode?: string | null
   isDefault?: boolean
+  windowsPrinterName?: string | null
 }
 
 export type UpdateDeviceInput = Partial<DeviceInput>

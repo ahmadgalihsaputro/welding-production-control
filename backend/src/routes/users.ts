@@ -346,6 +346,7 @@ const deviceSchema = z.object({
   connectionType: z.enum(['wireless', 'bluetooth', 'wired']).nullable().optional(),
   pairingCode: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
+  windowsPrinterName: z.string().nullable().optional(),
 })
 
 async function saveDevice(id: string | null, body: z.infer<typeof deviceSchema>) {

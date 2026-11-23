@@ -12,6 +12,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createDevice, deleteDevice, listDevices, updateDevice, type DeviceInput, type DeviceRecord } from '../../lib/masterApi'
+import { listWindowsPrinters } from '../../lib/printingApi'
 
 const deviceIcon = {
   Tablet: Tablet,
@@ -36,12 +37,14 @@ const emptyForm: DeviceInput = {
   connectionType: 'wireless',
   pairingCode: null,
   isDefault: false,
+  windowsPrinterName: null,
 }
 
 export function DevicesPage() {
   const { confirm } = useConfirmation()
   const { t } = usePreferences()
   const [devices, setDevices] = useState<DeviceRecord[]>([])
+  const [windowsPrinters, setWindowsPrinters] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -67,6 +70,16 @@ export function DevicesPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setWindowsPrinters(await listWindowsPrinters())
+      } catch {
+        setWindowsPrinters([])
+      }
+    })()
+  }, [])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -99,6 +112,7 @@ export function DevicesPage() {
       connectionType: device.connectionType ?? 'wireless',
       pairingCode: device.pairingCode,
       isDefault: device.isDefault,
+      windowsPrinterName: device.windowsPrinterName,
     })
     setEditingId(device.id)
     setError('')
@@ -142,6 +156,7 @@ export function DevicesPage() {
       assignedTo: form.assignedTo?.trim() || null,
       connectionType: form.type === 'Scanner' || form.type === 'Printer' ? form.connectionType : null,
       isDefault: form.type === 'Printer' ? Boolean(form.isDefault) : false,
+      windowsPrinterName: form.type === 'Printer' ? form.windowsPrinterName || null : null,
     }
 
     setSaving(true)
@@ -451,6 +466,29 @@ export function DevicesPage() {
                 <option value="maintenance">Maintenance</option>
               </select>
             </Field>
+            {form.type === 'Printer' && (
+              <Field
+                label={t('Nama printer Windows', 'Windows printer name')}
+                htmlFor="device-windows-printer"
+                hint={t('Pilih nama printer yang terdeteksi di PC tempat backend berjalan.', 'Choose a printer name detected on the PC running the backend.')}
+              >
+                <select
+                  id="device-windows-printer"
+                  className="select"
+                  value={form.windowsPrinterName ?? ''}
+                  onChange={(event) => setForm({ ...form, windowsPrinterName: event.target.value || null })}
+                >
+                  <option value="" disabled>
+                    {windowsPrinters.length === 0
+                      ? t('Tidak ada printer terdeteksi', 'No printer detected')
+                      : t('Pilih printer Windows', 'Select Windows printer')}
+                  </option>
+                  {windowsPrinters.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
             {form.type === 'Printer' && (
               <Field label={t('Printer default', 'Default printer')} htmlFor="device-default" hint="Dipakai sebagai printer utama pada pengaturan cetak.">
                 <select
