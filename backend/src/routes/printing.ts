@@ -2,7 +2,8 @@ import { Router } from 'express'
 import { z, ZodError } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegistration.js'
-import { listWindowsPrinters, PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
+import { getPrintingSettings } from '../lib/printingSettings.js'
+import { listWindowsPrinters, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = Router()
@@ -27,11 +28,17 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
     const body = spoolSchema.parse(req.body)
     const device = await prisma.device.findUnique({ where: { id: body.printerId } })
     const printer = requirePrintDevice(device)
-    await spoolPngToPrinter({ printer, pngBase64: body.pngBase64 })
+    const settings = await getPrintingSettings()
+    await spoolPngToPrinter({
+      printer,
+      pngBase64: body.pngBase64,
+      labelSize: settings.labelSize,
+      copies: settings.copies,
+    })
     res.json({ ok: true })
   } catch (error) {
     if (error instanceof ZodError) return next(error)
-    if (error instanceof PrintDeviceNotAllowedError || error instanceof PrinterNotAllowedError) {
+    if (error instanceof PrintDeviceNotAllowedError) {
       return res.status(400).json({ message: error.message })
     }
     console.error('Failed to spool label', error)

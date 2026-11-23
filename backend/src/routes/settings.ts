@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { getPrintingSettings, printingSettingsSchema } from '../lib/printingSettings.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { env } from '../config/env.js'
 
@@ -291,31 +292,9 @@ router.get('/notifications/alerts', async (_req, res, next) => {
   }
 })
 
-const printingSettingsSchema = z.object({
-  autoPrint: z.boolean(),
-  labelSize: z.enum(['100x150', '80x100', '60x80']),
-  copies: z.number().int().min(1).max(10),
-  symbology: z.enum(['code128', 'qr', 'both']),
-  dpi: z.enum(['203', '300']),
-})
-
-const defaultPrintingSettings = {
-  autoPrint: true,
-  labelSize: '100x150' as const,
-  copies: 1,
-  symbology: 'code128' as const,
-  dpi: '203' as const,
-}
-
-function readPrintingSettings(value: unknown) {
-  const parsed = printingSettingsSchema.safeParse(value)
-  return parsed.success ? parsed.data : defaultPrintingSettings
-}
-
 router.get('/printing', async (_req, res, next) => {
   try {
-    const setting = await prisma.appSetting.findUnique({ where: { key: 'printing' } })
-    res.json(readPrintingSettings(setting?.value))
+    res.json(await getPrintingSettings())
   } catch (error) {
     next(error)
   }

@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PrinterNotAllowedError, spoolPngToPrinter } from '../src/lib/printSpool'
+import { spoolPngToPrinter } from '../src/lib/printSpool'
 
-test('rejects an unlisted printer before running a command', async () => {
+test('does not reject a printer by name alone', async () => {
   let called = false
-  await assert.rejects(
-    spoolPngToPrinter(
-      { printer: 'Microsoft Print to PDF', pngBase64: 'iVBORw0KGgo=' },
-      async () => { called = true },
-    ),
-    (error: unknown) => error instanceof PrinterNotAllowedError && /Printer is not allowed/.test((error as Error).message),
+  await spoolPngToPrinter(
+    { printer: 'Microsoft Print to PDF', pngBase64: 'iVBORw0KGgo=' },
+    async () => { called = true },
   )
-  assert.equal(called, false)
+  assert.equal(called, true)
 })
 
-test('spools an allowed printer with an exact printer name', async () => {
+test('spools an exact printer name with the add_PrintPage handler', async () => {
   const calls: Array<{ command: string; args: string[] }> = []
   await spoolPngToPrinter(
     { printer: 'RICOH MP C4504', pngBase64: 'iVBORw0KGgo=' },
@@ -36,4 +33,29 @@ test('spools an allowed printer with an exact printer name', async () => {
       hasDoubleQuote: false,
     },
   )
+})
+
+test('applies label size and copies from printing settings', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await spoolPngToPrinter(
+    {
+      printer: 'EPSON L360 Series',
+      pngBase64: 'iVBORw0KGgo=',
+      labelSize: '60x80',
+      copies: 2,
+    },
+    async (command, args) => { calls.push({ command, args }) },
+  )
+  const script = calls[0].args[3]
+  assert.ok(script.includes("PaperSize('WPC Label', 2362, 3150)"), 'script must set the mapped paper size')
+  assert.ok(script.includes('$doc.PrinterSettings.Copies = 2'), 'script must set the copy count')
+})
+
+test('clamps copies to the allowed range', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await spoolPngToPrinter(
+    { printer: 'EPSON L360 Series', pngBase64: 'iVBORw0KGgo=', copies: 99 },
+    async (command, args) => { calls.push({ command, args }) },
+  )
+  assert.ok(calls[0].args[3].includes('$doc.PrinterSettings.Copies = 10'))
 })

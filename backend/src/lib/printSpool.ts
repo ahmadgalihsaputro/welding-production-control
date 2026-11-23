@@ -4,11 +4,10 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import type { LabelSize } from './printingSettings.js'
 
 export type SpoolRunner = (command: string, args: string[]) => Promise<void>
 export type CommandOutputRunner = (command: string, args: string[]) => Promise<{ stdout: string }>
-
-export class PrinterNotAllowedError extends Error {}
 
 const execFileAsync = promisify(execFile)
 
@@ -33,19 +32,34 @@ export async function listWindowsPrinters(
   return stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 }
 
-const allowedPrinters = new Set(['RICOH MP C4504', 'EPSON L360 Series'])
+const paperSizes: Record<LabelSize, { width: number; height: number }> = {
+  '100x150': { width: 3937, height: 5906 },
+  '80x100': { width: 3150, height: 3937 },
+  '60x80': { width: 2362, height: 3150 },
+}
+
+export function paperSizeFor(size: LabelSize): { width: number; height: number } {
+  return paperSizes[size]
+}
 
 function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
+export interface SpoolInput {
+  printer: string
+  pngBase64: string
+  labelSize?: LabelSize
+  copies?: number
+}
+
 export async function spoolPngToPrinter(
-  input: { printer: string; pngBase64: string },
+  input: SpoolInput,
   runner: SpoolRunner = defaultRunner,
 ): Promise<void> {
-  if (!allowedPrinters.has(input.printer)) {
-    throw new PrinterNotAllowedError('Printer is not allowed')
-  }
+  const labelSize = input.labelSize ?? '100x150'
+  const copies = Math.min(10, Math.max(1, input.copies ?? 1))
+  const paper = paperSizeFor(labelSize)
 
   const pngPath = join(tmpdir(), `wpc-label-${randomUUID()}.png`)
   await writeFile(pngPath, Buffer.from(input.pngBase64, 'base64'))
@@ -58,6 +72,9 @@ export async function spoolPngToPrinter(
     '  $doc = New-Object System.Drawing.Printing.PrintDocument',
     `  $doc.PrinterSettings.PrinterName = ${psQuote(input.printer)}`,
     '  if (-not $doc.PrinterSettings.IsValid) { throw \'Printer tidak tersedia\' }',
+    `  $paper = New-Object System.Drawing.Printing.PaperSize('WPC Label', ${paper.width}, ${paper.height})`,
+    '  $doc.DefaultPageSettings.PaperSize = $paper',
+    `  $doc.PrinterSettings.Copies = ${copies}`,
     '  $doc.add_PrintPage({',
     '    param($sender, $e)',
     '    $e.Graphics.DrawImage($script:labelImage, $e.MarginBounds)',
