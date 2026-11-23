@@ -1,5 +1,4 @@
 import { Barcode, Eye, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -7,6 +6,7 @@ import { Callout } from '../../components/ui/Callout'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { Field } from '../../components/ui/Field'
 import { FormDialog } from '../../components/ui/FormDialog'
+import { KanbanLabelPreview, type KanbanLabelData } from '../../components/ui/KanbanLabelPreview'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { describeApiError } from '../../lib/api'
@@ -110,6 +110,21 @@ export function KanbanConfigPage() {
         nextProcess: previewConfig.nextProcess,
       })
     : ''
+  const kanbanLabelData: KanbanLabelData | null = previewConfig && previewPart
+    ? {
+        kanbanType: previewConfig.kanbanType,
+        partType: previewPart.type,
+        partNumber: previewConfig.partNumber,
+        model: previewConfig.model,
+        line: previewPart.line,
+        process: previewPart.process,
+        quantity: previewConfig.quantity,
+        storeLocation: previewConfig.storeLocation,
+        nextProcess: previewConfig.nextProcess,
+        printerName: previewConfig.printer?.name ?? 'Printer default',
+        payload: previewPayload,
+      }
+    : null
   const nextProcesses = useMemo(
     () =>
       Array.from(
@@ -518,39 +533,18 @@ export function KanbanConfigPage() {
         />
       </section>
 
-      {previewConfig && previewPart && (
-      <section className="card">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">Preview {previewConfig.partNumber}</h2>
-            <p className="section-sub">QR pada layar ini hanya contoh; QR valid dibuat dengan operator dan shift saat cetak produksi.</p>
-          </div>
-          <Button variant="secondary" onClick={() => setPreviewConfig(null)}>Tutup preview</Button>
-        </div>
-        <div className="kanban-config-preview__saved">
-          <div className="kanban-config-preview__label">
-            <div className="kanban-config-preview__label-main">
-              <div className="kanban-config-preview__heading"><strong>WPC · KANBAN</strong><Badge tone={previewConfig.kanbanType === 'KD' ? 'orange' : 'neutral'}>{previewConfig.kanbanType}</Badge></div>
-              <h4>{previewConfig.partNumber}</h4>
-              <div className="kanban-config-preview__details">
-                <span><small>Line produksi</small><strong>{previewConfig.line}</strong></span>
-                <span><small>Line proses</small><strong>{previewConfig.process}</strong></span>
-                <span><small>Jenis</small><strong>{previewConfig.partType.replace('_', ' ')}</strong></span>
-                <span><small>Qty</small><strong>{previewConfig.quantity} pcs</strong></span>
-                <span><small>Model</small><strong>{previewConfig.model}</strong></span>
-                <span><small>Lokasi</small><strong>{previewConfig.storeLocation}</strong></span>
-                <span><small>Next Process</small><strong>{previewConfig.nextProcess}</strong></span>
-                <span><small>Printer</small><strong>{previewConfig.printer?.name ?? 'Printer default'}</strong></span>
-              </div>
+      {previewConfig && previewPart && kanbanLabelData ? (
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Preview {previewConfig.partNumber}</h2>
+              <p className="section-sub">QR pada layar ini hanya contoh; QR valid dibuat dengan operator dan shift saat cetak produksi.</p>
             </div>
-            <div className="kanban-config-preview__qr">
-              <QRCodeSVG value={previewPayload} size={160} level="M" />
-              <span>QR preview · tidak berlaku untuk scan produksi</span>
-            </div>
+            <Button variant="secondary" onClick={() => setPreviewConfig(null)}>Tutup preview</Button>
           </div>
-        </div>
-      </section>
-      )}
+          <KanbanLabelPreview data={kanbanLabelData} />
+        </section>
+      ) : null}
 
       <Callout tone="info" title="Barcode tanpa nomor cetak unik">
         Barcode membawa PN, line, jumlah, operator, shift, model, lokasi, tipe KD/Reguler, jenis part, proses, dan next process. Cetakan dengan data yang sama memakai payload yang sama.

@@ -761,6 +761,95 @@
   font-size: 10px;
 }
 
+.kanban-label-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid #d5dce5;
+  border-radius: 9px;
+  background: #fff;
+  color: #112138;
+}
+
+.kanban-label-preview__head {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px dashed #9aa8b8;
+  padding-bottom: 8px;
+}
+
+.kanban-label-preview__head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kanban-label-preview__head strong {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #112138;
+}
+
+.kanban-label-preview__logo {
+  width: 46px;
+  max-height: 28px;
+  object-fit: contain;
+}
+
+.kanban-label-preview__pn {
+  margin-top: 10px;
+  font-size: 19px;
+  font-weight: 600;
+  color: #112138;
+}
+
+.kanban-label-preview__model {
+  font-size: 10px;
+  color: #687d94;
+}
+
+.kanban-label-preview__details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.kanban-label-preview__details span {
+  display: block;
+  color: #687d94;
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kanban-label-preview__details strong {
+  display: block;
+  margin-top: 2px;
+  color: #112138;
+  font-size: 10.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kanban-label-preview__qr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.kanban-label-preview__qr small {
+  color: #52657a;
+  font-size: 9px;
+}
+
+
 .kanban-config-preview__label {
   display: flex;
   flex-flow: row wrap;

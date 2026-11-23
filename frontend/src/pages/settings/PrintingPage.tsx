@@ -8,12 +8,12 @@ import {
   Save,
   Tag,
 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
 import { Field } from '../../components/ui/Field'
+import { KanbanLabelPreview, type KanbanLabelData } from '../../components/ui/KanbanLabelPreview'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { StatCard } from '../../components/ui/StatCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
@@ -104,6 +104,23 @@ export function PrintingPage() {
         nextProcess: previewConfig.nextProcess,
       })
     : ''
+  const kanbanLabelData: KanbanLabelData | null = previewConfig
+    ? {
+        kanbanType: previewConfig.kanbanType,
+        partType: previewConfig.partType,
+        partNumber: previewConfig.partNumber,
+        model: previewConfig.model,
+        line: previewConfig.line,
+        process: previewConfig.process,
+        quantity: previewConfig.quantity,
+        storeLocation: previewConfig.storeLocation,
+        nextProcess: previewConfig.nextProcess,
+        printerName: previewPrinter?.name ?? t('Default belum diatur', 'Default not set'),
+        payload: previewPayload,
+        operator: '',
+        shift: undefined,
+      }
+    : null
 
   const updateSetting = <K extends keyof PrintingSettings>(key: K, value: PrintingSettings[K]) => {
     if (!current) return
@@ -397,37 +414,8 @@ export function PrintingPage() {
             ))}
           </select>
         </div>
-        {previewConfig ? (
-          <div className="kanban-preview">
-            <div className="kanban-preview__head">
-              <strong>WPC · KANBAN {previewConfig.kanbanType}</strong>
-              <span>{symbologyLabel[current?.symbology ?? 'code128']} · {sizeLabel[current?.labelSize ?? '100x150']}</span>
-            </div>
-            <h3>{previewConfig.partNumber}</h3>
-            <p>{previewConfig.model} · {previewConfig.line} / {previewConfig.process}</p>
-            <div className="kanban-meta">
-              <div>
-                <span>Qty</span>
-                <strong>{previewConfig.quantity} pcs</strong>
-              </div>
-              <div>
-                <span>{t('Lokasi', 'Location')}</span>
-                <strong>{previewConfig.storeLocation}</strong>
-              </div>
-              <div>
-                <span>{t('Next Process', 'Next Process')}</span>
-                <strong>{previewConfig.nextProcess}</strong>
-              </div>
-              <div>
-                <span>Printer</span>
-                <strong>{previewPrinter?.name ?? t('Default belum diatur', 'Default not set')}</strong>
-              </div>
-            </div>
-            <div className="kanban-config-preview__qr">
-              <QRCodeSVG value={previewPayload} size={132} level="M" />
-              <span>{t('QR preview · operator dan shift diisi saat cetak', 'QR preview · operator and shift are filled in when printing')}</span>
-            </div>
-          </div>
+        {previewConfig && kanbanLabelData ? (
+          <KanbanLabelPreview data={kanbanLabelData} />
         ) : (
           <div className="empty-state" style={{ padding: '24px 12px' }}>
             <p>{t('Tambahkan konfigurasi Kanban untuk melihat preview label.', 'Add a Kanban configuration to see the label preview.')}</p>
