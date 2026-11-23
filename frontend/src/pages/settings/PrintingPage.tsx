@@ -119,6 +119,7 @@ export function PrintingPage() {
         payload: previewPayload,
         operator: '',
         shift: undefined,
+        status: '',
       }
     : null
 

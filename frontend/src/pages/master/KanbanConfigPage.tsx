@@ -123,6 +123,7 @@ export function KanbanConfigPage() {
         nextProcess: previewConfig.nextProcess,
         printerName: previewConfig.printer?.name ?? 'Printer default',
         payload: previewPayload,
+        status: '',
       }
     : null
   const nextProcesses = useMemo(
