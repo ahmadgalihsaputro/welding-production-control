@@ -16,7 +16,6 @@ export interface KanbanLabelData {
   payload: string
   operator?: string
   shift?: number
-  status?: string
 }
 
 interface KanbanLabelPreviewProps {
@@ -32,7 +31,6 @@ export function KanbanLabelPreview({ data }: KanbanLabelPreviewProps) {
     { label: 'Process', value: data.process },
     { label: 'Next Process', value: data.nextProcess },
     { label: 'Printer', value: data.printerName },
-    { label: 'Status', value: data.status?.trim() ? data.status : '—' },
   ]
 
   return (
