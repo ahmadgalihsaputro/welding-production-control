@@ -11,17 +11,17 @@ import {
   Timer,
   TriangleAlert,
 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
-import { useEffect, useState } from 'react'
+import { QRCodeCanvas } from 'qrcode.react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
+import { KanbanLabelPreview, type KanbanLabelData } from '../../components/ui/KanbanLabelPreview'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { ProgressBar } from '../../components/ui/ProgressBar'
 import { StatCard } from '../../components/ui/StatCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
-import askaLogo from '../../assets/aska_icon.png'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { useQueue } from '../../contexts/QueueContext'
@@ -32,7 +32,10 @@ import {
   matchesProductionWorkArea,
 } from '../../data/productionLines'
 import { getShiftNumberAt } from '../../data/productionPlanning'
+import { describeApiError } from '../../lib/api'
+import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
+import { spoolKanbanLabel } from '../../lib/printingApi'
 import type { CompletedBox, QueueType, RobotLine } from '../../types'
 
 interface ProductionQueuePageProps {
@@ -61,6 +64,8 @@ const copy: Record<
   },
 }
 
+const ALLOWED_PRINTERS = ['RICOH MP C4504', 'EPSON L360 Series'] as const
+
 export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
@@ -82,12 +87,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const [message, setMessage] = useState('')
   const [messageTone, setMessageTone] = useState<'success' | 'warning'>('warning')
   const [printedBox, setPrintedBox] = useState<CompletedBox | null>(null)
+  const [printer, setPrinter] = useState<string>(ALLOWED_PRINTERS[0])
+  const [isSpooling, setIsSpooling] = useState(false)
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [processFilter, setProcessFilter] = useState(t('Semua proses', 'All Processes'))
-  useEffect(() => {
-    if (!printedBox) return
-    document.body.classList.add('printing-kanban')
-    return () => document.body.classList.remove('printing-kanban')
-  }, [printedBox])
   useEffect(() => {
     setProcessFilter(t('Semua proses', 'All Processes'))
   }, [activeLine, activeWorkArea?.id, t])
@@ -134,6 +137,26 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       ? activeWorkArea?.process
       : processFilter
 
+  const payload = printedBox ? parseKanbanBarcode(printedBox.kanban) : null
+  const labelData: KanbanLabelData | null = printedBox && payload
+    ? {
+        kanbanType: payload.kanbanType,
+        partType: payload.partType,
+        partNumber: payload.partNumber,
+        model: payload.model,
+        line: payload.line,
+        process: payload.process,
+        quantity: payload.qty,
+        storeLocation: payload.storeLocation,
+        nextProcess: payload.nextProcess,
+        printerName: printer,
+        payload: printedBox.kanban,
+        operator: payload.operator,
+        shift: payload.shift,
+        status: 'OK',
+      }
+    : null
+
   const handlePrint = async (id: string) => {
     if (!user || !activeShift) return
     setMessageTone('warning')
@@ -152,6 +175,26 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     setMessage(
       `${t('Kanban', 'Kanban')} ${result.box.partNumber} ${t('berhasil dicetak', 'printed successfully')} (${result.completedKanbans}/${result.totalKanbans}). ${result.box.qty} pcs ${t('tercatat sebagai OK.', 'recorded as OK.')}`,
     )
+  }
+
+  const handleSpool = async () => {
+    if (!labelData || !qrCanvasRef.current) return
+    setIsSpooling(true)
+    try {
+      const pngBase64 = await createKanbanLabelPng(labelData, qrCanvasRef.current)
+      await spoolKanbanLabel(printer, pngBase64)
+      setMessageTone('success')
+      setMessage(
+        `${t('Kanban', 'Kanban')} ${labelData.partNumber} ${t('berhasil dikirim ke printer', 'sent to printer')} ${printer}.`,
+      )
+    } catch (error) {
+      setMessageTone('warning')
+      setMessage(
+        `${t('Kanban tersimpan, tetapi cetak langsung gagal', 'Kanban saved, but direct printing failed')}: ${describeApiError(error)}`,
+      )
+    } finally {
+      setIsSpooling(false)
+    }
   }
 
   return (
@@ -210,45 +253,39 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
 
       {message && <Callout tone={messageTone}>{message}</Callout>}
 
-      {printedBox && (() => {
-        const payload = parseKanbanBarcode(printedBox.kanban)
-        if (!payload) return null
-        return (
-          <section className="card kanban-printable">
-            <div className="section-head kanban-print-actions">
-              <div>
-                <h2 className="section-title">{t('Kanban siap dicetak', 'Kanban Ready to Print')}</h2>
-                <p className="section-sub">{t('QR memuat semua data Kanban dan tidak memakai nomor cetak unik.', 'The QR contains all Kanban data and does not use a unique print number.')}</p>
-              </div>
-              <div className="row">
-                <Button variant="secondary" onClick={() => setPrintedBox(null)}>{t('Tutup', 'Close')}</Button>
-                <Button variant="primary" leftIcon={<Printer size={14} />} onClick={() => window.print()}>{t('Cetak label', 'Print Label')}</Button>
-              </div>
+      {printedBox && labelData && (
+        <section className="card kanban-printable">
+          <div className="section-head kanban-print-actions">
+            <div>
+              <h2 className="section-title">{t('Kanban siap dicetak', 'Kanban Ready to Print')}</h2>
+              <p className="section-sub">{t('QR memuat semua data Kanban dan tidak memakai nomor cetak unik.', 'The QR contains all Kanban data and does not use a unique print number.')}</p>
             </div>
-            <div className="kanban-print-label">
-              <div className="kanban-print-label__header">
-                <img src={askaLogo} alt="ASKA" />
-                <strong>WPC · KANBAN</strong>
-                <span>{payload.kanbanType} · {payload.partType === 'Sub_Assy' ? 'Sub Assy' : payload.partType}</span>
+            <div className="row">
+              <div className="field" style={{ maxWidth: 220 }}>
+                <label className="field-label" htmlFor="direct-print-printer">{t('Printer', 'Printer')}</label>
+                <select
+                  id="direct-print-printer"
+                  className="select"
+                  value={printer}
+                  onChange={(event) => setPrinter(event.target.value)}
+                >
+                  {ALLOWED_PRINTERS.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
               </div>
-              <h2>{payload.partNumber}</h2>
-              <p>{payload.model} · {payload.line}</p>
-              <div className="kanban-print-label__details">
-                <div><span>Qty</span><strong>{payload.qty} pcs</strong></div>
-                <div><span>Operator</span><strong>{payload.operator}</strong></div>
-                <div><span>Shift</span><strong>Shift {payload.shift}</strong></div>
-                <div><span>Store Location</span><strong>{payload.storeLocation}</strong></div>
-                <div><span>Process</span><strong>{payload.process}</strong></div>
-                <div><span>Next Process</span><strong>{payload.nextProcess}</strong></div>
-              </div>
-              <div className="kanban-print-label__qr">
-                <QRCodeSVG value={printedBox.kanban} size={180} level="M" />
-                <small>{t('Scan untuk membaca seluruh payload Kanban', 'Scan to read the entire Kanban payload')}</small>
-              </div>
+              <Button variant="secondary" onClick={() => setPrintedBox(null)}>{t('Tutup', 'Close')}</Button>
+              <Button variant="primary" leftIcon={<Printer size={14} />} onClick={() => void handleSpool()} disabled={isSpooling}>
+                {isSpooling ? t('Mengirim…', 'Sending…') : t('Cetak label', 'Print Label')}
+              </Button>
             </div>
-          </section>
-        )
-      })()}
+          </div>
+          <KanbanLabelPreview data={labelData} />
+          <div style={{ display: 'none' }} aria-hidden="true">
+            <QRCodeCanvas ref={qrCanvasRef} value={printedBox.kanban} size={360} level="M" />
+          </div>
+        </section>
+      )}
 
       <div className="kpi-grid">
         <StatCard
