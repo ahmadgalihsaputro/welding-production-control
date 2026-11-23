@@ -48,11 +48,10 @@ const emptyForm: ScheduleInput = {
 
 export function SchedulePage() {
   const navigate = useNavigate()
-  const { user, activeLine } = useAuth()
+  const { user, activeLine, hasRole } = useAuth()
   const { confirm } = useConfirmation()
   const { t, formatDate, formatTime } = usePreferences()
-  const isAdmin = user?.role === 'admin'
-  const isReadOnly = isAdmin || user?.role === 'management'
+  const isReadOnly = !hasRole('admin', 'leader')
 
   const [items, setItems] = useState<ScheduleItem[]>([])
   const [partNumbers, setPartNumbers] = useState<string[]>([])
