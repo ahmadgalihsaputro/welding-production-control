@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { authorizePrint } from '../src/lib/queueAccess'
 
@@ -18,4 +19,15 @@ test('both operator may print assy and sub assy areas', () => {
 test('operator may not print another area type', () => {
   assert.equal(authorizePrint('operator_assy', subAssy, area('Sub_Assy')).ok, false)
   assert.equal(authorizePrint('operator_sub_assy', assy, area('Assy')).ok, false)
+})
+
+test('spool route requires print roles in addition to authentication', () => {
+  const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
+  assert.ok(
+    source.includes(
+      "router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),",
+    ),
+    'spool route must register requireRole with the four print roles',
+  )
+  assert.ok(source.includes('router.use(authenticate)'), 'spool router must keep authenticate')
 })
