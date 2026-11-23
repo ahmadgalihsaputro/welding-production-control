@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { authorizePrint } from '../src/lib/queueAccess'
+
+const assy = { line: 'L1', type: 'Assy', partNumber: 'PN-1' }
+const subAssy = { line: 'L1', type: 'Sub_Assy', partNumber: 'PN-2' }
+const area = (type: string) => [{ line: 'L1', type, partNumbers: [] }]
+
+test('sub assy operator may print its own area', () => {
+  assert.deepEqual(authorizePrint('operator_sub_assy', subAssy, area('Sub_Assy')), { ok: true })
+})
+
+test('both operator may print assy and sub assy areas', () => {
+  assert.deepEqual(authorizePrint('operator_both', assy, area('Assy')), { ok: true })
+  assert.deepEqual(authorizePrint('operator_both', subAssy, area('Sub_Assy')), { ok: true })
+})
+
+test('operator may not print another area type', () => {
+  assert.equal(authorizePrint('operator_assy', subAssy, area('Sub_Assy')).ok, false)
+  assert.equal(authorizePrint('operator_sub_assy', assy, area('Assy')).ok, false)
+})

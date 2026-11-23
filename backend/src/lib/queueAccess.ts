@@ -41,7 +41,7 @@ export function authorizePrint(
   areas: AreaKey[],
 ): AuthorizationResult {
   if (role === 'leader') return { ok: true }
-  if (role !== 'operator_assy') {
+  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) {
     return denied('Role ini tidak memiliki izin untuk mencetak kanban.')
   }
   if (!matchesOperatorArea(role, item, areas)) {

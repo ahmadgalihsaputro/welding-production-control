@@ -352,7 +352,6 @@ const printSchema = z.object({
 router.post(
   '/queue/:id/print',
   authenticate,
-  requireRole('operator_assy', 'leader'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       printSchema.parse(req.body ?? {})
