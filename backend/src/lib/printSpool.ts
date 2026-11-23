@@ -7,6 +7,8 @@ import { promisify } from 'node:util'
 
 export type SpoolRunner = (command: string, args: string[]) => Promise<void>
 
+export class PrinterNotAllowedError extends Error {}
+
 const execFileAsync = promisify(execFile)
 
 const defaultRunner: SpoolRunner = async (command, args) => {
@@ -24,7 +26,7 @@ export async function spoolPngToPrinter(
   runner: SpoolRunner = defaultRunner,
 ): Promise<void> {
   if (!allowedPrinters.has(input.printer)) {
-    throw new Error('Printer is not allowed')
+    throw new PrinterNotAllowedError('Printer is not allowed')
   }
 
   const pngPath = join(tmpdir(), `wpc-label-${randomUUID()}.png`)

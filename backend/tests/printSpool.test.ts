@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { spoolPngToPrinter } from '../src/lib/printSpool'
+import { PrinterNotAllowedError, spoolPngToPrinter } from '../src/lib/printSpool'
 
 test('rejects an unlisted printer before running a command', async () => {
   let called = false
@@ -9,7 +9,7 @@ test('rejects an unlisted printer before running a command', async () => {
       { printer: 'Microsoft Print to PDF', pngBase64: 'iVBORw0KGgo=' },
       async () => { called = true },
     ),
-    /Printer is not allowed/,
+    (error: unknown) => error instanceof PrinterNotAllowedError && /Printer is not allowed/.test((error as Error).message),
   )
   assert.equal(called, false)
 })

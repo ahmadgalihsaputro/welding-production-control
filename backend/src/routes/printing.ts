@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z, ZodError } from 'zod'
-import { spoolPngToPrinter } from '../lib/printSpool.js'
+import { PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate } from '../middleware/auth.js'
 
 const router = Router()
@@ -19,8 +19,11 @@ router.post('/spool', async (req, res, next) => {
     res.json({ ok: true })
   } catch (error) {
     if (error instanceof ZodError) return next(error)
-    const message = error instanceof Error ? error.message : String(error)
-    res.status(502).json({ message: `Gagal mencetak label: ${message}` })
+    if (error instanceof PrinterNotAllowedError) {
+      return res.status(400).json({ message: 'Printer tidak diizinkan' })
+    }
+    console.error('Failed to spool label', error)
+    return res.status(502).json({ message: 'Gagal mencetak label' })
   }
 })
 

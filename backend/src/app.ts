@@ -32,7 +32,7 @@ const app = express()
 app.use(helmet())
 app.use(cors({ origin: parseCorsOrigins(env.corsOrigin), credentials: true }))
 app.use(morgan('dev'))
-app.use(express.json())
+app.use(express.json({ limit: '2mb' }))
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'wpc-backend' })
