@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { parseCorsOrigins, rateLimitConfig } from '../src/lib/securityConfig.js'
+
+test('CORS default allows the local frontend only', () => {
+  assert.deepEqual(parseCorsOrigins(undefined), ['http://localhost:5173'])
+})
+
+test('CORS accepts a comma separated origin list', () => {
+  assert.deepEqual(parseCorsOrigins('http://a, http://b'), ['http://a', 'http://b'])
+})
+
+test('CORS wildcard returns true', () => {
+  assert.equal(parseCorsOrigins('*'), true)
+})
+
+test('rate limit uses the safe default without configuration', () => {
+  assert.deepEqual(rateLimitConfig(undefined), { windowMs: 900000, max: 100 })
+})
+
+test('rate limit parses window and maximum from configuration', () => {
+  assert.deepEqual(rateLimitConfig('60000:5'), { windowMs: 60000, max: 5 })
+})

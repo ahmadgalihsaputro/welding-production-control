@@ -14,4 +14,5 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '15m',
   refreshExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN ?? '7d',
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  rateLimit: process.env.RATE_LIMIT,
 }
