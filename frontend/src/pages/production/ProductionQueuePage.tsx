@@ -35,7 +35,7 @@ import { getShiftNumberAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
 import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
-import { spoolKanbanLabel } from '../../lib/printingApi'
+import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
 import type { CompletedBox, QueueType, RobotLine } from '../../types'
 
 interface ProductionQueuePageProps {
@@ -64,8 +64,6 @@ const copy: Record<
   },
 }
 
-const ALLOWED_PRINTERS = ['RICOH MP C4504', 'EPSON L360 Series'] as const
-
 export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
@@ -87,10 +85,20 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const [message, setMessage] = useState('')
   const [messageTone, setMessageTone] = useState<'success' | 'warning'>('warning')
   const [printedBox, setPrintedBox] = useState<CompletedBox | null>(null)
-  const [printer, setPrinter] = useState<string>(ALLOWED_PRINTERS[0])
+  const [printers, setPrinters] = useState<RegisteredPrinter[]>([])
+  const [printer, setPrinter] = useState('')
   const [isSpooling, setIsSpooling] = useState(false)
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [processFilter, setProcessFilter] = useState(t('Semua proses', 'All Processes'))
+
+  useEffect(() => {
+    void listRegisteredPrinters()
+      .then((rows) => {
+        setPrinters(rows)
+        setPrinter(rows[0]?.id ?? '')
+      })
+      .catch(() => setPrinters([]))
+  }, [])
   useEffect(() => {
     setProcessFilter(t('Semua proses', 'All Processes'))
   }, [activeLine, activeWorkArea?.id, t])
@@ -137,6 +145,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       ? activeWorkArea?.process
       : processFilter
 
+  const selectedPrinter = printers.find((printerItem) => printerItem.id === printer) ?? null
   const payload = printedBox ? parseKanbanBarcode(printedBox.kanban) : null
   const labelData: KanbanLabelData | null = printedBox && payload
     ? {
@@ -149,7 +158,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         quantity: payload.qty,
         storeLocation: payload.storeLocation,
         nextProcess: payload.nextProcess,
-        printerName: printer,
+        printerName: selectedPrinter?.windowsPrinterName ?? '',
         payload: printedBox.kanban,
         operator: payload.operator,
         shift: payload.shift,
@@ -179,13 +188,18 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
 
   const handleSpool = async () => {
     if (!labelData || !qrCanvasRef.current) return
+    if (!selectedPrinter) {
+      setMessageTone('warning')
+      setMessage(t('Daftarkan printer online terlebih dahulu.', 'Register an online printer first.'))
+      return
+    }
     setIsSpooling(true)
     try {
       const pngBase64 = await createKanbanLabelPng(labelData, qrCanvasRef.current)
       await spoolKanbanLabel(printer, pngBase64)
       setMessageTone('success')
       setMessage(
-        `${t('Kanban', 'Kanban')} ${labelData.partNumber} ${t('berhasil dikirim ke printer', 'sent to printer')} ${printer}.`,
+        `${t('Kanban', 'Kanban')} ${labelData.partNumber} ${t('berhasil dikirim ke printer', 'sent to printer')} ${selectedPrinter.windowsPrinterName}.`,
       )
     } catch (error) {
       setMessageTone('warning')
@@ -268,14 +282,25 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                   className="select"
                   value={printer}
                   onChange={(event) => setPrinter(event.target.value)}
+                  disabled={printers.length === 0}
                 >
-                  {ALLOWED_PRINTERS.map((name) => (
-                    <option key={name} value={name}>{name}</option>
+                  {printers.length === 0 && (
+                    <option value="">{t('Belum ada printer terdaftar', 'No registered printer')}</option>
+                  )}
+                  {printers.map((printerItem) => (
+                    <option key={printerItem.id} value={printerItem.id}>
+                      {printerItem.windowsPrinterName}
+                    </option>
                   ))}
                 </select>
+                {printers.length === 0 && (
+                  <span className="small muted">
+                    {t('Daftarkan printer online di Device Management.', 'Register an online printer in Device Management.')}
+                  </span>
+                )}
               </div>
               <Button variant="secondary" onClick={() => setPrintedBox(null)}>{t('Tutup', 'Close')}</Button>
-              <Button variant="primary" leftIcon={<Printer size={14} />} onClick={() => void handleSpool()} disabled={isSpooling}>
+              <Button variant="primary" leftIcon={<Printer size={14} />} onClick={() => void handleSpool()} disabled={isSpooling || !selectedPrinter}>
                 {isSpooling ? t('Mengirim…', 'Sending…') : t('Cetak label', 'Print Label')}
               </Button>
             </div>

@@ -39,3 +39,11 @@ test('printer detection route is limited to admin and leader', () => {
     'detection route must register requireRole with admin and leader',
   )
 })
+
+test('registered printer list is available to print roles', () => {
+  const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
+  assert.ok(
+    source.includes("router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),"),
+    'printer list must be readable by operators who print',
+  )
+})

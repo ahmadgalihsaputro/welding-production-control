@@ -9,17 +9,26 @@ test('production print sends PNG to the local spooler instead of window.print', 
   )
   assert.ok(source.includes('createKanbanLabelPng'))
   assert.ok(source.includes('spoolKanbanLabel'))
-  assert.ok(source.includes('RICOH MP C4504'))
-  assert.ok(source.includes('EPSON L360 Series'))
   assert.ok(!source.includes('window.print()'))
 })
 
-test('printing api posts to the backend spool endpoint', () => {
+test('production queue uses registered online printers', () => {
+  const source = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(!source.includes('ALLOWED_PRINTERS'), 'hardcoded printer list must be removed')
+  assert.ok(source.includes('listRegisteredPrinters'), 'queue must load printers available to operators')
+  assert.ok(source.includes('selectedPrinter.windowsPrinterName'))
+  assert.ok(source.includes('value={printerItem.id}'), 'select must use the device id as value')
+})
+
+test('printing api posts printerId to the backend spool endpoint', () => {
   const source = readFileSync(
     new URL('../src/lib/printingApi.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("api.post<{ ok: boolean }>('/printing/spool'"))
+  assert.ok(source.includes("api.post<{ ok: boolean }>('/printing/spool', { printerId, pngBase64 })"))
 })
 
 test('legacy print CSS rules are removed', () => {

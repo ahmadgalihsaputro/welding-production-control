@@ -1,9 +1,19 @@
 import { api } from './api'
 
-export async function spoolKanbanLabel(printer: string, pngBase64: string): Promise<void> {
-  await api.post<{ ok: boolean }>('/printing/spool', { printer, pngBase64 })
+export interface RegisteredPrinter {
+  id: string
+  name: string
+  windowsPrinterName: string
+}
+
+export async function spoolKanbanLabel(printerId: string, pngBase64: string): Promise<void> {
+  await api.post<{ ok: boolean }>('/printing/spool', { printerId, pngBase64 })
 }
 
 export async function listWindowsPrinters(): Promise<string[]> {
   return api.get<string[]>('/printing/windows-printers')
+}
+
+export async function listRegisteredPrinters(): Promise<RegisteredPrinter[]> {
+  return api.get<RegisteredPrinter[]>('/printing/printers')
 }

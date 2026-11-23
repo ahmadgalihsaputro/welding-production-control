@@ -23,6 +23,19 @@ router.get('/windows-printers', requireRole('admin', 'leader'), async (_req, res
   }
 })
 
+router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (_req, res, next) => {
+  try {
+    const printers = await prisma.device.findMany({
+      where: { type: 'Printer', status: 'online', windowsPrinterName: { not: null } },
+      select: { id: true, name: true, windowsPrinterName: true },
+      orderBy: { name: 'asc' },
+    })
+    res.json(printers)
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (req, res, next) => {
   try {
     const body = spoolSchema.parse(req.body)
