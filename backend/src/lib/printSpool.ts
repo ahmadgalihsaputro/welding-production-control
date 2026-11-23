@@ -33,9 +33,9 @@ export async function listWindowsPrinters(
 }
 
 const paperSizes: Record<LabelSize, { width: number; height: number }> = {
-  '100x150': { width: 3937, height: 5906 },
-  '80x100': { width: 3150, height: 3937 },
-  '60x80': { width: 2362, height: 3150 },
+  '100x150': { width: 394, height: 591 },
+  '80x100': { width: 315, height: 394 },
+  '60x80': { width: 236, height: 315 },
 }
 
 export function paperSizeFor(size: LabelSize): { width: number; height: number } {

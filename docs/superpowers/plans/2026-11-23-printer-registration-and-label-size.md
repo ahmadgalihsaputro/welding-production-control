@@ -222,12 +222,12 @@ git commit -m "feat: validate registered printer before spool"
 `backend/tests/printingSettings.test.ts` must assert:
 - `readPrintingSettings(null)` returns `labelSize: '100x150'`, `copies: 1`;
 - `readPrintingSettings({ labelSize: 'bad' })` falls back to defaults;
-- `paperSizeFor('100x150')` returns `{ width: 3937, height: 5906 }`;
-- `paperSizeFor('80x100')` returns `{ width: 3150, height: 3937 }`;
-- `paperSizeFor('60x80')` returns `{ width: 2362, height: 3150 }`.
+- `paperSizeFor('100x150')` returns `{ width: 394, height: 591 }`;
+- `paperSizeFor('80x100')` returns `{ width: 315, height: 394 }`;
+- `paperSizeFor('60x80')` returns `{ width: 236, height: 315 }`.
 
 Add to `backend/tests/printSpool.test.ts`:
-- spooling with `labelSize: '60x80'` and `copies: 2` produces a script containing `PaperSize('WPC Label', 2362, 3150)` and `PrinterSettings.Copies = 2`;
+- spooling with `labelSize: '60x80'` and `copies: 2` produces a script containing `PaperSize('WPC Label', 236, 315)` and `PrinterSettings.Copies = 2`;
 - the hardcoded allowlist is gone: `spoolPngToPrinter({ printer: 'Microsoft Print to PDF', ... })` now runs the fake runner.
 
 - [ ] **Step 2: Run tests to verify they fail**

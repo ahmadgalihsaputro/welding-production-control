@@ -47,7 +47,7 @@ test('applies label size and copies from printing settings', async () => {
     async (command, args) => { calls.push({ command, args }) },
   )
   const script = calls[0].args[3]
-  assert.ok(script.includes("PaperSize('WPC Label', 2362, 3150)"), 'script must set the mapped paper size')
+  assert.ok(script.includes("PaperSize('WPC Label', 236, 315)"), 'script must set the mapped paper size')
   assert.ok(script.includes('$doc.PrinterSettings.Copies = 2'), 'script must set the copy count')
 })
 

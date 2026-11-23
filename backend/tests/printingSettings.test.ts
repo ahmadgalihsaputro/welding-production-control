@@ -15,7 +15,7 @@ test('falls back to default printing settings', () => {
 })
 
 test('maps label sizes to hundredths of an inch', () => {
-  assert.deepEqual(paperSizeFor('100x150'), { width: 3937, height: 5906 })
-  assert.deepEqual(paperSizeFor('80x100'), { width: 3150, height: 3937 })
-  assert.deepEqual(paperSizeFor('60x80'), { width: 2362, height: 3150 })
+  assert.deepEqual(paperSizeFor('100x150'), { width: 394, height: 591 })
+  assert.deepEqual(paperSizeFor('80x100'), { width: 315, height: 394 })
+  assert.deepEqual(paperSizeFor('60x80'), { width: 236, height: 315 })
 })

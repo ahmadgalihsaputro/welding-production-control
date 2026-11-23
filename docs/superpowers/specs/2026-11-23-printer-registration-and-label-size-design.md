@@ -35,9 +35,9 @@ Semua preview Kanban memakai `KanbanLabelPreview`. Preview form Kanban Configura
 
 - `labelSize` dan `copies` dibaca backend dari `AppSetting` saat spool, bukan dipercaya dari browser.
 - `labelSize` diterjemahkan ke `System.Drawing.Printing.PaperSize` saat membuat `PrintDocument`:
-  - `100x150` → `3937 × 5906` hundredths of inch;
-  - `80x100` → `3150 × 3937`;
-  - `60x80` → `2362 × 3150`.
+  - `100x150` → `394 × 591` hundredths of inch;
+  - `80x100` → `315 × 394`;
+  - `60x80` → `236 × 315`.
 - `copies` diset lewat `$doc.PrinterSettings.Copies`.
 - Kanvas PNG tetap `900 × 1300`. Rasio gambar dijaga oleh driver printer; perubahan fisik mengikuti `PaperSize`.
 - `dpi` dan `symbology` tetap tersimpan, tetapi tidak mengubah hasil cetak pada desain ini. DPI dikendalikan driver printer. Simbologi saat ini tetap QR karena payload Kanban dibaca dari QR.

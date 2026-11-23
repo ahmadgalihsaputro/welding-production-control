@@ -336,7 +336,7 @@ router.get('/devices', requireRole('admin', 'leader', 'management'), async (_req
   }
 })
 
-const deviceSchema = z.object({
+export const deviceSchema = z.object({
   name: z.string().min(1),
   type: z.enum(['Tablet', 'PC', 'Scanner', 'Printer']),
   model: z.string().nullable().optional(),
@@ -346,7 +346,7 @@ const deviceSchema = z.object({
   connectionType: z.enum(['wireless', 'bluetooth', 'wired']).nullable().optional(),
   pairingCode: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
-  windowsPrinterName: z.string().nullable().optional(),
+  windowsPrinterName: z.string().trim().min(1).nullable().optional(),
 })
 
 async function saveDevice(id: string | null, body: z.infer<typeof deviceSchema>) {

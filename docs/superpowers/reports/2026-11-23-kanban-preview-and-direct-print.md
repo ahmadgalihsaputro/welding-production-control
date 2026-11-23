@@ -7,7 +7,7 @@ Status akhir: **DONE_WITH_CONCERNS** — code dan test untuk registrasi printer,
 
 ## Ringkasan Eksekutif
 
-Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 77/77, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Preview form Kanban Configuration kini juga memakai komponen yang sama; belum ada screenshot dari server worktree ini.
+Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 79/79, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Preview form Kanban Configuration kini juga memakai komponen yang sama; belum ada screenshot dari server worktree ini.
 
 Cacat lama sudah teratasi di kode: batas body Express 2mb dan pendaftaran handler PowerShell memakai `$doc.add_PrintPage({ ... })`. Allowlist printer hardcode sudah dihapus; printer kini harus terdaftar di `Device` dengan `windowsPrinterName` hasil auto-detect Windows.
 
@@ -123,13 +123,19 @@ Perubahan utama: `Device.windowsPrinterName` menyimpan nama printer Windows hasi
 | T15 | Auto-detect printer Windows | `cd backend && npx --no-install tsx --test tests/windowsPrinters.test.ts tests/printAccess.test.ts` | Nama printer terurai benar; endpoint dibatasi `admin`/`leader` | 7/7 lulus; parser menghasilkan `['RICOH MP C4504','EPSON L360 Series']`; stdout kosong → `[]` | Output `tsx --test`; baris `router.get('/windows-printers', requireRole('admin', 'leader'),` | PASS |
 | T16 | Registrasi printer di Device | `cd frontend && ../backend/node_modules/.bin/tsx --test tests/printerRegistration.test.ts && npm run typecheck` | Form Device memuat dropdown nama printer Windows; tipe API tersedia | 2/2 lulus; typecheck lulus | Output `tsx --test`; `windowsPrinterName` di `schema.prisma`, `masterApi.ts`, `users.ts` | PASS |
 | T17 | Validasi printer sebelum spool | `cd backend && npx --no-install tsx --test tests/printRegistration.test.ts` | Device bukan Printer, offline, tanpa nama, atau tidak ada → ditolak | 5/5 lulus; `requirePrintDevice` mengembalikan nama persis untuk device valid | Output `tsx --test`; `PrintDeviceNotAllowedError` → HTTP 400 | PASS |
-| T18 | Ukuran dan salinan cetak | `cd backend && npx --no-install tsx --test tests/printingSettings.test.ts tests/printSpool.test.ts` | `PaperSize` dan `Copies` mengikuti pengaturan; `copies` dijaga 1..10 | 6/6 lulus; `60x80` → `PaperSize('WPC Label', 2362, 3150)`, `copies: 2` → `Copies = 2`, `copies: 99` → `Copies = 10` | Output `tsx --test`; skrip PowerShell hasil fake runner | PASS (kode), BLOCKED (fisik) |
+| T18 | Ukuran dan salinan cetak | `cd backend && npx --no-install tsx --test tests/printingSettings.test.ts tests/printSpool.test.ts` | `PaperSize` dan `Copies` mengikuti pengaturan; `copies` dijaga 1..10 | 6/6 lulus; `60x80` → `PaperSize('WPC Label', 236, 315)`, `copies: 2` → `Copies = 2`, `copies: 99` → `Copies = 10` | Output `tsx --test`; skrip PowerShell hasil fake runner | PASS (kode), BLOCKED (fisik) |
 | T19 | Printer terdaftar untuk operator | Jalankan test frontend dan backend `printAccess` | Tidak ada daftar hardcode; operator bisa memuat printer terdaftar | Frontend 20/20 lulus; backend 6/6 lulus; `POST /spool` mengirim `printerId` | Output `tsx --test`; `GET /api/printing/printers` dengan peran cetak | PASS |
-| T20 | Verifikasi penuh | Backend `tests/*.test.ts`, frontend `tests/*.test.ts`, typecheck, build | Semua lulus | Backend 77/77; frontend 20/20; typecheck backend/frontend PASS; Vite build PASS | Output perintah; `✓ built in 2.57s` | PASS |
+| T20 | Verifikasi penuh | Backend `tests/*.test.ts`, frontend `tests/*.test.ts`, typecheck, build | Semua lulus | Backend 79/79; frontend 20/20; typecheck backend/frontend PASS; Vite build PASS | Output perintah; `✓ built in 2.60s` | PASS |
 | T21 | Migrasi database | `prisma db execute` dengan `DATABASE_URL=...?schema=wpc_audit`, lalu cek `information_schema` | Kolom hanya ada di `wpc_audit` | `Script executed successfully`; kueri mengembalikan `[{ table_schema: 'wpc_audit', column_name: 'windowsPrinterName' }]` | Output perintah; migration SQL tanpa `public` | PASS |
 | T22 | Ukuran kertas dan jumlah salinan fisik | Cetak label dengan `labelSize` diubah dan `copies > 1`, lalu ukur kertas dan hitung lembar | Ukuran dan jumlah lembar sesuai pengaturan | Belum diuji ulang secara fisik pada kode HEAD | Tidak ada bukti baru | BLOCKED |
 | T23 | Keterbacaan QR hasil cetak | Pindai QR pada lembar cetak dengan scanner fisik | QR terbaca | Belum ada pemindaian fisik; user sebelumnya mengonfirmasi kertas dan logo keluar | Konfirmasi user lama, bukan bukti agent | BLOCKED |
 | T24 | Preview di browser pengguna | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration | Logo dan QR tampil di semua preview | Perbaikan kode ada di worktree ini, tetapi browser masih memuat server lama di port 5173 | Root cause: proses Vite/backend dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` | BLOCKED |
+
+### Temuan review branch dan perbaikannya
+
+- `backend/src/lib/printSpool.ts`: nilai `PaperSize` awal 10× terlalu besar. `3937` hundredths-inch sama dengan 39,37 in, bukan 100 mm. Nilai benar: `100x150 → 394 × 591`, `80x100 → 315 × 394`, `60x80 → 236 × 315`. Test `printingSettings.test.ts` dan `printSpool.test.ts` diubah lebih dulu (RED), lalu konstanta diperbaiki (GREEN).
+- `backend/src/routes/users.ts`: `windowsPrinterName` menerima string kosong atau spasi. Schema kini memakai `z.string().trim().min(1).nullable().optional()`, jadi nama hasil auto-detect tersimpan bersih dan device kosong ditolak saat registrasi. Test baru `backend/tests/deviceRegistration.test.ts` membuktikan RED → GREEN.
+- Setelah perbaikan: backend 79/79, frontend 20/20, typecheck dan build PASS. Bukti fisik tetap BLOCKED.
 
 ### Tindakan yang perlu dilakukan pengguna
 
