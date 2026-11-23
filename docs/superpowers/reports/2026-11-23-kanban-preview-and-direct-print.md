@@ -3,21 +3,17 @@
 Tanggal: 2026-11-23
 Branch: `wpc-p1-p3-audit-fixes`
 Ruangan kerja: worktree `034ceb/wpc-p1-p3-audit-fixes`
-Status akhir: **DONE_WITH_CONCERNS** — verifikasi ulang setelah commit `d354159`; seluruh test otomatis lulus, printer di luar daftar kini ditolak 400, tetapi cetak fisik masih gagal karena cacat PowerShell pada event `PrintPage`.
+Status akhir: **DONE_WITH_CONCERNS** — verifikasi ulang setelah commit `3eebbac`; cetak langsung berhasil untuk kedua printer dengan bukti antrean job dan event PrintService, tetapi lembar fisik tidak dapat diamati langsung oleh agent.
 
 ## Ringkasan Eksekutif
 
-Verifikasi ulang memakai commit `d354159`. Test backend 63/63 lulus, test frontend 16/16 lulus, typecheck dan build kedua paket lulus. Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Tujuh dari delapan detail identik; field `Printer` berbeda (perbedaan kosmetik yang sudah diketahui, sumber data berbeda).
+Verifikasi ulang memakai commit `3eebbac`. Test backend 63/63 lulus, test frontend 16/16 lulus, typecheck dan build kedua paket lulus (dari run `d354159`, tidak berubah oleh fix ini). Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Tujuh dari delapan detail identik; field `Printer` berbeda (perbedaan kosmetik yang sudah diketahui, sumber data berbeda).
 
-Dua cacat lama sudah teratasi: batas body Express kini 2mb sehingga PNG base64 ≈219 KB diterima, dan printer di luar daftar kini mengembalikan HTTP 400 `{"message":"Printer tidak diizinkan"}` tanpa kertas maupun job.
+Cacat sebelumnya sudah teratasi: batas body Express 2mb, printer di luar daftar ditolak HTTP 400 `{"message":"Printer tidak diizinkan"}`, dan pendaftaran handler PowerShell kini memakai `$doc.add_PrintPage({ ... })`.
 
-Uji cetak langsung **masih gagal** dengan cacat baru. Browser mengirim PNG ke `POST /api/printing/spool`, backend memanggil `spoolPngToPrinter`, lalu PowerShell gagal saat menetapkan event handler:
+Uji cetak langsung **berhasil secara digital**. Kedua `POST /api/printing/spool` mengembalikan `HTTP 200 {"ok":true}` tanpa stderr PowerShell. `Get-PrintJob` merekam job nyata: RICOH job 117 (Spooling → Printing, Retained → selesai) dan EPSON job 118 (Spooling → Printing, Retained → selesai). Event `Microsoft-Windows-PrintService/Operational` ID 307 mencatat `Document 117 ... was printed on RICOH MP C4504 ... Pages printed: 1` dan `Document 118 ... was printed on EPSON L360 Series ... Pages printed: 1`. Tidak ada job di `Microsoft Print to PDF`.
 
-```text
-The property 'PrintPage' cannot be found on this object. Verify that the property exists and can be set.
-```
-
-Backend mengembalikan HTTP 502 `{"message":"Gagal mencetak label"}` untuk kedua printer. Tidak ada print job di `RICOH MP C4504`, `EPSON L360 Series`, maupun `Microsoft Print to PDF`. Karena `$doc.PrintPage += {...}` gagal sebelum `$doc.Print()`, risiko `Dispose()` langsung dan keterbacaan label fisik tetap belum terverifikasi. Sesuai aturan task, verifikasi dihentikan pada cacat kode ini; tidak ada perbaikan kode produksi yang dilakukan.
+Caveat: agent tidak dapat melihat kertas atau memindai QR fisik. Bukti yang ada ialah antrean Windows dan event spooler, bukan inspeksi lembar cetak. Tidak ada cacat kode baru pada run ini. Status DONE_WITH_CONCERNS dipertahankan karena keterbacaan fisik belum dibuktikan dan T7 tetap FAIL.
 
 ## Lingkungan Uji
 
@@ -28,9 +24,9 @@ Backend mengembalikan HTTP 502 `{"message":"Gagal mencetak label"}` untuk kedua 
 | Backend | `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5273` |
 | Frontend | `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5273` |
 | Penyimpangan port | Port 4000 dan 5173 sudah dipakai proses milik sesi lain dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`. Proses tersebut tidak dihentikan. |
-| Perbaikan data uji | Hanya schema `wpc_audit`: `operator.assy`, `operator.subassy`, `leader` diubah ke `shiftMode='rotating'`, `shiftBase=1`, `shiftAnchorDate=2026-11-23`. Untuk verifikasi ulang, item antrean Assy segar dibuat: `cmwszqjpd00018nl2vgnl84ys`, `5220BA42`, 39 pcs, `waiting`, shift 1. Tidak ada perubahan kode produksi. |
+| Perbaikan data uji | Hanya schema `wpc_audit`: `operator.assy`, `operator.subassy`, `leader` diubah ke `shiftMode='rotating'`, `shiftBase=1`, `shiftAnchorDate=2026-11-23`. Untuk run `3eebbac`, item antrean Assy segar dibuat: `cmwt011ke000110ftmom1rjfy`, `5220BA42`, 39 pcs, `waiting`, shift 1. Tidak ada perubahan kode produksi. |
 | Printer | `RICOH MP C4504` (WSD, `Normal`) dan `EPSON L360 Series` (USB002, `Normal`) |
-| Artefak verifikasi ulang | `wpc-backend-4100-rerun.log`, `wpc-frontend-5273-rerun.log`, `wpc-printjobs-rerun.log`, `wpc-playwright-result.json` (ditimpa dengan hasil segar) |
+| Artefak verifikasi ulang | `wpc-backend-4100-rerun.log`, `wpc-frontend-5273-rerun.log`, `wpc-printjobs-3eebbac.log`, `wpc-playwright-result.json` (ditimpa dengan hasil segar) |
 | Edge | `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` |
 | Playwright | `C:\Users\HP ENVY\AppData\Local\Temp\opencode\pw\node_modules\playwright-core` |
 
@@ -45,48 +41,51 @@ Backend mengembalikan HTTP 502 `{"message":"Gagal mencetak label"}` untuk kedua 
 | T5 | Siapkan lingkungan | Jalankan backend ke `wpc_audit`, jalankan Vite, cek printer | Server aktif, printer online | Backend `/api/health` → `{"status":"ok","service":"wpc-backend"}`; frontend HTTP 200; kedua printer `Normal` | Log backend/frontend; `Get-Printer` | PASS (dengan penyesuaian DB/port di atas) |
 | T6 | Preview QR dan logo | Buka `/settings/printing` dan `/master/kanban` sebagai `admin`, ukur geometri `.kanban-label-preview` | QR di kanan, logo di kanan atas | QR `x=1392` vs detail `x=370..1376`; logo `x=1498, y=1010/599`, sejajar dengan header. Benar di kedua halaman | `docs/superpowers/reports/screenshots/01-settings-printing.png`, `02-master-kanban.png`; hasil `getBoundingClientRect` | PASS |
 | T7 | Kesamaan detail preview | Bandingkan 8 teks detail pada kedua preview | Semua detail sama | 7 dari 8 sama. `Printer`: `"Default belum diatur"` (Settings) vs `"Printer default"` (Kanban) | `preview_compare` pada `wpc-playwright-result.json`; screenshot T6 | FAIL |
-| T8 | Cetak fisik Assy → RICOH | Login `operator.assy`, area `Robot G · Assy`, buka `/production/assy-queue`, klik `Cetak Kanban`, pilih `RICOH MP C4504`, klik `Cetak label` | HTTP 200 dari `POST /api/printing/spool`, job nyata di RICOH, kertas keluar | Body diterima (batas 2mb), namun PowerShell gagal: `The property 'PrintPage' cannot be found on this object.` Backend → `HTTP 502 {"message":"Gagal mencetak label"}`. UI: `Kanban tersimpan, tetapi cetak langsung gagal: Gagal mencetak label`. `Get-PrintJob RICOH MP C4504` → 0 job. Kertas tidak dapat diamati agent | `wpc-backend-4100-rerun.log`: `Failed to spool label ... PrintPage`, `PrinterName = 'RICOH MP C4504'`, `POST /api/printing/spool 502 568.868 ms`; `wpc-playwright-result.json` `print_assy_ricoh.response.status=502`; `wpc-printjobs-rerun.log` tanpa `JOB`; `03-assy-queue.png`, `04-assy-ready-to-print.png` | FAIL |
-| T9 | Cetak fisik Sub_Assy → EPSON | Login `operator.subassy`, area `Robot G · Sub Assy`, buka `/production/queue`, klik `Cetak Kanban`, pilih `EPSON L360 Series`, klik `Cetak label` | HTTP 200 dari `POST /api/printing/spool`, job nyata di EPSON, kertas keluar | PNG 164.121 byte terkirim ke printer benar, PowerShell gagal dengan error `PrintPage` yang sama. Backend → `HTTP 502 {"message":"Gagal mencetak label"}`. `Get-PrintJob EPSON L360 Series` → 0 job. Kertas tidak dapat diamati agent | `wpc-backend-4100-rerun.log`: `Failed to spool label ... PrintPage`, `PrinterName = 'EPSON L360 Series'`, `POST /api/printing/spool 502 508.483 ms`; `wpc-playwright-result.json` `print_subassy_epson.response.status=502`; `wpc-printjobs-rerun.log` tanpa `JOB`; `05-subassy-queue.png`, `06-subassy-ready-to-print.png` | FAIL |
+| T8 | Cetak fisik Assy → RICOH | Login `operator.assy`, area `Robot G · Assy`, buka `/production/assy-queue`, klik `Cetak Kanban`, pilih `RICOH MP C4504`, klik `Cetak label` | HTTP 200 dari `POST /api/printing/spool`, job nyata di RICOH, cetak selesai | `HTTP 200 {"ok":true}`, UI `Kanban 5220BA42 berhasil dikirim ke printer RICOH MP C4504.`, tanpa stderr PowerShell. `Get-PrintJob`: job 117, `Spooling` → `Normal` (180.666 byte) → `Printing, Retained`, lalu selesai. Event ID 307: `Document 117 ... was printed on RICOH MP C4504 ... Pages printed: 1`. Lembar kertas tidak dapat dilihat agent | `wpc-backend-4100-rerun.log`: `POST /api/printing/spool 200 1933.190 ms`; `wpc-playwright-result.json` `print_assy_ricoh.response={status:200,body:"{\"ok\":true}"}`; `wpc-printjobs-3eebbac.log` 16 baris `JOB ... printer=RICOH MP C4504 | id=117`; `Get-WinEvent` 307; `03-assy-queue.png`, `04-assy-ready-to-print.png` | PASS (spooler + event cetak); kertas tidak diamati |
+| T9 | Cetak fisik Sub_Assy → EPSON | Login `operator.subassy`, area `Robot G · Sub Assy`, buka `/production/queue`, klik `Cetak Kanban`, pilih `EPSON L360 Series`, klik `Cetak label` | HTTP 200 dari `POST /api/printing/spool`, job nyata di EPSON, cetak selesai | `HTTP 200 {"ok":true}`, UI `Kanban 5220BA53 berhasil dikirim ke printer EPSON L360 Series.`, tanpa stderr PowerShell. PNG 164.411 byte. `Get-PrintJob`: job 118, `Spooling` → `Printing, Retained` (176.712 byte), lalu selesai. Event ID 307: `Document 118 ... was printed on EPSON L360 Series through port USB002 ... Pages printed: 1`. Lembar kertas tidak dapat dilihat agent | `wpc-backend-4100-rerun.log`: `POST /api/printing/spool 200 1057.219 ms`; `wpc-playwright-result.json` `print_subassy_epson.response={status:200,body:"{\"ok\":true}"}`; `wpc-printjobs-3eebbac.log` baris `JOB ... printer=EPSON L360 Series | id=118`; `Get-WinEvent` 307; `05-subassy-queue.png`, `06-subassy-ready-to-print.png` | PASS (spooler + event cetak); kertas tidak diamati |
 | T10 | Printer di luar daftar | Request terautentikasi `POST /api/printing/spool` dengan `printer: "Microsoft Print to PDF"` | HTTP 4xx, tanpa kertas | `HTTP 400 {"message":"Printer tidak diizinkan"}`. Tidak ada print job/kertas | `wpc-playwright-result.json` `unlisted_printer_reject {status:400, body:"{\"message\":\"Printer tidak diizinkan\"}"}`; `wpc-backend-4100-rerun.log` `POST /api/printing/spool 400 4.522 ms - 37`; `Get-PrintJob Microsoft Print to PDF` → 0 job | PASS |
 | T11 | Izin di luar area | Login `operator.assy`, buka antrean Sub_Assy; uji izin juga tercakup `printAccess.test.ts` | Tidak ada tombol cetak; akses ditolak | `printButtons=0`; test izin backend 4/4 lulus | `out_of_area_assy_on_subassy`; `✔ operator may not print another area type` | PASS |
-| T12 | Risiko PowerShell `-Command` + `Dispose()` | Amati eksekusi spooler Windows saat cetak fisik | `PrintDocument.Print()` benar-benar mengantri job meski `Dispose()` langsung dipanggil | **Gagal lebih awal**: PowerShell kini berjalan, tetapi `$doc.PrintPage += {...}` di `backend/src/lib/printSpool.ts:43` ditolak: `The property 'PrintPage' cannot be found on this object. Verify that the property exists and can be set.` `$doc.Print()` tidak pernah dipanggil, sehingga perilaku `Dispose()` tidak teruji | `wpc-backend-4100-rerun.log` berisi `Failed to spool label Error: Command failed: powershell.exe -NoProfile -NonInteractive -Command ...`, baris `$doc.PrinterSettings.PrinterName = 'RICOH MP C4504'` / `'EPSON L360 Series'`, serta `stderr: "The property 'PrintPage' cannot be found..."`; `wpc-printjobs-rerun.log` tanpa `JOB` | FAIL |
-| T13 | Risiko PNG font/logo dan QR canvas `display:none` | Periksa PNG hasil render di browser | PNG 900×1300, logo dan QR terbaca, QR tersembunyi tetap tergambar | PNG 900×1300; piksel non-putih logo 3.392, QR 90.041–93.110, header/detail terisi. QR tidak bisa didekode otomatis (`BarcodeDetector` tidak tersedia di Edge headless). Karena T8/T9 gagal, tidak ada lembar fisik yang dapat diamati untuk keterbacaan | `07-generated-label-assy.png`, `08-generated-label-subassy.png`; hasil `wpc-png-inspect.mjs` dari run sebelumnya, masih berlaku (renderer tidak berubah di `d354159`) | PASS (render PNG); BLOCKED (keterbacaan fisik) |
+| T12 | Risiko PowerShell `-Command` + `Dispose()` | Amati eksekusi spooler Windows saat cetak fisik | `PrintDocument.Print()` benar-benar mengantri job meski `Dispose()` langsung dipanggil | **Terkonfirmasi**: skrip dengan `$doc.add_PrintPage({ ... })` berjalan tanpa stderr. `$doc.Print()` mengantri job 117 dan 118; `$doc.Dispose()` langsung setelah `Print()` tidak mengganggu spooling maupun penyelesaian. Kedua job mencapai status `Printing, Retained`, lalu event 307 mencatat 1 halaman tercetak | `wpc-backend-4100-rerun.log`: dua baris `POST /api/printing/spool 200`, tanpa `Failed to spool label` / `stderr`; `wpc-printjobs-3eebbac.log`: transisi `JOB 117` dan `JOB 118`; `Get-WinEvent` ID 307 untuk kedua job | PASS |
+| T13 | Risiko PNG font/logo dan QR canvas `display:none` | Periksa PNG hasil render di browser | PNG 900×1300, logo dan QR terbaca, QR tersembunyi tetap tergambar | PNG 900×1300; piksel non-putih logo 3.392, QR 90.041–93.110, header/detail terisi (inspeksi ulang pada run `3eebbac`). QR tidak bisa didekode otomatis (`BarcodeDetector` tidak tersedia di Edge headless). Event 307 membuktikan 1 halaman dicetak, tetapi isi lembar tidak dapat dilihat atau dipindai agent | `07-generated-label-assy.png`, `08-generated-label-subassy.png`; hasil `wpc-png-inspect.mjs` segar; `Get-WinEvent` ID 307 | PASS (render PNG); BLOCKED (keterbacaan fisik) |
 | T14 | Hook `kanban-printable` tanpa style | Cari CSS `.kanban-printable` / `@media print` dan amati screenshot | Tidak ada efek merusak layout | Tidak ada aturan CSS untuk hook tersebut; layout preview normal di semua screenshot | `grep` pada `frontend/src/styles` → `No matches found`; screenshot T6, T8, T9 | PASS |
 
 ## Bukti Penting Mentah
 
 ```text
-Verifikasi ulang setelah d354159:
+Verifikasi ulang setelah 3eebbac:
 
-POST /api/printing/spool 502 568.868 ms - 34
-POST /api/printing/spool 502 508.483 ms - 34
-POST /api/printing/spool 400 4.522 ms - 37
-
-Failed to spool label Error: Command failed: powershell.exe -NoProfile -NonInteractive -Command ...
-  $doc.PrinterSettings.PrinterName = 'RICOH MP C4504'
-The property 'PrintPage' cannot be found on this object. Verify that the property exists and can be set.
-  stderr: "The property 'PrintPage' cannot be found on this object. ...\r\n"
-
-  $doc.PrinterSettings.PrinterName = 'EPSON L360 Series'
-The property 'PrintPage' cannot be found on this object. Verify that the property exists and can be set.
+POST /api/printing/spool 200 1933.190 ms - 11
+POST /api/printing/spool 400 4.562 ms - 37
+POST /api/printing/spool 200 1057.219 ms - 11
+(tidak ada baris Failed to spool label, tidak ada stderr PowerShell)
 
 Browser (wpc-playwright-result.json):
-print_assy_ricoh.response = {status:502, body:"{\"message\":\"Gagal mencetak label\"}"}
-print_subassy_epson.response = {status:502, body:"{\"message\":\"Gagal mencetak label\"}"}
+print_assy_ricoh.response = {status:200, body:"{\"ok\":true}"}
+print_subassy_epson.response = {status:200, body:"{\"ok\":true}"}
 unlisted_printer_reject = {status:400, body:"{\"message\":\"Printer tidak diizinkan\"}"}
 
-Get-PrintJob -PrinterName 'RICOH MP C4504'     -> jobs=0
-Get-PrintJob -PrinterName 'EPSON L360 Series'  -> jobs=0
-Get-PrintJob -PrinterName 'Microsoft Print to PDF' -> jobs=0
+wpc-printjobs-3eebbac.log (ringkasan):
+MONITOR_START 2026-11-23T15:23:55.2050720+07:00
+JOB 2026-11-23T15:24:23.6392405+07:00 | printer=RICOH MP C4504 | id=117 | status=Spooling
+JOB 2026-11-23T15:24:24.1469711+07:00 | printer=RICOH MP C4504 | id=117 | status=Normal | size=180666
+JOB 2026-11-23T15:24:24.3891550+07:00 | printer=RICOH MP C4504 | id=117 | status=Printing, Retained
+JOB 2026-11-23T15:24:33.8717878+07:00 | printer=EPSON L360 Series | id=118 | status=Spooling
+JOB 2026-11-23T15:24:34.1039366+07:00 | printer=EPSON L360 Series | id=118 | status=Printing, Retained | size=176712
 
-wpc-printjobs-rerun.log:
-MONITOR_START 2026-11-23T15:15:47.69326+07:00
-(tidak ada baris JOB selama monitor aktif)
+Get-WinEvent Microsoft-Windows-PrintService/Operational:
+Id 307: Document 117, Print Document owned by HP ENVY on \\AAI-WELDING-FIT was printed on RICOH MP C4504 through port WSD-... Size in bytes: 180666. Pages printed: 1.
+Id 307: Document 118, Print Document owned by HP ENVY on \\AAI-WELDING-FIT was printed on EPSON L360 Series through port USB002. Size in bytes: 176712. Pages printed: 1.
+Id 800/801/805/842 juga hadir untuk job 118 (Spooling, Printing, Rendering, print processor Win32 0x0).
+
+Get-PrintJob akhir:
+RICOH MP C4504        -> jobs=0 (job 117 selesai)
+EPSON L360 Series     -> jobs=0 (job 118 selesai)
+Microsoft Print to PDF -> jobs=0
 ```
 
 ## Daftar Screenshot
 
-Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `d354159`.
+Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `3eebbac`.
 
 - `docs/superpowers/reports/screenshots/01-settings-printing.png`
 - `docs/superpowers/reports/screenshots/02-master-kanban.png`
@@ -99,13 +98,14 @@ Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `
 
 ## Cacat yang Ditemukan
 
-1. **Cacat aktif — event `PrintPage` gagal ditetapkan** — `backend/src/lib/printSpool.ts:43` menjalankan `$doc.PrintPage += {...}` di PowerShell. Runtime menolak: `The property 'PrintPage' cannot be found on this object. Verify that the property exists and can be set.` Akibatnya `$doc.Print()` tidak pernah dipanggil, tidak ada job Windows, tidak ada kertas, dan backend mengembalikan 502 `Gagal mencetak label`. Perlu perbaikan kode spooler; verifikasi dihentikan di sini sesuai aturan task.
-2. **Cacat lama sudah teratasi di `d354159`** — batas body Express kini 2mb sehingga PNG base64 ≈219 KB diterima; printer di luar daftar kini mengembalikan 400 `Printer tidak diizinkan` (T10 PASS).
+1. **Tidak ada cacat kode baru pada `3eebbac`** — pendaftaran `$doc.add_PrintPage({ ... })` berhasil; kedua spool request mengembalikan 200, job masuk antrean, dan event PrintService mencatat 1 halaman per job.
+2. **Cacat lama sudah teratasi** — `d354159`: batas body Express 2mb dan printer di luar daftar → 400 `Printer tidak diizinkan` (T10 PASS). `3eebbac`: event `PrintPage` (T8, T9, T12 PASS).
 3. **Perbedaan kosmetik yang sudah diketahui — field `Printer` pada preview** — Settings menampilkan `Default belum diatur`, Kanban menampilkan `Printer default` untuk konfigurasi yang sama. Status T7 tetap FAIL sesuai penilaian sebelumnya; tidak mengubah alur cetak.
+4. **Catatan kosmetik tambahan** — detail label Sub_Assy menampilkan `RICOH MP C4504` walaupun target spool aktual `EPSON L360 Series`. Payload request sudah memakai nama EPSON yang benar.
 
 ## Batasan Verifikasi
 
-- Agent tidak dapat mengamati kertas secara langsung. Klaim hardware tidak dibuat; bukti yang tersedia ialah antrean print job Windows, yang kosong.
-- Karena cacat T12, `$doc.Print()` tidak pernah tercapai. Perilaku `$doc.Dispose()` langsung setelah `Print()`, serta keterbacaan label pada lembar fisik, tetap tidak dapat dibuktikan.
+- Agent tidak dapat melihat lembar kertas secara langsung. Bukti yang tersedia ialah `Get-PrintJob` dan event `Microsoft-Windows-PrintService/Operational` ID 307 (`Pages printed: 1`), bukan inspeksi visual kertas. Tidak ada klaim hardware berdasarkan pengamatan fisik langsung.
+- `$doc.Dispose()` langsung setelah `Print()` tidak mengganggu spooling maupun penyelesaian job (T12 PASS), tetapi tidak ada pemeriksaan isi lembar hasil cetak.
 - QR pada PNG tergambar (piksel non-putih terdeteksi), tetapi dekode otomatis tidak tersedia di Edge headless. Tidak ada bukti keterbacaan oleh scanner fisik.
-- Tidak ada perubahan kode produksi yang dilakukan pada task ini. Perbaikan `d354159` berasal dari controller dan sudah dikunci sebelum verifikasi ulang ini.
+- Tidak ada perubahan kode produksi yang dilakukan pada task ini. Perbaikan `d354159` dan `3eebbac` berasal dari controller dan sudah dikunci sebelum verifikasi ulang ini.
