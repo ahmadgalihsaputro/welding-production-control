@@ -126,6 +126,34 @@ export function KanbanConfigPage() {
         status: '',
       }
     : null
+  const formPreviewData: KanbanLabelData | null = form && selectedPart
+    ? {
+        kanbanType: form.kanbanType,
+        partType: selectedPart.type,
+        partNumber: selectedPart.partNumber,
+        model: form.model || selectedPart.models[0] || '',
+        line: selectedPart.line,
+        process: selectedPart.process,
+        quantity: Number(form.quantity) || standardQuantity || 0,
+        storeLocation: form.storeLocation,
+        nextProcess: form.nextProcess,
+        printerName: printers.find((printer) => printer.id === form.printerId)?.name ?? 'Printer default',
+        payload: JSON.stringify({
+          version: 1,
+          preview: true,
+          partNumber: selectedPart.partNumber,
+          line: selectedPart.line,
+          qty: Number(form.quantity) || standardQuantity || 0,
+          model: form.model,
+          storeLocation: form.storeLocation,
+          kanbanType: form.kanbanType,
+          partType: selectedPart.type,
+          process: selectedPart.process,
+          nextProcess: form.nextProcess,
+        }),
+        status: '',
+      }
+    : null
   const nextProcesses = useMemo(
     () =>
       Array.from(
@@ -476,29 +504,13 @@ export function KanbanConfigPage() {
               <Button type="submit" variant="primary" loading={saving}>Simpan Kanban</Button>
             </div>
           </form>
-          {selectedPart && (
+          {formPreviewData && (
             <div className="kanban-config-preview">
               <div>
                 <h3>Preview Kanban</h3>
                 <p>Data line, model, dan jumlah mengikuti Master Part. QR final dibuat saat cetak produksi.</p>
               </div>
-              <div className="kanban-config-preview__label">
-                <div className="kanban-config-preview__heading">
-                  <strong>WPC · KANBAN</strong>
-                  <Badge tone={form.kanbanType === 'KD' ? 'orange' : 'neutral'}>{form.kanbanType}</Badge>
-                </div>
-                <h4>{selectedPart.partNumber}</h4>
-                <div className="kanban-config-preview__details">
-                  <span><small>Line produksi</small><strong>{selectedPart.line}</strong></span>
-                  <span><small>Line proses</small><strong>{selectedPart.process}</strong></span>
-                  <span><small>Jenis</small><strong>{selectedPart.type.replace('_', ' ')}</strong></span>
-                  <span><small>Qty</small><strong>{standardQuantity ? `${standardQuantity} pcs` : 'Belum diatur'}</strong></span>
-                  <span><small>Model</small><strong>{form.model || 'Pilih model'}</strong></span>
-                  <span><small>Lokasi</small><strong>{form.storeLocation || 'Pilih lokasi'}</strong></span>
-                  <span><small>Next Process</small><strong>{form.nextProcess || 'Pilih proses'}</strong></span>
-                  <span><small>Printer</small><strong>{printers.find((printer) => printer.id === form.printerId)?.name ?? 'Printer default'}</strong></span>
-                </div>
-              </div>
+              <KanbanLabelPreview data={formPreviewData} />
             </div>
           )}
         </FormDialog>

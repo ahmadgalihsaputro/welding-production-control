@@ -29,3 +29,16 @@ test('shared label renders a Status detail cell', () => {
   )
   assert.ok(source.includes("label: 'Status'"), 'shared label must render a Status detail cell')
 })
+
+test('Kanban form preview uses the shared label instead of inline markup', () => {
+  const source = readFileSync(
+    new URL('../src/pages/master/KanbanConfigPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(!source.includes('kanban-config-preview__label'), 'inline label markup must be removed')
+  assert.ok(!source.includes('WPC · KANBAN'), 'inline header must be removed')
+  assert.ok(
+    (source.match(/<KanbanLabelPreview/g) ?? []).length >= 2,
+    'form preview and saved preview must both use the shared component',
+  )
+})

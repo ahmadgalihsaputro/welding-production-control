@@ -3,13 +3,15 @@
 Tanggal: 2026-11-23
 Branch: `wpc-p1-p3-audit-fixes`
 Ruangan kerja: worktree `034ceb/wpc-p1-p3-audit-fixes`
-Status akhir: **DONE_WITH_CONCERNS** — verifikasi ulang setelah commit `3eebbac`; cetak langsung berhasil untuk kedua printer dengan bukti antrean job dan event PrintService, tetapi lembar fisik tidak dapat diamati langsung oleh agent.
+Status akhir: **DONE_WITH_CONCERNS** — code dan test untuk registrasi printer, auto-detect, ukuran, dan salinan sudah lulus; ukuran kertas fisik dan keterbacaan QR belum dibuktikan dengan bukti baru. Bagian cetak fisik lama (`3eebbac`) tetap menjadi bukti historis, bukan bukti kode HEAD saat ini.
 
 ## Ringkasan Eksekutif
 
-Verifikasi ulang memakai commit `3eebbac`. Test backend 63/63 lulus, test frontend 16/16 lulus, typecheck dan build kedua paket lulus (dari run `d354159`, tidak berubah oleh fix ini). Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Tujuh dari delapan detail identik; field `Printer` berbeda (perbedaan kosmetik yang sudah diketahui, sumber data berbeda).
+Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 77/77, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Preview form Kanban Configuration kini juga memakai komponen yang sama; belum ada screenshot dari server worktree ini.
 
-Cacat sebelumnya sudah teratasi: batas body Express 2mb, printer di luar daftar ditolak HTTP 400 `{"message":"Printer tidak diizinkan"}`, dan pendaftaran handler PowerShell kini memakai `$doc.add_PrintPage({ ... })`.
+Cacat lama sudah teratasi di kode: batas body Express 2mb dan pendaftaran handler PowerShell memakai `$doc.add_PrintPage({ ... })`. Allowlist printer hardcode sudah dihapus; printer kini harus terdaftar di `Device` dengan `windowsPrinterName` hasil auto-detect Windows.
+
+Server yang dipakai pengguna di port 4000 dan 5173 berasal dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`, bukan worktree ini. Itu sebabnya browser masih menampilkan preview lama tanpa logo. Semua bukti cetak fisik di bawah berasal dari server lama dan tidak membuktikan perilaku HEAD saat ini. Untuk melihat perbaikan, jalankan backend dan frontend dari worktree ini dengan port cadangan 4100 dan 5273.
 
 Uji cetak langsung **berhasil secara digital**. Kedua `POST /api/printing/spool` mengembalikan `HTTP 200 {"ok":true}` tanpa stderr PowerShell. `Get-PrintJob` merekam job nyata: RICOH job 117 (Spooling → Printing, Retained → selesai) dan EPSON job 118 (Spooling → Printing, Retained → selesai). Event `Microsoft-Windows-PrintService/Operational` ID 307 mencatat `Document 117 ... was printed on RICOH MP C4504 ... Pages printed: 1` dan `Document 118 ... was printed on EPSON L360 Series ... Pages printed: 1`. Tidak ada job di `Microsoft Print to PDF`.
 
@@ -109,3 +111,32 @@ Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `
 - `$doc.Dispose()` langsung setelah `Print()` tidak mengganggu spooling maupun penyelesaian job (T12 PASS), tetapi tidak ada pemeriksaan isi lembar hasil cetak.
 - QR pada PNG tergambar (piksel non-putih terdeteksi), tetapi dekode otomatis tidak tersedia di Edge headless. Tidak ada bukti keterbacaan oleh scanner fisik.
 - Tidak ada perubahan kode produksi yang dilakukan pada task ini. Perbaikan `d354159` dan `3eebbac` berasal dari controller dan sudah dikunci sebelum verifikasi ulang ini.
+
+## Tambahan 2026-11-23 — Registrasi Printer, Auto-detect, Ukuran, dan Salinan
+
+Rencana: `docs/superpowers/plans/2026-11-23-printer-registration-and-label-size.md`. Desain: `docs/superpowers/specs/2026-11-23-printer-registration-and-label-size-design.md`. Ledger: `.superpowers/sdd/2026-11-23-printer-registration-and-label-size/progress.md`.
+
+Perubahan utama: `Device.windowsPrinterName` menyimpan nama printer Windows hasil `Get-Printer`; `GET /api/printing/windows-printers` hanya untuk `admin`/`leader`; `GET /api/printing/printers` untuk peran cetak; `POST /api/printing/spool` menerima `printerId`, bukan nama printer; `labelSize` dan `copies` dibaca dari `AppSetting` dan diterapkan ke `PaperSize` serta `PrinterSettings.Copies`. Daftar hardcode `ALLOWED_PRINTERS` dihapus. `dpi` dan `symbology` tetap tersimpan tanpa mengubah hasil cetak.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T15 | Auto-detect printer Windows | `cd backend && npx --no-install tsx --test tests/windowsPrinters.test.ts tests/printAccess.test.ts` | Nama printer terurai benar; endpoint dibatasi `admin`/`leader` | 7/7 lulus; parser menghasilkan `['RICOH MP C4504','EPSON L360 Series']`; stdout kosong → `[]` | Output `tsx --test`; baris `router.get('/windows-printers', requireRole('admin', 'leader'),` | PASS |
+| T16 | Registrasi printer di Device | `cd frontend && ../backend/node_modules/.bin/tsx --test tests/printerRegistration.test.ts && npm run typecheck` | Form Device memuat dropdown nama printer Windows; tipe API tersedia | 2/2 lulus; typecheck lulus | Output `tsx --test`; `windowsPrinterName` di `schema.prisma`, `masterApi.ts`, `users.ts` | PASS |
+| T17 | Validasi printer sebelum spool | `cd backend && npx --no-install tsx --test tests/printRegistration.test.ts` | Device bukan Printer, offline, tanpa nama, atau tidak ada → ditolak | 5/5 lulus; `requirePrintDevice` mengembalikan nama persis untuk device valid | Output `tsx --test`; `PrintDeviceNotAllowedError` → HTTP 400 | PASS |
+| T18 | Ukuran dan salinan cetak | `cd backend && npx --no-install tsx --test tests/printingSettings.test.ts tests/printSpool.test.ts` | `PaperSize` dan `Copies` mengikuti pengaturan; `copies` dijaga 1..10 | 6/6 lulus; `60x80` → `PaperSize('WPC Label', 2362, 3150)`, `copies: 2` → `Copies = 2`, `copies: 99` → `Copies = 10` | Output `tsx --test`; skrip PowerShell hasil fake runner | PASS (kode), BLOCKED (fisik) |
+| T19 | Printer terdaftar untuk operator | Jalankan test frontend dan backend `printAccess` | Tidak ada daftar hardcode; operator bisa memuat printer terdaftar | Frontend 20/20 lulus; backend 6/6 lulus; `POST /spool` mengirim `printerId` | Output `tsx --test`; `GET /api/printing/printers` dengan peran cetak | PASS |
+| T20 | Verifikasi penuh | Backend `tests/*.test.ts`, frontend `tests/*.test.ts`, typecheck, build | Semua lulus | Backend 77/77; frontend 20/20; typecheck backend/frontend PASS; Vite build PASS | Output perintah; `✓ built in 2.57s` | PASS |
+| T21 | Migrasi database | `prisma db execute` dengan `DATABASE_URL=...?schema=wpc_audit`, lalu cek `information_schema` | Kolom hanya ada di `wpc_audit` | `Script executed successfully`; kueri mengembalikan `[{ table_schema: 'wpc_audit', column_name: 'windowsPrinterName' }]` | Output perintah; migration SQL tanpa `public` | PASS |
+| T22 | Ukuran kertas dan jumlah salinan fisik | Cetak label dengan `labelSize` diubah dan `copies > 1`, lalu ukur kertas dan hitung lembar | Ukuran dan jumlah lembar sesuai pengaturan | Belum diuji ulang secara fisik pada kode HEAD | Tidak ada bukti baru | BLOCKED |
+| T23 | Keterbacaan QR hasil cetak | Pindai QR pada lembar cetak dengan scanner fisik | QR terbaca | Belum ada pemindaian fisik; user sebelumnya mengonfirmasi kertas dan logo keluar | Konfirmasi user lama, bukan bukti agent | BLOCKED |
+| T24 | Preview di browser pengguna | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration | Logo dan QR tampil di semua preview | Perbaikan kode ada di worktree ini, tetapi browser masih memuat server lama di port 5173 | Root cause: proses Vite/backend dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` | BLOCKED |
+
+### Tindakan yang perlu dilakukan pengguna
+
+1. Hentikan backend dan frontend lama yang berjalan dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
+2. Jalankan backend dari worktree ini dengan `DATABASE_URL` schema `wpc_audit`, `PORT=4100`, dan `CORS_ORIGIN=http://localhost:5273`.
+3. Jalankan frontend dari worktree ini dengan `VITE_API_URL=http://localhost:4100/api` pada port `5273`, lalu buka `http://localhost:5273`.
+4. Login sebagai `admin` atau `leader`, buka Device Management, daftarkan printer bertipe `Printer`, pilih nama hasil auto-detect, set status `online`, lalu simpan.
+5. Buka Settings – Barcode & Printing, pilih `labelSize` dan `copies`, lalu simpan.
+6. Login sebagai operator, buka antrean produksi, cetak kanban, pilih printer terdaftar, lalu klik Cetak label.
+7. Ukur kertas hasil cetak dan pindai QR dengan scanner fisik. Kirim hasilnya agar T22 dan T23 dapat ditutup.
