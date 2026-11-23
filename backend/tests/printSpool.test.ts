@@ -22,4 +22,18 @@ test('spools an allowed printer with an exact printer name', async () => {
   )
   assert.equal(calls.length, 1)
   assert.ok(calls[0].args.join(' ').includes('RICOH MP C4504'))
+
+  const script = calls[0].args[3]
+  assert.deepEqual(
+    {
+      usesAddPrintPage: script.includes('add_PrintPage('),
+      usesPlusEquals: script.includes('PrintPage +='),
+      hasDoubleQuote: script.includes('"'),
+    },
+    {
+      usesAddPrintPage: true,
+      usesPlusEquals: false,
+      hasDoubleQuote: false,
+    },
+  )
 })
