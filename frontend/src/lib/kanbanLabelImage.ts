@@ -27,13 +27,13 @@ export async function createKanbanLabelPng(
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
 
   const logo = await loadLogo()
-  ctx.drawImage(logo, 40, 32, 150, 75)
+  ctx.drawImage(logo, WIDTH - 190, 32, 150, 75)
 
   ctx.fillStyle = '#112138'
   ctx.font = 'bold 40px sans-serif'
-  ctx.fillText('WPC · KANBAN', 220, 72)
+  ctx.fillText('WPC · KANBAN', 40, 72)
   ctx.font = '26px sans-serif'
-  ctx.fillText(`${data.kanbanType} · ${data.partType}`, 220, 112)
+  ctx.fillText(`${data.kanbanType} · ${data.partType}`, 40, 112)
 
   ctx.font = 'bold 54px sans-serif'
   ctx.fillText(data.partNumber, 40, 230, 800)
@@ -42,7 +42,7 @@ export async function createKanbanLabelPng(
 
   const details: Array<[string, string]> = [
     ['Qty', `${data.quantity} pcs`],
-    ['Operator', data.operator ?? '—'],
+    ['Operator', data.operator?.trim() ? data.operator : data.line],
     ['Shift', data.shift ? `Shift ${data.shift}` : '—'],
     ['Store Location', data.storeLocation],
     ['Next Process', data.nextProcess],

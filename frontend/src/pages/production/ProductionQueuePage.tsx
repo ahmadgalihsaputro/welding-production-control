@@ -171,9 +171,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       return
     }
     setPrintedBox(result.box)
-    setMessageTone('success')
+    setMessageTone('warning')
     setMessage(
-      `${t('Kanban', 'Kanban')} ${result.box.partNumber} ${t('berhasil dicetak', 'printed successfully')} (${result.completedKanbans}/${result.totalKanbans}). ${result.box.qty} pcs ${t('tercatat sebagai OK.', 'recorded as OK.')}`,
+      `${t('Kanban', 'Kanban')} ${result.box.partNumber} ${t('tersimpan', 'saved')} (${result.completedKanbans}/${result.totalKanbans}). ${result.box.qty} pcs ${t('tercatat sebagai OK.', 'recorded as OK.')} ${t('Pilih printer lalu klik Cetak label.', 'Choose a printer then click Print Label.')}`,
     )
   }
 
