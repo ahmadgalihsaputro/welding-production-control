@@ -12,6 +12,7 @@ import inventoryRoutes from './routes/inventory.js'
 import scanRoutes from './routes/scan.js'
 import masterRoutes from './routes/master.js'
 import reportRoutes from './routes/report.js'
+import printingRoutes from './routes/printing.js'
 import { errorHandler, notFoundHandler } from './middleware/error.js'
 import { env } from './config/env.js'
 import { parseCorsOrigins } from './lib/securityConfig.js'
@@ -47,6 +48,7 @@ app.use('/api/inventory', inventoryRoutes)
 app.use('/api/scan', scanRoutes)
 app.use('/api/master', masterRoutes)
 app.use('/api/report', reportRoutes)
+app.use('/api/printing', printingRoutes)
 
 app.use(notFoundHandler)
 app.use(errorHandler)
