@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z, ZodError } from 'zod'
-import { PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
+import { listWindowsPrinters, PrinterNotAllowedError, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = Router()
@@ -11,6 +11,14 @@ const spoolSchema = z.object({
 })
 
 router.use(authenticate)
+
+router.get('/windows-printers', requireRole('admin', 'leader'), async (_req, res, next) => {
+  try {
+    res.json(await listWindowsPrinters())
+  } catch (error) {
+    next(error)
+  }
+})
 
 router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (req, res, next) => {
   try {

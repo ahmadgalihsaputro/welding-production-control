@@ -31,3 +31,11 @@ test('spool route requires print roles in addition to authentication', () => {
   )
   assert.ok(source.includes('router.use(authenticate)'), 'spool router must keep authenticate')
 })
+
+test('printer detection route is limited to admin and leader', () => {
+  const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
+  assert.ok(
+    source.includes("router.get('/windows-printers', requireRole('admin', 'leader'),"),
+    'detection route must register requireRole with admin and leader',
+  )
+})
