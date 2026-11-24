@@ -1,6 +1,7 @@
-import { Badge } from './Badge'
-import { QRCodeSVG } from 'qrcode.react'
-import askaLogo from '../../assets/aska_icon.png'
+import { useEffect, useState } from 'react'
+import { QRCodeCanvas } from 'qrcode.react'
+import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { getPrintingSettings, type PrintingSettings } from '../../lib/settingsApi'
 
 export interface KanbanLabelData {
   kanbanType: string
@@ -24,40 +25,38 @@ interface KanbanLabelPreviewProps {
 }
 
 export function KanbanLabelPreview({ data }: KanbanLabelPreviewProps) {
-  const details = [
-    { label: 'Qty', value: `${data.quantity} pcs` },
-    { label: 'Operator', value: data.operator?.trim() ? data.operator : data.line },
-    { label: 'Shift', value: data.shift ? `Shift ${data.shift}` : '—' },
-    { label: 'Lokasi / Jenis', value: `${data.storeLocation} · ${data.partType}` },
-    { label: 'Process', value: data.process },
-    { label: 'Next Process', value: data.nextProcess },
-    { label: 'Printer', value: data.printerName },
-    { label: 'Status', value: data.status?.trim() ? data.status : '—' },
-  ]
+  const [settings, setSettings] = useState<PrintingSettings | null>(null)
+  const [qrCanvas, setQrCanvas] = useState<HTMLCanvasElement | null>(null)
+  const [png, setPng] = useState('')
+  const payloadKey = JSON.stringify(data)
+
+  useEffect(() => {
+    let active = true
+    void getPrintingSettings()
+      .then((value) => { if (active) setSettings(value) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!qrCanvas || !settings) return
+    let active = true
+    void createKanbanLabelPng(data, qrCanvas, settings.labelSize)
+      .then((base64) => { if (active) setPng(`data:image/png;base64,${base64}`) })
+      .catch(() => { if (active) setPng('') })
+    return () => { active = false }
+  }, [payloadKey, qrCanvas, settings])
 
   return (
     <div className="kanban-label-preview">
-      <div className="kanban-label-preview__head">
-        <div className="kanban-label-preview__head-main">
-          <strong>WPC · KANBAN</strong>
-          <Badge tone={data.kanbanType === 'KD' ? 'orange' : 'neutral'}>{data.kanbanType}</Badge>
-        </div>
-        <img className="kanban-label-preview__logo" src={askaLogo} alt="ASKA" />
+      <div style={{ display: 'none' }}>
+        <QRCodeCanvas ref={setQrCanvas} value={data.payload} size={360} level="M" />
       </div>
-      <h3 className="kanban-label-preview__pn">{data.partNumber}</h3>
-      <p className="kanban-label-preview__model">{data.model} · {data.line} / {data.process}</p>
-      <div className="kanban-label-preview__details">
-        {details.map((detail) => (
-          <div key={detail.label}>
-            <span>{detail.label}</span>
-            <strong>{detail.value}</strong>
-          </div>
-        ))}
-      </div>
-      <div className="kanban-label-preview__qr">
-        <QRCodeSVG value={data.payload} size={132} level="M" />
-        <small>Operator dan shift diisi saat cetak</small>
-      </div>
+      {png ? (
+        <img className="kanban-label-preview__image" src={png} alt="Kanban label" />
+      ) : (
+        <span className="muted small">Memuat preview label…</span>
+      )}
     </div>
   )
 }

@@ -13,21 +13,26 @@ test('both kanban previews render the shared label component', () => {
   }
 })
 
-test('shared label renders the company logo at the top right', () => {
+test('shared preview renders the same PNG that is spooled', () => {
   const source = readFileSync(
     new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("import askaLogo from '../../assets/aska_icon.png'"))
-  assert.ok(source.includes('kanban-label-preview__logo'))
+  assert.ok(source.includes('createKanbanLabelPng'))
+  assert.ok(source.includes('QRCodeCanvas'))
+  assert.ok(source.includes('getPrintingSettings'))
+  assert.ok(source.includes('value={data.payload}'))
+  assert.ok(source.includes('kanban-label-preview__image'))
+  assert.ok(!source.includes('QRCodeSVG'))
 })
 
-test('shared label renders a Status detail cell', () => {
+test('spooled PNG keeps the company logo and Status detail', () => {
   const source = readFileSync(
-    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("label: 'Status'"), 'shared label must render a Status detail cell')
+  assert.ok(/drawImage\(logo,\s*WIDTH -/.test(source))
+  assert.ok(source.includes("['Status'"))
 })
 
 test('Kanban form preview uses the shared label instead of inline markup', () => {
