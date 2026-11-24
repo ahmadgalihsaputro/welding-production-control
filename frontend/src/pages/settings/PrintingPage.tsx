@@ -24,7 +24,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, parseLabelSize } from '../../lib/kanbanLabelSize'
+import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
   listDevices,
@@ -394,7 +394,7 @@ export function PrintingPage() {
                   id="print-width"
                   className="select"
                   value={widthValue}
-                  onChange={(event) => updateSetting('labelSize', `${event.target.value}x${heightValue}` as PrintingSettings['labelSize'])}
+                  onChange={(event) => updateSetting('labelSize', composeLabelSize(Number(event.target.value), heightValue) as PrintingSettings['labelSize'])}
                 >
                   {widthOptions.map((option) => (
                     <option key={option} value={option}>{option} mm</option>
@@ -406,7 +406,7 @@ export function PrintingPage() {
                   id="print-height"
                   className="select"
                   value={heightValue}
-                  onChange={(event) => updateSetting('labelSize', `${widthValue}x${event.target.value}` as PrintingSettings['labelSize'])}
+                  onChange={(event) => updateSetting('labelSize', composeLabelSize(widthValue, Number(event.target.value)) as PrintingSettings['labelSize'])}
                 >
                   {heightOptions.map((option) => (
                     <option key={option} value={option}>{option} mm</option>

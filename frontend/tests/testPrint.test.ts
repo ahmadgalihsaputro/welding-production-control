@@ -24,7 +24,8 @@ test('test print spools the saved settings to the selected device', () => {
   assert.ok(source.includes('id="print-height"'))
   assert.ok(source.includes('LABEL_WIDTH_OPTIONS'))
   assert.ok(source.includes('LABEL_HEIGHT_OPTIONS'))
-  assert.ok(source.includes('x${heightValue}'))
+  assert.ok(source.includes('composeLabelSize(Number(event.target.value), heightValue)'))
+  assert.ok(source.includes('composeLabelSize(widthValue, Number(event.target.value))'))
   assert.ok(source.includes('settings.copies'))
 })
 

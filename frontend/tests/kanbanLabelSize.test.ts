@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LABEL_IMAGE_SIZES, LABEL_PHYSICAL_MM, labelImageSize } from '../src/lib/kanbanLabelSize'
+import { composeLabelSize, LABEL_IMAGE_SIZES, LABEL_PHYSICAL_MM, labelImageSize } from '../src/lib/kanbanLabelSize'
 
 test('label PNG aspect follows paper size', () => {
   assert.deepEqual(LABEL_IMAGE_SIZES['100x150'], { width: 900, height: 1350 })
@@ -21,4 +21,9 @@ test('derives thermal image and physical size from label string', () => {
   assert.deepEqual(labelImageSize('110x140'), { width: 900, height: 1145 })
   assert.deepEqual(LABEL_PHYSICAL_MM['58x80'], { width: 58, height: 80 })
   assert.deepEqual(LABEL_PHYSICAL_MM['a4_cell'], { width: 105, height: 148.5 })
+})
+
+test('composes one labelSize string from separate dropdowns', () => {
+  assert.equal(composeLabelSize(110, 80), '110x80')
+  assert.equal(composeLabelSize(58, 140), '58x140')
 })

@@ -18,6 +18,10 @@ export function parseLabelSize(size: LabelSize): { width: number; height: number
   return { width, height }
 }
 
+export function composeLabelSize(width: number, height: number): string {
+  return `${width}x${height}`
+}
+
 function imageSizeFor(size: LabelSize): { width: number; height: number } {
   const { width, height } = parseLabelSize(size)
   return { width: 900, height: Math.round(900 * height / width) }
