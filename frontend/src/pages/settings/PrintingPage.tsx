@@ -66,6 +66,26 @@ export function PrintingPage() {
   const testQrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const noticeTimerRef = useRef<number | null>(null)
+
+  const clearNotice = useCallback(() => {
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = null
+    setNotice('')
+  }, [])
+
+  const showNotice = useCallback((message: string) => {
+    clearNotice()
+    setNotice(message)
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice('')
+      noticeTimerRef.current = null
+    }, 3000)
+  }, [clearNotice])
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current)
+  }, [])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -149,8 +169,7 @@ export function PrintingPage() {
       const saved = await savePrintingSettings(pending)
       setSettings(saved)
       setPending(null)
-      setNotice(t('Pengaturan cetak berhasil disimpan.', 'Printing settings saved.'))
-      window.setTimeout(() => setNotice(''), 3000)
+      showNotice(t('Pengaturan cetak berhasil disimpan.', 'Printing settings saved.'))
     } catch (saveError) {
       setError(describeApiError(saveError, t('Pengaturan cetak gagal disimpan.', 'Failed to save printing settings.')))
     } finally {
@@ -162,16 +181,15 @@ export function PrintingPage() {
     if (!kanbanLabelData || !settings || !testQrCanvasRef.current) return
     setTestingId(printer.id)
     setError('')
-    setNotice('')
+    clearNotice()
     try {
       const pngBase64 = settings.printMode === 'a4_4up'
         ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current)
         : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize)
       await spoolKanbanLabel(printer.id, pngBase64)
-      setNotice(settings.printMode === 'a4_4up'
+      showNotice(settings.printMode === 'a4_4up'
         ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`
         : `${printer.windowsPrinterName} · ${sizeLabel[settings.labelSize]} · ${settings.copies} ${t('salinan', 'copies')}`)
-      window.setTimeout(() => setNotice(''), 3000)
     } catch (testError) {
       setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
     } finally {
@@ -188,10 +206,10 @@ export function PrintingPage() {
     if (!confirmed) return
     setBusyId(printer.id)
     setError('')
-    setNotice('')
+    clearNotice()
     try {
       await updateDevice(printer.id, { isDefault: true })
-      setNotice(`${printer.name} ${t('dijadikan printer default.', 'set as the default printer.')}`)
+      showNotice(`${printer.name} ${t('dijadikan printer default.', 'set as the default printer.')}`)
       await loadData()
     } catch (actionError) {
       setError(describeApiError(actionError, t('Printer default gagal diubah.', 'Failed to change the default printer.')))
@@ -211,10 +229,10 @@ export function PrintingPage() {
     if (!confirmed) return
     setBusyId(printer.id)
     setError('')
-    setNotice('')
+    clearNotice()
     try {
       await updateDevice(printer.id, { status: nextStatus })
-      setNotice(`${printer.name} ${nextStatus === 'online' ? t('dihubungkan', 'connected') : t('diputuskan', 'disconnected')}.`)
+      showNotice(`${printer.name} ${nextStatus === 'online' ? t('dihubungkan', 'connected') : t('diputuskan', 'disconnected')}.`)
       await loadData()
     } catch (actionError) {
       setError(describeApiError(actionError, t('Status printer gagal diubah.', 'Failed to change printer status.')))

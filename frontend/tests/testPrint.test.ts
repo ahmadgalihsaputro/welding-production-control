@@ -39,6 +39,14 @@ test('test print uses the saved mode and saved sheet count', () => {
   assert.ok(source.includes('spoolKanbanLabel(printer.id'))
 })
 
+test('notices do not clear newer notices with stale timers', () => {
+  assert.ok(source.includes('noticeTimerRef'))
+  assert.ok(source.includes('window.clearTimeout(noticeTimerRef.current)'))
+  assert.ok(source.includes('showNotice('))
+  assert.ok(source.includes('clearNotice('))
+  assert.ok(!source.includes("window.setTimeout(() => setNotice(''), 3000)"))
+})
+
 test('test print button is disabled for offline printers', () => {
   assert.ok(source.includes("printer.status !== 'online'"))
 })
