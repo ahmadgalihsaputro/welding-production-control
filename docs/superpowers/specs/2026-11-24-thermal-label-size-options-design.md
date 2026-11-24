@@ -57,6 +57,7 @@ Alasan memilih B: pengguna ingin memilih lebar kertas dan panjang potongan secar
 - Settings – Barcode & Printing tetap memakai satu `Field` untuk ukuran label.
 - Field itu berisi dua `<select>`: lebar dan panjang.
 - State `pending` tetap menyimpan satu `labelSize`. Kedua dropdown membaca dan menurunkan nilai dari string itu.
+- Nilai legacy `60x80` dan `100x150` punya komponen di luar daftar dropdown. Bila komponen itu belum diubah, dropdown menyisipkan satu opsi sementara berlabel `Legacy · 60 mm` atau `Legacy · 150 mm` dan memilihnya. Opsi sementara hilang setelah pengguna memilih nilai lain. Aturan ini mencegah pengaturan lama tertimpa saat Simpan pertama.
 - Notifikasi uji cetak thermal menampilkan `${width} × ${height} mm`.
 - Dropdown lebar dan panjang tidak muncul sebagai pengaturan baru di `AppSetting`.
 
@@ -88,7 +89,7 @@ Alasan memilih B: pengguna ingin memilih lebar kertas dan panjang potongan secar
 - Backend: validator menerima semua kombinasi baru dan menolak nilai di luar daftar; `paperSizeFor` menghasilkan hundredths inch yang benar untuk `58x80`, `100x130`, `110x140`, dan legacy.
 - Frontend: helper menghasilkan PNG `58x80 = 900×1241`, `100x130 = 900×1170`, `110x140 = 900×1145`; ukuran mm sesuai string; `a4_cell` tidak berubah.
 - Renderer: probe browser mengukur batas isi tidak melewati kanvas untuk kombinasi tertinggi dan terpendek; QR tetap digambar dari canvas yang sama.
-- UI: dua dropdown menghasilkan satu `labelSize`; mengubah lebar atau panjang memperbarui preview.
+- UI: dua dropdown menghasilkan satu `labelSize`; mengubah lebar atau panjang memperbarui preview; nilai legacy `60x80` tetap tampil dan tidak berubah hanya karena halaman dibuka lalu disimpan.
 - Regresi: backend dan frontend test, typecheck, build; verifikasi fisik uji cetak thermal tidak diklaim PASS tanpa printer thermal nyata.
 
 ## Risks
