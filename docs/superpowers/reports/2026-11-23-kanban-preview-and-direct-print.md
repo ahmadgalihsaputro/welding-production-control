@@ -153,6 +153,27 @@ Backend worktree dijalankan dengan `DATABASE_URL=postgresql://postgres:123456@lo
 
 Catatan T30: perubahan nilai field `PRINTER` dari `Default belum diatur` menjadi `RICOH MP C4504` terjadi karena printer default kini terdaftar di DB uji. Kanban dan form tetap menampilkan `Printer default` karena konfigurasi contoh belum memilih printer. Ini perbedaan data, bukan perbedaan komponen atau layout.
 
+### Verifikasi 2026-11-24 — uji cetak leader dan preview identik
+
+Desain: `docs/superpowers/specs/2026-11-24-test-print-and-preview-parity-design.md`. Rencana: `docs/superpowers/plans/2026-11-24-test-print-and-preview-parity.md`. Ledger: `.superpowers/sdd/2026-11-24-test-print-and-preview-parity/progress.md`.
+
+Perubahan kode: margin `PrintDocument` nol dan gambar ke `$e.PageBounds`; PNG label dibuat dengan rasio sesuai `labelSize`; `KanbanLabelPreview` kini menampilkan PNG yang sama dengan hasil spool; tombol "Uji cetak" hanya untuk leader dan memakai pengaturan tersimpan.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T32 | Verifikasi otomatis penuh | Backend `npm test`, `npm run typecheck`, `npm run build`; frontend `tsx --test tests/*.test.ts`, `npm run typecheck`, `npm run build` | Semua lulus | Backend 80/80, frontend 25/25, typecheck backend/frontend EXIT 0, build frontend EXIT 0 | Output perintah; `✓ 1689 modules transformed`, `✓ built in 3.22s` | PASS |
+| T33 | Rasio gambar label | Baca `naturalWidth`/`naturalHeight` PNG di browser dengan `labelSize=60x80` | 900 × 1200, rasio 0,75 | Settings leader, Settings admin, dan form Kanban Configuration semuanya 900 × 1200; rasio 0,75 | `wpc-parity-result.json`: `aspect.expected=0.75`, `aspect.settings=0.75`, `aspect.form=0.75` | PASS |
+| T34 | Preview sama dengan hasil cetak | Bandingkan komponen preview di Settings dan form Kanban Configuration | Keduanya memakai PNG dari `createKanbanLabelPng` | `.kanban-label-preview__image` tampil di ketiga konteks; source test memaksa `createKanbanLabelPng`, `QRCodeCanvas`, `getPrintingSettings`, dan `value={data.payload}` | `frontend/tests/kanbanLabelPreview.test.ts`; screenshot `12`, `13`, `14` | PASS |
+| T35 | Batasi tombol uji ke leader | Hitung tombol "Uji cetak" untuk `leader` dan `admin` | Leader punya tombol, admin tidak | Leader 2 tombol (satu per printer online); admin 0 tombol dan melihat catatan "Uji cetak memakai akun leader." | `wpc-parity-result.json`: `leaderTestButtons=2`, `adminTestButtons=0`, `adminNote=true`; screenshot `12`, `14` | PASS |
+| T36 | Uji cetak langsung leader | Login `leader`, simpan `labelSize=60x80`/`copies=2`, klik "Uji cetak" pada `RICOH MP C4504` | HTTP 200 dan job Windows nyata | Event `Microsoft-Windows-PrintService/Operational` ID 307: `Document 140 ... was printed on RICOH MP C4504 ... Size in bytes: 167453. Pages printed: 1` | `Get-WinEvent` 307; `wpc-parity-result.json`: `settingValues={size:'60x80',copies:'2'}` | PASS (spooler + event); kertas tidak diamati |
+| T37 | Penolakan printer offline dan admin | Set `EPSON L360 Series` offline di `wpc_audit`, spool sebagai leader; spool langsung sebagai admin | Ditolak | Offline `400`, admin `403`. Status device dikembalikan ke `online` | Output `OFFLINE_PRINTER=400`, `ADMIN_SPOOL=403`, `RESTORED=EPSON L360 Series` | PASS |
+| T38 | Ukuran dan jumlah lembar fisik setelah perbaikan margin | Ukur kertas hasil T36 dan hitung lembar | 60 × 80 mm, 2 lembar | Agent tidak dapat mengukur kertas atau menghitung lembar fisik | `Get-WinEvent` 307 hanya melaporkan `Pages printed: 1` | BLOCKED |
+| T39 | Keterbacaan QR pada label hasil uji | Pindai QR dengan scanner fisik | QR terbaca | Belum dipindai | Konfirmasi pengguna belum ada | BLOCKED |
+
+Ruling: menu Kanban Configuration hanya `roles: ['admin']` (`frontend/src/data/navigation.ts:170`), sehingga screenshot form preview T34 diambil dengan akun `admin`, bukan `leader`. Leader tetap memakai tombol uji cetak di Settings. Biaya: pembuktian preview form tidak dilakukan dengan akun leader, tetapi komponennya sama dan pengaturan ukuran dibaca dari server yang sama.
+
+Screenshot baru: `12-leader-settings-printing.png`, `13-admin-kanban-form.png`, `14-admin-settings-printing.png`. Hasil pengukuran DOM: `C:\Users\HP ENVY\AppData\Local\Temp\opencode\wpc-parity-result.json`.
+
 ### Temuan review branch dan perbaikannya
 
 - `backend/src/lib/printSpool.ts`: nilai `PaperSize` awal 10× terlalu besar. `3937` hundredths-inch sama dengan 39,37 in, bukan 100 mm. Nilai benar: `100x150 → 394 × 591`, `80x100 → 315 × 394`, `60x80 → 236 × 315`. Test `printingSettings.test.ts` dan `printSpool.test.ts` diubah lebih dulu (RED), lalu konstanta diperbaiki (GREEN).
