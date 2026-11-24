@@ -8,7 +8,8 @@ import {
   Save,
   Tag,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { QRCodeCanvas } from 'qrcode.react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -18,9 +19,12 @@ import { PageHeader } from '../../components/ui/PageHeader'
 import { StatCard } from '../../components/ui/StatCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { Toggle } from '../../components/ui/Toggle'
+import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
+import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
   listDevices,
   listKanbanPartConfigs,
@@ -48,6 +52,7 @@ const symbologyLabel: Record<PrintingSettings['symbology'], string> = {
 
 export function PrintingPage() {
   const { confirm } = useConfirmation()
+  const { hasRole } = useAuth()
   const { t } = usePreferences()
   const [printers, setPrinters] = useState<DeviceRecord[]>([])
   const [configs, setConfigs] = useState<KanbanPartConfigRecord[]>([])
@@ -57,6 +62,8 @@ export function PrintingPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [testingId, setTestingId] = useState<string | null>(null)
+  const testQrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -151,6 +158,25 @@ export function PrintingPage() {
     }
   }
 
+  const handleTestPrint = async (printer: DeviceRecord) => {
+    if (!kanbanLabelData || !settings || !testQrCanvasRef.current) return
+    setTestingId(printer.id)
+    setError('')
+    setNotice('')
+    try {
+      const pngBase64 = await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize)
+      await spoolKanbanLabel(printer.id, pngBase64)
+      setNotice(
+        `${printer.windowsPrinterName} · ${sizeLabel[settings.labelSize]} · ${settings.copies} ${t('salinan', 'copies')}`,
+      )
+      window.setTimeout(() => setNotice(''), 3000)
+    } catch (testError) {
+      setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
+    } finally {
+      setTestingId(null)
+    }
+  }
+
   const setDefaultPrinter = async (printer: DeviceRecord) => {
     const confirmed = await confirm({
       title: t('Jadikan printer default?', 'Set as default printer?'),
@@ -201,6 +227,11 @@ export function PrintingPage() {
 
   return (
     <div className="page">
+      {hasRole('leader') && kanbanLabelData && (
+        <div style={{ display: 'none' }}>
+          <QRCodeCanvas ref={testQrCanvasRef} value={kanbanLabelData.payload} size={360} level="M" />
+        </div>
+      )}
       <PageHeader
         eyebrow={t('Pengaturan', 'Settings')}
         title={t('Barcode & Printing', 'Barcode & Printing')}
@@ -242,6 +273,9 @@ export function PrintingPage() {
             </div>
             <Badge tone="neutral">Device Management</Badge>
           </div>
+          {!hasRole('leader') && (
+            <p className="muted small">{t('Uji cetak memakai akun leader.', 'Test print uses a leader account.')}</p>
+          )}
           {printers.length === 0 ? (
             <div className="empty-state" style={{ padding: '24px 12px' }}>
               <p>{t('Belum ada printer terdaftar. Tambahkan perangkat bertipe Printer di Device Management.', 'No printers registered. Add a Printer device in Device Management.')}</p>
@@ -298,6 +332,19 @@ export function PrintingPage() {
                   >
                     {printer.status === 'online' ? t('Putuskan koneksi', 'Disconnect') : t('Hubungkan printer', 'Connect printer')}
                   </Button>
+                  {hasRole('leader') && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={<Printer size={12} />}
+                      loading={testingId === printer.id}
+                      disabled={printer.status !== 'online' || testingId !== null}
+                      onClick={() => void handleTestPrint(printer)}
+                      block
+                    >
+                      {t('Uji cetak', 'Test print')}
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
