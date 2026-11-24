@@ -72,6 +72,16 @@ test('production spool uses the saved label size', () => {
   assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)'))
 })
 
+test('production spool follows the saved print mode', () => {
+  const source = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("settings.printMode === 'a4_4up'"))
+  assert.ok(source.includes('createA4SheetPng(labelData, qrCanvasRef.current)'))
+  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)'))
+})
+
 test('production print does not announce success before spooling', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),

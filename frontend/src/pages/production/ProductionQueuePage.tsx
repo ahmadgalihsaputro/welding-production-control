@@ -33,7 +33,7 @@ import {
 } from '../../data/productionLines'
 import { getShiftNumberAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
-import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
 import { getPrintingSettings } from '../../lib/settingsApi'
@@ -197,7 +197,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     setIsSpooling(true)
     try {
       const settings = await getPrintingSettings()
-      const pngBase64 = await createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)
+      const pngBase64 = settings.printMode === 'a4_4up'
+        ? await createA4SheetPng(labelData, qrCanvasRef.current)
+        : await createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)
       await spoolKanbanLabel(printer, pngBase64)
       setMessageTone('success')
       setMessage(
