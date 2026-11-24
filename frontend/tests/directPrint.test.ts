@@ -53,6 +53,16 @@ test('PNG label puts the logo on the right and matches the preview operator fall
   assert.ok(source.includes('data.operator?.trim() ? data.operator : data.line'))
 })
 
+test('label PNG renderer accepts the saved label size', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("import { labelImageSize, type LabelSize } from './kanbanLabelSize'"))
+  assert.ok(source.includes('labelSize: LabelSize = \'100x150\''))
+  assert.ok(source.includes('labelImageSize(labelSize)'))
+})
+
 test('production print does not announce success before spooling', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),

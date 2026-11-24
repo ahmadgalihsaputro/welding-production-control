@@ -1,8 +1,6 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-
-const WIDTH = 900
-const HEIGHT = 1300
+import { labelImageSize, type LabelSize } from './kanbanLabelSize'
 
 function loadLogo(): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -16,7 +14,9 @@ function loadLogo(): Promise<HTMLImageElement> {
 export async function createKanbanLabelPng(
   data: KanbanLabelData,
   qrCanvas: HTMLCanvasElement,
+  labelSize: LabelSize = '100x150',
 ): Promise<string> {
+  const { width: WIDTH, height: HEIGHT } = labelImageSize(labelSize)
   const canvas = document.createElement('canvas')
   canvas.width = WIDTH
   canvas.height = HEIGHT
