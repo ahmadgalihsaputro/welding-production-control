@@ -55,6 +55,7 @@ test('preview shows one physical-size label for the active mode', () => {
   assert.ok(preview.includes('width: `${physical.width}mm`'))
   assert.ok(preview.includes('height: `${physical.height}mm`'))
   assert.ok(preview.includes('1 dari 4 label per lembar A4'))
+  assert.ok(preview.includes('media === null ? null :'))
   const imageBlock = css.match(/\.kanban-label-preview__image\s*\{[^}]*\}/)?.[0] ?? ''
   assert.ok(!/width:\s*100%/.test(imageBlock))
 })

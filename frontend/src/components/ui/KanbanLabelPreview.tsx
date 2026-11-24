@@ -34,8 +34,11 @@ export function KanbanLabelPreview({ data, labelSize, printMode }: KanbanLabelPr
   const payloadKey = JSON.stringify(data)
   const effectiveSize = labelSize ?? fetched?.labelSize
   const effectiveMode = printMode ?? fetched?.printMode
-  const media: LabelMedia = effectiveMode === 'a4_4up' ? 'a4_cell' : (effectiveSize ?? '100x150')
-  const physical = LABEL_PHYSICAL_MM[media]
+  const hasMedia = labelSize !== undefined || fetched !== null
+  const media: LabelMedia | null = !hasMedia
+    ? null
+    : effectiveMode === 'a4_4up' ? 'a4_cell' : (effectiveSize ?? '100x150')
+  const physical = media === null ? null : LABEL_PHYSICAL_MM[media]
 
   useEffect(() => {
     if (labelSize && printMode) return
@@ -49,7 +52,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode }: KanbanLabelPr
   }, [labelSize, printMode])
 
   useEffect(() => {
-    if (!qrCanvas) return
+    if (!qrCanvas || !media) return
     let active = true
     void createKanbanLabelPng(data, qrCanvas, media)
       .then((base64) => { if (active) setPng(`data:image/png;base64,${base64}`) })
@@ -62,7 +65,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode }: KanbanLabelPr
       <div style={{ display: 'none' }}>
         <QRCodeCanvas ref={setQrCanvas} value={data.payload} size={360} level="M" />
       </div>
-      {png ? (
+      {png && physical && media ? (
         <img
           className="kanban-label-preview__image"
           src={png}
