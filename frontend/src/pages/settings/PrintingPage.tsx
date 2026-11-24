@@ -24,6 +24,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
   listDevices,
@@ -39,11 +40,6 @@ import {
 } from '../../lib/settingsApi'
 
 const connectionLabel = { wireless: 'Wireless', bluetooth: 'Bluetooth', wired: 'Wired' } as const
-const sizeLabel: Record<string, string> = {
-  '100x150': '100 × 150 mm',
-  '80x100': '80 × 100 mm',
-  '60x80': '60 × 80 mm',
-}
 const symbologyLabel: Record<PrintingSettings['symbology'], string> = {
   code128: 'Code 128',
   qr: 'QR Code',
@@ -112,6 +108,9 @@ export function PrintingPage() {
   }, [loadData])
 
   const current = pending ?? settings
+  const { width: widthValue, height: heightValue } = parseLabelSize(current?.labelSize ?? '100x150')
+  const widthOptions = Array.from(new Set([...LABEL_WIDTH_OPTIONS, widthValue]))
+  const heightOptions = Array.from(new Set([...LABEL_HEIGHT_OPTIONS, heightValue]))
   const previewConfig = configs.find((config) => config.id === previewId) ?? configs[0]
   const previewPrinter = previewConfig
     ? previewConfig.printer ?? printers.find((printer) => printer.isDefault) ?? null
@@ -179,6 +178,7 @@ export function PrintingPage() {
 
   const handleTestPrint = async (printer: DeviceRecord) => {
     if (!kanbanLabelData || !settings || !testQrCanvasRef.current) return
+    const { width, height } = parseLabelSize(settings.labelSize)
     setTestingId(printer.id)
     setError('')
     clearNotice()
@@ -189,7 +189,7 @@ export function PrintingPage() {
       await spoolKanbanLabel(printer.id, pngBase64)
       showNotice(settings.printMode === 'a4_4up'
         ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`
-        : `${printer.windowsPrinterName} · ${sizeLabel[settings.labelSize]} · ${settings.copies} ${t('salinan', 'copies')}`)
+        : `${printer.windowsPrinterName} · ${width} × ${height} mm · ${settings.copies} ${t('salinan', 'copies')}`)
     } catch (testError) {
       setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
     } finally {
@@ -389,16 +389,28 @@ export function PrintingPage() {
                   <option value="thermal_single">Thermal · 1 label</option>
                 </select>
               </Field>
-              <Field label={t('Ukuran label', 'Label size')} htmlFor="print-size">
+              <Field label={t('Lebar label', 'Label width')} htmlFor="print-width">
                 <select
-                  id="print-size"
+                  id="print-width"
                   className="select"
-                  value={current?.labelSize ?? '100x150'}
-                  onChange={(event) => updateSetting('labelSize', event.target.value as PrintingSettings['labelSize'])}
+                  value={widthValue}
+                  onChange={(event) => updateSetting('labelSize', `${event.target.value}x${heightValue}` as PrintingSettings['labelSize'])}
                 >
-                  <option value="100x150">100 × 150 mm</option>
-                  <option value="80x100">80 × 100 mm</option>
-                  <option value="60x80">60 × 80 mm</option>
+                  {widthOptions.map((option) => (
+                    <option key={option} value={option}>{option} mm</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={t('Panjang label', 'Label length')} htmlFor="print-height">
+                <select
+                  id="print-height"
+                  className="select"
+                  value={heightValue}
+                  onChange={(event) => updateSetting('labelSize', `${widthValue}x${event.target.value}` as PrintingSettings['labelSize'])}
+                >
+                  {heightOptions.map((option) => (
+                    <option key={option} value={option}>{option} mm</option>
+                  ))}
                 </select>
               </Field>
               <Field label={t('Resolusi', 'Resolution')} htmlFor="print-dpi">

@@ -20,8 +20,16 @@ test('test print spools the saved settings to the selected device', () => {
   assert.ok(source.includes('settings.labelSize'))
   assert.ok(source.includes('spoolKanbanLabel(printer.id'))
   assert.ok(source.includes('printer.windowsPrinterName'))
-  assert.ok(source.includes('sizeLabel[settings.labelSize]'))
+  assert.ok(source.includes('id="print-width"'))
+  assert.ok(source.includes('id="print-height"'))
+  assert.ok(source.includes('LABEL_WIDTH_OPTIONS'))
+  assert.ok(source.includes('LABEL_HEIGHT_OPTIONS'))
+  assert.ok(source.includes('x${heightValue}'))
   assert.ok(source.includes('settings.copies'))
+})
+
+test('legacy size components stay selectable', () => {
+  assert.ok(source.includes('new Set('))
 })
 
 test('settings exposes the print mode select', () => {
