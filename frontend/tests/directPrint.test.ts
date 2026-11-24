@@ -63,6 +63,15 @@ test('label PNG renderer accepts the saved label size', () => {
   assert.ok(source.includes('labelImageSize(labelSize)'))
 })
 
+test('production spool uses the saved label size', () => {
+  const source = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("import { getPrintingSettings } from '../../lib/settingsApi'"))
+  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)'))
+})
+
 test('production print does not announce success before spooling', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),

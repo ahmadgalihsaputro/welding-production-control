@@ -36,6 +36,7 @@ import { describeApiError } from '../../lib/api'
 import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
+import { getPrintingSettings } from '../../lib/settingsApi'
 import type { CompletedBox, QueueType, RobotLine } from '../../types'
 
 interface ProductionQueuePageProps {
@@ -195,7 +196,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     }
     setIsSpooling(true)
     try {
-      const pngBase64 = await createKanbanLabelPng(labelData, qrCanvasRef.current)
+      const settings = await getPrintingSettings()
+      const pngBase64 = await createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)
       await spoolKanbanLabel(printer, pngBase64)
       setMessageTone('success')
       setMessage(

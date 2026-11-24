@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { getPrintingSettings, type PrintingSettings } from '../../lib/settingsApi'
+import { type LabelSize } from '../../lib/kanbanLabelSize'
+import { getPrintingSettings } from '../../lib/settingsApi'
 
 export interface KanbanLabelData {
   kanbanType: string
@@ -22,30 +23,33 @@ export interface KanbanLabelData {
 
 interface KanbanLabelPreviewProps {
   data: KanbanLabelData
+  labelSize?: LabelSize
 }
 
-export function KanbanLabelPreview({ data }: KanbanLabelPreviewProps) {
-  const [settings, setSettings] = useState<PrintingSettings | null>(null)
+export function KanbanLabelPreview({ data, labelSize }: KanbanLabelPreviewProps) {
+  const [fetchedSize, setFetchedSize] = useState<LabelSize | null>(null)
   const [qrCanvas, setQrCanvas] = useState<HTMLCanvasElement | null>(null)
   const [png, setPng] = useState('')
   const payloadKey = JSON.stringify(data)
+  const effectiveSize = labelSize ?? fetchedSize
 
   useEffect(() => {
+    if (labelSize) return
     let active = true
     void getPrintingSettings()
-      .then((value) => { if (active) setSettings(value) })
+      .then((value) => { if (active) setFetchedSize(value.labelSize) })
       .catch(() => {})
     return () => { active = false }
-  }, [])
+  }, [labelSize])
 
   useEffect(() => {
-    if (!qrCanvas || !settings) return
+    if (!qrCanvas || !effectiveSize) return
     let active = true
-    void createKanbanLabelPng(data, qrCanvas, settings.labelSize)
+    void createKanbanLabelPng(data, qrCanvas, effectiveSize)
       .then((base64) => { if (active) setPng(`data:image/png;base64,${base64}`) })
       .catch(() => { if (active) setPng('') })
     return () => { active = false }
-  }, [payloadKey, qrCanvas, settings])
+  }, [payloadKey, qrCanvas, effectiveSize])
 
   return (
     <div className="kanban-label-preview">

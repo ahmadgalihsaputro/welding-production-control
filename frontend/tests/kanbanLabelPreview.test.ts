@@ -26,6 +26,20 @@ test('shared preview renders the same PNG that is spooled', () => {
   assert.ok(!source.includes('QRCodeSVG'))
 })
 
+test('preview follows the saved label size after settings change', () => {
+  const preview = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  const settingsPage = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(preview.includes('labelSize?: LabelSize'))
+  assert.ok(preview.includes('effectiveSize'))
+  assert.ok(settingsPage.includes('labelSize={settings?.labelSize}'))
+})
+
 test('spooled PNG keeps the company logo and Status detail', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
