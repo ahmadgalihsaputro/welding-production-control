@@ -82,8 +82,9 @@ Kekurangan: tidak menghasilkan satu lembar A4, dan tetap bergantung pada driver 
 5. **Preview satu label.** `KanbanLabelPreview` memilih media: `a4_cell` saat `printMode='a4_4up'`, jika tidak `labelSize`. Gambar ditampilkan dengan lebar dan tinggi dalam `mm` memakai gaya inline. CSS `width: 100%` dihapus. Keterangan singkat menyebut "1 dari 4 label per lembar A4" saat mode A4.
 6. **Semua jalur cetak ikut mode.** Tombol uji cetak leader dan alur spool produksi operator sama-sama memilih PNG lembar A4 saat mode `a4_4up`, dan PNG satu label saat mode `thermal_single`. Backend membaca `printMode` dari `AppSetting` untuk memilih `PaperSize`.
 7. **Pengaturan UI.** Tambah select "Mode cetak" dengan dua pilihan. `labelSize` tetap tersimpan dan dipakai mode thermal; beri catatan bahwa ukuran label dipakai pada mode thermal. Tidak menambah endpoint.
-8. **Notifikasi uji cetak.** Mode A4 menyebut "A4 · 4 label per lembar"; mode thermal menyebut ukuran `labelSize` dan jumlah salinan. Tidak menyebut PASS fisik.
-9. **Batas payload.** PNG A4 harus diukur setelah dibuat. Jika melebihi 2 MB, turunkan resolusi kanvas lembar sebelum mengirim, bukan menaikkan batas API.
+8. **Arti `copies`.** `copies` tetap berarti jumlah lembar yang dicetak. Mode A4 dengan `copies=2` menghasilkan 2 lembar A4, yaitu 8 label. Backend meneruskan nilai itu apa adanya ke `PrinterSettings.Copies`; tidak ada konversi menjadi jumlah label. Mode thermal memakai arti yang sama untuk lembar/potongan label.
+9. **Notifikasi uji cetak.** Mode A4 menyebut "A4 · 4 label per lembar" dan jumlah lembar dari `copies`; mode thermal menyebut ukuran `labelSize` dan jumlah salinan. Tidak menyebut PASS fisik.
+10. **Batas payload.** PNG A4 harus diukur setelah dibuat. Jika melebihi 2 MB, turunkan resolusi kanvas lembar sebelum mengirim, bukan menaikkan batas API.
 
 ## Dampak ke kode
 
