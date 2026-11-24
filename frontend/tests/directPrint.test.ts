@@ -58,9 +58,9 @@ test('label PNG renderer accepts the saved label size', () => {
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("import { labelImageSize, type LabelSize } from './kanbanLabelSize'"))
-  assert.ok(source.includes('labelSize: LabelSize = \'100x150\''))
-  assert.ok(source.includes('labelImageSize(labelSize)'))
+  assert.ok(source.includes("import { labelImageSize, type LabelMedia } from './kanbanLabelSize'"))
+  assert.ok(source.includes('media: LabelMedia = \'100x150\''))
+  assert.ok(source.includes('labelImageSize(media)'))
 })
 
 test('production spool uses the saved label size', () => {

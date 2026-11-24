@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LABEL_IMAGE_SIZES, labelImageSize } from '../src/lib/kanbanLabelSize'
+import { LABEL_IMAGE_SIZES, LABEL_PHYSICAL_MM, labelImageSize } from '../src/lib/kanbanLabelSize'
 
 test('label PNG aspect follows paper size', () => {
   assert.deepEqual(LABEL_IMAGE_SIZES, {
     '100x150': { width: 900, height: 1350 },
     '80x100': { width: 900, height: 1125 },
     '60x80': { width: 900, height: 1200 },
+    'a4_cell': { width: 900, height: 1273 },
   })
   assert.deepEqual(labelImageSize('60x80'), { width: 900, height: 1200 })
+})
+
+test('A4 cell has its physical size in millimetres', () => {
+  assert.deepEqual(LABEL_PHYSICAL_MM['a4_cell'], { width: 105, height: 148.5 })
+  assert.deepEqual(LABEL_PHYSICAL_MM['100x150'], { width: 100, height: 150 })
 })

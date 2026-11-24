@@ -1,6 +1,6 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-import { labelImageSize, type LabelSize } from './kanbanLabelSize'
+import { labelImageSize, type LabelMedia } from './kanbanLabelSize'
 
 function loadLogo(): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -14,9 +14,9 @@ function loadLogo(): Promise<HTMLImageElement> {
 export async function createKanbanLabelPng(
   data: KanbanLabelData,
   qrCanvas: HTMLCanvasElement,
-  labelSize: LabelSize = '100x150',
+  media: LabelMedia = '100x150',
 ): Promise<string> {
-  const { width: WIDTH, height: HEIGHT } = labelImageSize(labelSize)
+  const { width: WIDTH, height: HEIGHT } = labelImageSize(media)
   const canvas = document.createElement('canvas')
   canvas.width = WIDTH
   canvas.height = HEIGHT
@@ -64,6 +64,37 @@ export async function createKanbanLabelPng(
   ctx.fillStyle = '#52657a'
   ctx.font = '22px sans-serif'
   ctx.fillText('Scan untuk membaca payload Kanban', 480, 810, 380)
+
+  return canvas.toDataURL('image/png').split(',')[1]
+}
+
+function loadPng(pngBase64: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('Label PNG gagal dimuat.'))
+    image.src = `data:image/png;base64,${pngBase64}`
+  })
+}
+
+export async function createA4SheetPng(
+  data: KanbanLabelData,
+  qrCanvas: HTMLCanvasElement,
+): Promise<string> {
+  const labelPng = await createKanbanLabelPng(data, qrCanvas, 'a4_cell')
+  const labelImage = await loadPng(labelPng)
+  const canvas = document.createElement('canvas')
+  canvas.width = 1800
+  canvas.height = 2546
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D tidak tersedia.')
+
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(labelImage, 0, 0, 900, 1273)
+  ctx.drawImage(labelImage, 900, 0, 900, 1273)
+  ctx.drawImage(labelImage, 0, 1273, 900, 1273)
+  ctx.drawImage(labelImage, 900, 1273, 900, 1273)
 
   return canvas.toDataURL('image/png').split(',')[1]
 }
