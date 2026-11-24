@@ -226,15 +226,27 @@ Desain: `docs/superpowers/specs/2026-11-24-a4-four-up-labels-design.md`. Rencana
 | T48 | Notifikasi uji cetak | Periksa alur notifikasi setelah uji cetak | Notifikasi terbaru tidak dihapus timer lama | Timer dari "Simpan pengaturan" menghapus notifikasi uji cetak berikutnya. Diperbaiki dengan satu timer yang dibatalkan sebelum notifikasi baru. RED → GREEN: 34/34 PASS | `frontend/tests/testPrint.test.ts`; commit `a464419` | PASS (otomatis); tidak diuji ulang lewat klik fisik |
 | T49 | Penolakan admin | Kirim `POST /api/printing/spool` memakai token `admin` dan `printerId` RICOH | 403 | `403 {"message":"You do not have permission to perform this action."}` | `wpc-a4-trial-result.json` `admin_reject` | PASS |
 | T50 | Penolakan printer offline | Set `EPSON L360 Series` offline, spool sebagai leader, lalu pulihkan statusnya | 400 dan status kembali online | `400 {"message":"Printer tidak terdaftar atau tidak online"}`; status EPSON kembali `Online` | `wpc-a4-offline-result.json` `reject`, `afterRestore` | PASS |
-| T51 | Ukuran fisik dan empat kanban per lembar A4 | Ukur kertas dari T45, hitung kanban per lembar, pindai QR | Satu A4 berisi 4 kanban 105 × 148,5 mm; QR terbaca | Agent tidak dapat mengukur kertas, menghitung lembar fisik, atau memindai QR | Pengukuran dan pemindaian pengguna belum ada | BLOCKED |
+| T51 | Ukuran fisik dan empat kanban per lembar A4 | Ukur kertas dari T45, hitung kanban per lembar, pindai QR | Satu A4 berisi 4 kanban 105 × 148,5 mm; QR terbaca | Pengguna melaporkan ukuran dan jumlah kanban sesuai. QR belum dipindai; pemeriksaan QR dipindah ke T55 | Laporan pengguna pada sesi ini | PASS untuk ukuran/jumlah; QR di T55 |
 
 Catatan T47: job A4 `Document 147` berhasil menghasilkan event 307. Job thermal `148` gagal di driver RICOH setelah job A4. Ini belum dibuktikan sebagai bug kode; bisa berkaitan dengan `PaperSize` custom yang memang tidak didukung driver RICOH. Karena printer lapangan belum diputuskan, jangan menyimpulkan mode thermal siap dipakai di RICOH sampai diuji pada printer thermal nyata atau sampai pemilihan kertas thermal diperbaiki.
+
+### Perbaikan tepi atas Epson L360 (2026-11-24)
+
+Pengguna melaporkan 2 kanban baris atas tanpa logo dan tanpa `WPC · KANBAN` pada cetakan A4. Pemeriksaan payload membuktikan ke-4 kuadran PNG identik. Kalibrasi garis mendatar dipakai untuk memisahkan renderer dari printer.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T52 | Isolasi akar masalah | Kirim PNG kalibrasi 12 garis `BAND 00`–`BAND 11` lewat jalur spool yang sama ke RICOH dan Epson | Printer yang memotong teridentifikasi | RICOH: semua `BAND` keluar, kanban berlogo. Epson: lembar 1 mulai `BAND 01`, lembar 2 mulai `BAND 00`. Pengguna mengonfirmasi cetakan bermasalah berasal dari Epson | `a4-margin-calibration.png`, `a4-margin-calibration-epson.png`; event 307 `Document 150`/`151` | PASS |
+| T53 | Ruang aman atas label | TDD: test gagal sebelum kode, lalu tambah `SAFE_TOP_PX = 160` dan `ctx.translate(0, SAFE_TOP_PX)` | Logo dan header bergeser dari tepi atas, ukuran sel tetap | RED → GREEN. Frontend 35/35 PASS, typecheck/build PASS. Probe browser: region logo lama `0`, region baru `3392` piksel di ke-4 kuadran, strip bawah `0`, ke-4 hash tetap identik | `frontend/tests/directPrint.test.ts`; `a4-sheet-safe-top.png`; `wpc-a4-logo-capture.json` | PASS |
+| T54 | Cetak ulang fisik Epson | Uji cetak A4 `copies=2` ke `EPSON L360 Series` lewat tombol Uji cetak leader | Logo dan `WPC · KANBAN` ada di ke-4 kanban pada kedua lembar | HTTP 200, PNG `394133` byte, notifikasi `EPSON L360 Series · A4 · 4 label per lembar · 2 lembar`, event 307 `Document 152`. Pengguna mengonfirmasi "ada" untuk ke-4 kanban di kedua lembar | `wpc-epson-safetop-result.json`; `Get-WinEvent` ID 307; screenshot `20-leader-epson-safe-top.png` | PASS |
+| T55 | Pemindaian QR fisik | Pindai QR pada kanban hasil cetak dengan scanner fisik | QR terbaca | Belum ada laporan pemindaian | Pengguna belum melaporkan | BLOCKED |
+
+Ruang aman `160` px setara sekitar `18,7 mm` pada sel `105 × 148,5 mm`. Ukuran sel dan tata letak 2 × 2 tidak berubah. Risiko: batas potong Epson dapat berubah menurut posisi lembar dan printer lain; T54 hanya membuktikan satu sesi cetak.
 
 Status akhir pengaturan di `wpc_audit`: `printMode=a4_4up`, `labelSize=60x80`, `copies=2`. `EPSON L360 Series` dikembalikan ke `online`. Tidak ada push dan tidak ada merge. Branch tetap `wpc-p1-p3-audit-fixes`.
 
 ### Tindakan pengguna berikutnya, satu per satu
 
-1. Buka `http://localhost:5273`, login sebagai `leader`, buka Settings – Barcode & Printing. Periksa bahwa "Mode cetak" bertanda `A4 · 4 label per lembar` dan preview menampilkan satu kanban persegi panjang, bukan kertas A4 penuh.
-2. Klik "Uji cetak" pada `RICOH MP C4504`. Ukur kertas yang keluar dengan penggaris dan hitung jumlah kanban pada satu lembar. Laporkan ukuran A4 dan jumlah kanban yang benar-benar terlihat.
-3. Pindai QR pada salah satu kanban hasil cetak dengan scanner fisik. Laporkan terbaca atau tidak. Jangan mengklaim T51 PASS sebelum langkah 2 dan 3 teramati.
-4. Setelah ukuran dan pemindaian dilaporkan, putuskan apakah media akhir tetap A4 4 label atau diganti thermal. Jika thermal, sebutkan merek dan ukuran kertasnya agar pengaturan kertas thermal dapat disesuaikan.
+1. Pindai QR pada salah satu kanban hasil cetak Epson dengan scanner fisik. Laporkan terbaca atau tidak agar T55 dapat ditutup.
+2. Setelah pemindaian dilaporkan, lanjutkan ke opsi ukuran kertas thermal `58/80/100/110` mm sesuai urutan yang disepakati.
+3. Keputusan media lapangan masih terbuka. A4 4 label tetap ujian sementara; thermal belum diputuskan.

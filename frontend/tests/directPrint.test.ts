@@ -53,6 +53,17 @@ test('PNG label puts the logo on the right and matches the preview operator fall
   assert.ok(source.includes('data.operator?.trim() ? data.operator : data.line'))
 })
 
+test('label PNG leaves safe space above header for printer top margin', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  const inset = source.match(/const SAFE_TOP_PX = (\d+)/)
+  assert.ok(inset, 'renderer must define a top safe inset')
+  assert.ok(Number(inset[1]) >= 120, 'inset must exceed the Epson 120 px clip')
+  assert.ok(source.includes('ctx.translate(0, SAFE_TOP_PX)'))
+})
+
 test('label PNG renderer accepts the saved label size', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
