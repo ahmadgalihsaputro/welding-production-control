@@ -4,7 +4,7 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { LabelSize } from './printingSettings.js'
+import type { LabelSize, PrintMode } from './printingSettings.js'
 
 export type SpoolRunner = (command: string, args: string[]) => Promise<void>
 export type CommandOutputRunner = (command: string, args: string[]) => Promise<{ stdout: string }>
@@ -51,6 +51,7 @@ export interface SpoolInput {
   pngBase64: string
   labelSize?: LabelSize
   copies?: number
+  printMode?: PrintMode
 }
 
 export async function spoolPngToPrinter(
@@ -58,8 +59,23 @@ export async function spoolPngToPrinter(
   runner: SpoolRunner = defaultRunner,
 ): Promise<void> {
   const labelSize = input.labelSize ?? '100x150'
+  const printMode = input.printMode ?? 'thermal_single'
   const copies = Math.min(10, Math.max(1, input.copies ?? 1))
   const paper = paperSizeFor(labelSize)
+  const paperScript = printMode === 'a4_4up'
+    ? [
+        '  $a4Form = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1',
+        '  if ($a4Form) {',
+        '    $doc.DefaultPageSettings.PaperSize = $a4Form',
+        '  } else {',
+        "    $paper = New-Object System.Drawing.Printing.PaperSize('WPC A4', 827, 1169)",
+        '    $doc.DefaultPageSettings.PaperSize = $paper',
+        '  }',
+      ]
+    : [
+        `  $paper = New-Object System.Drawing.Printing.PaperSize('WPC Label', ${paper.width}, ${paper.height})`,
+        '  $doc.DefaultPageSettings.PaperSize = $paper',
+      ]
 
   const pngPath = join(tmpdir(), `wpc-label-${randomUUID()}.png`)
   await writeFile(pngPath, Buffer.from(input.pngBase64, 'base64'))
@@ -72,8 +88,7 @@ export async function spoolPngToPrinter(
     '  $doc = New-Object System.Drawing.Printing.PrintDocument',
     `  $doc.PrinterSettings.PrinterName = ${psQuote(input.printer)}`,
     '  if (-not $doc.PrinterSettings.IsValid) { throw \'Printer tidak tersedia\' }',
-    `  $paper = New-Object System.Drawing.Printing.PaperSize('WPC Label', ${paper.width}, ${paper.height})`,
-    '  $doc.DefaultPageSettings.PaperSize = $paper',
+    ...paperScript,
     '  $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)',
     `  $doc.PrinterSettings.Copies = ${copies}`,
     '  $doc.add_PrintPage({',

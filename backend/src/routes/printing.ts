@@ -47,6 +47,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
       pngBase64: body.pngBase64,
       labelSize: settings.labelSize,
       copies: settings.copies,
+      printMode: settings.printMode,
     })
     res.json({ ok: true })
   } catch (error) {

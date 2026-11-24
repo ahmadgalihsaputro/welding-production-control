@@ -10,8 +10,26 @@ test('falls back to default printing settings', () => {
     copies: 1,
     symbology: 'code128',
     dpi: '203',
+    printMode: 'a4_4up',
   })
   assert.equal(readPrintingSettings({ labelSize: 'bad' }).labelSize, '100x150')
+})
+
+test('keeps saved values when printMode is absent', () => {
+  assert.deepEqual(readPrintingSettings({
+    autoPrint: false,
+    labelSize: '60x80',
+    copies: 2,
+    symbology: 'qr',
+    dpi: '203',
+  }), {
+    autoPrint: false,
+    labelSize: '60x80',
+    copies: 2,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+  })
 })
 
 test('maps label sizes to hundredths of an inch', () => {

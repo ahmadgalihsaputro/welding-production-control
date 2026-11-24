@@ -51,6 +51,28 @@ test('applies label size and copies from printing settings', async () => {
   assert.ok(script.includes('$doc.PrinterSettings.Copies = 2'), 'script must set the copy count')
 })
 
+test('uses the driver A4 form in four-up mode', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await spoolPngToPrinter(
+    { printer: 'RICOH MP C4504', pngBase64: 'iVBORw0KGgo=', printMode: 'a4_4up' },
+    async (_command, args) => { calls.push({ command: _command, args }) },
+  )
+  const script = calls[0].args[3]
+  assert.ok(script.includes('PrinterSettings.PaperSizes'))
+  assert.ok(script.includes('[System.Drawing.Printing.PaperKind]::A4'))
+  assert.ok(script.includes('827, 1169'))
+  assert.equal(script.includes("New-Object System.Drawing.Printing.PaperSize('WPC Label'"), false)
+})
+
+test('keeps the label paper size in thermal mode', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await spoolPngToPrinter(
+    { printer: 'RICOH MP C4504', pngBase64: 'iVBORw0KGgo=', printMode: 'thermal_single', labelSize: '100x150' },
+    async (_command, args) => { calls.push({ command: _command, args }) },
+  )
+  assert.ok(calls[0].args[3].includes("New-Object System.Drawing.Printing.PaperSize('WPC Label', 394, 591)"))
+})
+
 test('prints to the full page without default inch margins', async () => {
   const calls: Array<{ command: string; args: string[] }> = []
   await spoolPngToPrinter(
