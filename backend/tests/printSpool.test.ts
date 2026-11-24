@@ -51,6 +51,18 @@ test('applies label size and copies from printing settings', async () => {
   assert.ok(script.includes('$doc.PrinterSettings.Copies = 2'), 'script must set the copy count')
 })
 
+test('prints to the full page without default inch margins', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await spoolPngToPrinter(
+    { printer: 'RICOH MP C4504', pngBase64: 'iVBORw0KGgo=', labelSize: '60x80' },
+    async (_command, args) => { calls.push({ command: _command, args }) },
+  )
+  const script = calls[0].args[3]
+  assert.equal(script.includes('System.Drawing.Printing.Margins(0, 0, 0, 0)'), true)
+  assert.equal(script.includes('DrawImage($script:labelImage, $e.PageBounds)'), true)
+  assert.equal(script.includes('$e.MarginBounds'), false)
+})
+
 test('clamps copies to the allowed range', async () => {
   const calls: Array<{ command: string; args: string[] }> = []
   await spoolPngToPrinter(
