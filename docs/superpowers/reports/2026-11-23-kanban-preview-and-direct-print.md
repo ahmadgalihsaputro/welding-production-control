@@ -1,13 +1,13 @@
 # Laporan Verifikasi: Preview Kanban dan Cetak Langsung
 
-Tanggal: 2026-11-23
+Tanggal: 2026-11-23, diperbarui 2026-11-24
 Branch: `wpc-p1-p3-audit-fixes`
 Ruangan kerja: worktree `034ceb/wpc-p1-p3-audit-fixes`
-Status akhir: **DONE_WITH_CONCERNS** — code dan test untuk registrasi printer, auto-detect, ukuran, dan salinan sudah lulus; ukuran kertas fisik dan keterbacaan QR belum dibuktikan dengan bukti baru. Bagian cetak fisik lama (`3eebbac`) tetap menjadi bukti historis, bukan bukti kode HEAD saat ini.
+Status akhir: **DONE_WITH_CONCERNS** — kode, test, API live, dan preview browser worktree sudah lulus; ukuran kertas fisik, jumlah lembar fisik, dan keterbacaan QR belum dibuktikan dengan bukti fisik. Bagian cetak fisik lama (`3eebbac`) tetap menjadi bukti historis, bukan bukti kode HEAD saat ini.
 
 ## Ringkasan Eksekutif
 
-Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 79/79, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing` dan `/master/kanban` memakai komponen yang sama, QR di kanan, logo di kanan atas. Preview form Kanban Configuration kini juga memakai komponen yang sama; belum ada screenshot dari server worktree ini.
+Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 79/79, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing`, `/master/kanban`, dan form Kanban Configuration memakai komponen yang sama, QR di kanan, logo di kanan atas. Bukti browser dari server worktree port `5273` tersedia di screenshot `09`, `10`, `11`.
 
 Cacat lama sudah teratasi di kode: batas body Express 2mb dan pendaftaran handler PowerShell memakai `$doc.add_PrintPage({ ... })`. Allowlist printer hardcode sudah dihapus; printer kini harus terdaftar di `Device` dengan `windowsPrinterName` hasil auto-detect Windows.
 
@@ -98,6 +98,12 @@ Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `
 - `docs/superpowers/reports/screenshots/07-generated-label-assy.png`
 - `docs/superpowers/reports/screenshots/08-generated-label-subassy.png`
 
+Dari server worktree `5273` (2026-11-24):
+
+- `docs/superpowers/reports/screenshots/09-worktree-settings-printing.png`
+- `docs/superpowers/reports/screenshots/10-worktree-master-kanban.png`
+- `docs/superpowers/reports/screenshots/11-worktree-kanban-form.png`
+
 ## Cacat yang Ditemukan
 
 1. **Tidak ada cacat kode baru pada `3eebbac`** — pendaftaran `$doc.add_PrintPage({ ... })` berhasil; kedua spool request mengembalikan 200, job masuk antrean, dan event PrintService mencatat 1 halaman per job.
@@ -129,7 +135,23 @@ Perubahan utama: `Device.windowsPrinterName` menyimpan nama printer Windows hasi
 | T21 | Migrasi database | `prisma db execute` dengan `DATABASE_URL=...?schema=wpc_audit`, lalu cek `information_schema` | Kolom hanya ada di `wpc_audit` | `Script executed successfully`; kueri mengembalikan `[{ table_schema: 'wpc_audit', column_name: 'windowsPrinterName' }]` | Output perintah; migration SQL tanpa `public` | PASS |
 | T22 | Ukuran kertas dan jumlah salinan fisik | Cetak label dengan `labelSize` diubah dan `copies > 1`, lalu ukur kertas dan hitung lembar | Ukuran dan jumlah lembar sesuai pengaturan | Belum diuji ulang secara fisik pada kode HEAD | Tidak ada bukti baru | BLOCKED |
 | T23 | Keterbacaan QR hasil cetak | Pindai QR pada lembar cetak dengan scanner fisik | QR terbaca | Belum ada pemindaian fisik; user sebelumnya mengonfirmasi kertas dan logo keluar | Konfirmasi user lama, bukan bukti agent | BLOCKED |
-| T24 | Preview di browser pengguna | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration | Logo dan QR tampil di semua preview | Perbaikan kode ada di worktree ini, tetapi browser masih memuat server lama di port 5173 | Root cause: proses Vite/backend dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` | BLOCKED |
+| T24 | Preview di browser | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration di server worktree `5273` | Logo dan QR tampil di semua preview, layout sama | Terverifikasi agent dengan Edge headless: 21 teks detail di Settings dan Kanban, QR di kanan di ketiga preview, `dialog` form terbuka dan preview tampil. Screenshot `09`, `10`, `11` tersimpan. Browser pengguna sendiri belum dikonfirmasi | `wpc-preview-result.json`: `sameDetailCount=true`, `qrRightOnSettings=true`, `qrRightOnKanban=true`, `qrRightOnForm=true`, `formPreview.visible=true` | PASS (browser agent); pengguna harus membuka `http://localhost:5273` |
+
+### Verifikasi langsung 2026-11-24 pada kode HEAD
+
+Backend worktree dijalankan dengan `DATABASE_URL=postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit`, `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5273`. Frontend worktree dijalankan dengan `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5273 --strictPort`. Skrip uji: `C:\Users\HP ENVY\AppData\Local\Temp\opencode\wpc-verify-api.ps1` dan `wpc-verify-preview.cjs`.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T25 | Auto-detect printer Windows | `GET /api/printing/windows-printers` sebagai `admin` | Nama printer Windows terdeteksi otomatis | 7 nama: `EPSON L3210 Series`, `EPSON L360 Series`, `Microsoft Print to PDF`, `OneNote (Desktop)`, `RICOH IM C3000 [583879847079]`, `RICOH IM C3000 PCL 6`, `RICOH MP C4504` | Output skrip `DETECTED=...`; respons HTTP 200 | PASS |
+| T26 | Registrasi printer bertipe `Printer` | `POST /api/users/devices` dengan `windowsPrinterName` hasil auto-detect, status `online`, lalu `GET /api/printing/printers` sebagai `operator.assy` | Printer terdaftar dan tampil untuk operator | `RICOH MP C4504` id `cmwu5sl2z0001jhdii96j42d8` dan `EPSON L360 Series` id `cmwu5sl390003jhdihpe8zs5j` dibuat; daftar operator berisi keduanya | Output `CREATED=...` dan `OPERATOR_PRINTERS=...` | PASS |
+| T27 | Pengaturan ukuran dan salinan | `PUT /api/settings/printing` dengan `{ value: { labelSize: '60x80', copies: 2, symbology: 'qr', dpi: '203' } }` | Nilai tersimpan dan dibaca backend saat spool | `SETTINGS=label=60x80 copies=2`; readback PowerShell: `Copies=2 Paper=236x315 Valid=True` | Output skrip; perintah `Add-Type -AssemblyName System.Drawing` | PASS (kode) |
+| T28 | Spool langsung ke printer terdaftar | `POST /api/printing/spool` dengan `printerId` RICOH dan PNG 163.999 byte sebagai `operator.assy` | HTTP 200, job nyata di Windows | `SPOOL_OK=True printer=RICOH MP C4504`; event `Microsoft-Windows-PrintService/Operational` ID 307: `Document 136 ... was printed on RICOH MP C4504 ... Size in bytes: 180710. Pages printed: 1` | Output skrip; `Get-WinEvent` 307 | PASS (spooler + event); kertas tidak diamati |
+| T29 | Penolakan printer dan peran | `POST /api/printing/spool` dengan `printerId='not-a-device'` sebagai operator; request sama sebagai `admin` | Ditolak | Operator `400`; admin `403` | Output `INVALID_PRINTER=400`, `ADMIN_PRINT=403` | PASS |
+| T30 | Preview browser worktree | Login `admin` di `http://localhost:5273`, buka Settings, Kanban, dan form Edit Kanban; ukur `.kanban-label-preview` | Satu layout, QR kanan, detail sama | Settings dan Kanban masing-masing 21 teks, `sameDetailCount=true`. QR di kanan di ketiga preview. Satu-satunya beda: `RICOH MP C4504` hanya di Settings (field `PRINTER` memakai printer default nyata), Kanban dan form memakai placeholder `Printer default` | `wpc-preview-result.json`; screenshot `09-worktree-settings-printing.png`, `10-worktree-master-kanban.png`, `11-worktree-kanban-form.png` | PASS layout; T7 tetap FAIL (kosmetik) |
+| T31 | Ukuran dan salinan fisik | Ukur kertas hasil spool T28 dan hitung lembar | 60×80 mm, 2 lembar | Spooler melaporkan `Pages printed: 1`; agent tidak dapat mengukur kertas atau menghitung lembar fisik | `Get-WinEvent` 307; readback `Copies=2` belum membuktikan jumlah lembar | BLOCKED |
+
+Catatan T30: perubahan nilai field `PRINTER` dari `Default belum diatur` menjadi `RICOH MP C4504` terjadi karena printer default kini terdaftar di DB uji. Kanban dan form tetap menampilkan `Printer default` karena konfigurasi contoh belum memilih printer. Ini perbedaan data, bukan perbedaan komponen atau layout.
 
 ### Temuan review branch dan perbaikannya
 
@@ -139,10 +161,27 @@ Perubahan utama: `Device.windowsPrinterName` menyimpan nama printer Windows hasi
 
 ### Tindakan yang perlu dilakukan pengguna
 
-1. Hentikan backend dan frontend lama yang berjalan dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
-2. Jalankan backend dari worktree ini dengan `DATABASE_URL` schema `wpc_audit`, `PORT=4100`, dan `CORS_ORIGIN=http://localhost:5273`.
-3. Jalankan frontend dari worktree ini dengan `VITE_API_URL=http://localhost:4100/api` pada port `5273`, lalu buka `http://localhost:5273`.
-4. Login sebagai `admin` atau `leader`, buka Device Management, daftarkan printer bertipe `Printer`, pilih nama hasil auto-detect, set status `online`, lalu simpan.
-5. Buka Settings – Barcode & Printing, pilih `labelSize` dan `copies`, lalu simpan.
-6. Login sebagai operator, buka antrean produksi, cetak kanban, pilih printer terdaftar, lalu klik Cetak label.
-7. Ukur kertas hasil cetak dan pindai QR dengan scanner fisik. Kirim hasilnya agar T22 dan T23 dapat ditutup.
+Printer `RICOH MP C4504` dan `EPSON L360 Series` sudah terdaftar di `wpc_audit` dengan `windowsPrinterName` hasil auto-detect, status `online`. `labelSize=60x80` dan `copies=2` sudah tersimpan. Registrasi, pengaturan, dan spool sudah dijalankan agent. Tindakan pengguna dimulai dari langkah 1 di bawah.
+
+1. Buka `http://localhost:5273`, bukan `http://localhost:5173`. Port `5173` masih memuat server lama dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` dan menampilkan preview tanpa perbaikan.
+2. Jika server worktree sudah berhenti, jalankan backend dari folder `backend` worktree ini:
+
+   ```powershell
+   $env:DATABASE_URL='postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit'
+   $env:PORT='4100'
+   $env:JWT_SECRET='wpc-audit-secret'
+   $env:CORS_ORIGIN='http://localhost:5273'
+   npm run dev
+   ```
+
+3. Di terminal lain, jalankan frontend dari folder `frontend` worktree ini:
+
+   ```powershell
+   $env:VITE_API_URL='http://localhost:4100/api'
+   npm run dev -- --host 127.0.0.1 --port 5273 --strictPort
+   ```
+
+4. Login sebagai `admin`, buka Settings – Barcode & Printing, Kanban Configuration, dan form Edit Kanban. Periksa secara visual bahwa logo perusahaan ada di kanan atas dan QR di kanan. Agent tidak dapat melihat isi screenshot, jadi konfirmasi visual ini masih perlu.
+5. Login sebagai `operator.assy`, buka antrean Assy, klik Cetak Kanban, pilih `RICOH MP C4504`, klik Cetak label.
+6. Ukur kertas hasil cetak dengan penggaris: harus sekitar 60 mm × 80 mm. Hitung lembar yang keluar: harus 2 sesuai `copies=2`.
+7. Pindai QR pada lembar cetak dengan scanner fisik. Laporkan hasil ukur, jumlah lembar, dan hasil pindai agar T22 dan T23 dapat ditutup. Jangan klaim PASS sebelum ketiga hal itu teramati.
