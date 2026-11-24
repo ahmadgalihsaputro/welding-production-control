@@ -47,3 +47,22 @@ test('shift helpers use the loaded database shift rows', () => {
 test('work hours override the start-end span when provided', () => {
   assert.equal(shiftWorkMinutes(shiftOne), 480)
 })
+
+test('renamed database shifts still map to shift numbers by order', () => {
+  setShiftConfigs([
+    { ...shiftOne, name: 'Pagi' },
+    { ...shiftTwo, name: 'Malam' },
+  ])
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 8, 0)), 1)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 22, 0)), 2)
+  assert.equal(getProductionDateForShift(2, new Date(2026, 10, 22, 1, 0)), '2026-11-21')
+})
+
+test('explicit shift names keep their number before order fallback', () => {
+  setShiftConfigs([
+    { ...shiftOne, name: 'Shift 2', start: '20:30', end: '04:30' },
+    { ...shiftTwo, name: 'Pagi', start: '07:30', end: '16:30' },
+  ])
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 22, 0)), 2)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 8, 0)), 1)
+})

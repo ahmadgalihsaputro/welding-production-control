@@ -182,8 +182,34 @@ export function shiftNumberFromConfig(shift: ShiftConfig): ShiftNumber | undefin
   return undefined
 }
 
+export function resolveShiftNumberSlots(
+  shifts: ShiftConfig[],
+): Array<ShiftConfig & { shift: ShiftNumber }> {
+  const rows = shifts.filter((shift) => shift.active)
+  const used = new Set<ShiftNumber>()
+  const explicit = rows.map((shift) => {
+    const number = shiftNumberFromConfig(shift)
+    if (!number || used.has(number)) return undefined
+    used.add(number)
+    return number
+  })
+  let cursor = 1
+  const takeNext = (): ShiftNumber | undefined => {
+    while (cursor <= 2 && used.has(cursor as ShiftNumber)) cursor += 1
+    if (cursor > 2) return undefined
+    const assigned = cursor as ShiftNumber
+    used.add(assigned)
+    cursor += 1
+    return assigned
+  }
+  return rows.flatMap((shift, index) => {
+    const number = explicit[index] ?? takeNext()
+    return number ? [{ ...shift, shift: number }] : []
+  })
+}
+
 export function findShiftByNumber(shifts: ShiftConfig[], number: ShiftNumber): ShiftConfig | undefined {
-  return shifts.find((shift) => shiftNumberFromConfig(shift) === number)
+  return resolveShiftNumberSlots(shifts).find((shift) => shift.shift === number)
 }
 
 export function validateShiftConfigs(configs: ShiftConfig[]): void {
@@ -264,7 +290,7 @@ export function getShiftNumberAt(
   shifts: ShiftConfig[] = readShiftConfigs(),
 ): ShiftNumber | undefined {
   const minute = date.getHours() * 60 + date.getMinutes()
-  const shift = shifts.find((item) => {
+  const shift = resolveShiftNumberSlots(shifts).find((item) => {
     if (!item.active) return false
     const start = timeToMinutes(item.start)
     const end = timeToMinutes(item.end)
@@ -286,7 +312,7 @@ export function getShiftNumberAt(
     const dayName = workingDays[(workDate.getDay() + 6) % 7]
     return readWorkdays().includes(dayName)
   })
-  return shift ? shiftNumberFromConfig(shift) : undefined
+  return shift?.shift
 }
 
 export function getProductionDateForShift(
