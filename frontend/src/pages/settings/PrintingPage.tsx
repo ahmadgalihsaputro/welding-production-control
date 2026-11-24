@@ -507,7 +507,7 @@ export function PrintingPage() {
           </select>
         </div>
         {previewConfig && kanbanLabelData ? (
-          <KanbanLabelPreview data={kanbanLabelData} labelSize={settings?.labelSize} printMode={settings?.printMode} />
+          <KanbanLabelPreview data={kanbanLabelData} labelSize={current?.labelSize} printMode={current?.printMode} />
         ) : (
           <div className="empty-state" style={{ padding: '24px 12px' }}>
             <p>{t('Tambahkan konfigurasi Kanban untuk melihat preview label.', 'Add a Kanban configuration to see the label preview.')}</p>
