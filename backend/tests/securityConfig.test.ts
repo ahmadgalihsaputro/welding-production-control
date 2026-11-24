@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseCorsOrigins, rateLimitConfig } from '../src/lib/securityConfig.js'
+import { loginRateLimitKey, parseCorsOrigins, rateLimitConfig } from '../src/lib/securityConfig.js'
 
 test('CORS default allows the local frontend only', () => {
   assert.deepEqual(parseCorsOrigins(undefined), ['http://localhost:5173'])
@@ -20,4 +20,15 @@ test('rate limit uses the safe default without configuration', () => {
 
 test('rate limit parses window and maximum from configuration', () => {
   assert.deepEqual(rateLimitConfig('60000:5'), { windowMs: 60000, max: 5 })
+})
+
+test('login limiter shares one bucket across rotated identifiers', () => {
+  const alpha = loginRateLimitKey({ ip: '127.0.0.1', body: { identifier: 'alpha' } })
+  const beta = loginRateLimitKey({ ip: '127.0.0.1', body: { identifier: 'beta' } })
+  const missing = loginRateLimitKey({ ip: '127.0.0.1' })
+  const otherIp = loginRateLimitKey({ ip: '10.0.0.1', body: { identifier: 'alpha' } })
+
+  assert.equal(alpha, beta)
+  assert.equal(alpha, missing)
+  assert.notEqual(alpha, otherIp)
 })

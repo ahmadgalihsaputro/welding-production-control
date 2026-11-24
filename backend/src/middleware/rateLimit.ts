@@ -1,6 +1,6 @@
 import rateLimit from 'express-rate-limit'
 import { env } from '../config/env.js'
-import { rateLimitConfig } from '../lib/securityConfig.js'
+import { loginRateLimitKey, rateLimitConfig } from '../lib/securityConfig.js'
 
 const options = {
   ...rateLimitConfig(env.rateLimit),
@@ -8,15 +8,12 @@ const options = {
   legacyHeaders: false,
 }
 
-// Backend binds 127.0.0.1, so every client shares one IP. Keys include the
-// account or token to keep one busy client from locking out everyone else.
+// Key login attempts by IP only. Client-supplied identifiers rotate and
+// would otherwise create a fresh bucket for every brute-force guess.
 export const loginLimiter = rateLimit({
   ...options,
   message: { message: 'Terlalu banyak percobaan login. Tunggu beberapa menit sebelum mencoba lagi.' },
-  keyGenerator: (req) => {
-    const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier : ''
-    return `${req.ip}:${identifier}`
-  },
+  keyGenerator: loginRateLimitKey,
 })
 
 export const scanLimiter = rateLimit({
