@@ -3,6 +3,8 @@ import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
 import { labelImageSize, type LabelMedia } from './kanbanLabelSize'
 
 const SAFE_TOP_PX = 160
+const BOTTOM_SAFE_PX = 40
+const CONTENT_BOTTOM_PX = 830
 
 function loadLogo(): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -25,9 +27,11 @@ export async function createKanbanLabelPng(
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 2D tidak tersedia.')
 
+  const scale = Math.min(1, (HEIGHT - SAFE_TOP_PX - BOTTOM_SAFE_PX) / CONTENT_BOTTOM_PX)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
   ctx.translate(0, SAFE_TOP_PX)
+  ctx.scale(scale, scale)
 
   const logo = await loadLogo()
   ctx.drawImage(logo, WIDTH - 190, 32, 150, 75)

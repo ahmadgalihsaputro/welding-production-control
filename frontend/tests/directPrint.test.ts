@@ -64,6 +64,17 @@ test('label PNG leaves safe space above header for printer top margin', () => {
   assert.ok(source.includes('ctx.translate(0, SAFE_TOP_PX)'))
 })
 
+test('scales label content when paper is short', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('const BOTTOM_SAFE_PX = 40'))
+  assert.ok(source.includes('const CONTENT_BOTTOM_PX = 830'))
+  assert.ok(source.includes('Math.min(1,'))
+  assert.ok(source.includes('ctx.scale(scale, scale)'))
+})
+
 test('label PNG renderer accepts the saved label size', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
