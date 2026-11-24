@@ -37,7 +37,8 @@ test('preview follows the saved label size after settings change', () => {
   )
   assert.ok(preview.includes('labelSize?: LabelSize'))
   assert.ok(preview.includes('effectiveSize'))
-  assert.ok(settingsPage.includes('labelSize={settings?.labelSize}'))
+  assert.ok(settingsPage.includes('labelSize={current?.labelSize}'))
+  assert.ok(settingsPage.includes('printMode={current?.printMode}'))
 })
 
 test('preview shows one physical-size label for the active mode', () => {
