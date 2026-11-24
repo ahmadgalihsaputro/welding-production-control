@@ -40,6 +40,25 @@ test('preview follows the saved label size after settings change', () => {
   assert.ok(settingsPage.includes('labelSize={settings?.labelSize}'))
 })
 
+test('preview shows one physical-size label for the active mode', () => {
+  const preview = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  const css = readFileSync(
+    new URL('../src/styles/pages.css', import.meta.url),
+    'utf8',
+  )
+  assert.ok(preview.includes('printMode?: PrintMode'))
+  assert.ok(preview.includes("'a4_4up' ? 'a4_cell'"))
+  assert.ok(preview.includes('LABEL_PHYSICAL_MM[media]'))
+  assert.ok(preview.includes('width: `${physical.width}mm`'))
+  assert.ok(preview.includes('height: `${physical.height}mm`'))
+  assert.ok(preview.includes('1 dari 4 label per lembar A4'))
+  const imageBlock = css.match(/\.kanban-label-preview__image\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.ok(!/width:\s*100%/.test(imageBlock))
+})
+
 test('spooled PNG keeps the company logo and Status detail', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),

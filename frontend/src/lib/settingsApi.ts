@@ -1,11 +1,14 @@
 import { api, downloadFile } from './api'
 
+export type PrintMode = 'a4_4up' | 'thermal_single'
+
 export interface PrintingSettings {
   autoPrint: boolean
   labelSize: '100x150' | '80x100' | '60x80'
   copies: number
   symbology: 'code128' | 'qr' | 'both'
   dpi: '203' | '300'
+  printMode: PrintMode
 }
 
 export function getPrintingSettings() {
