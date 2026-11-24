@@ -4,6 +4,7 @@ export interface AllocationShiftInput {
   shift: ShiftNumber
   active: boolean
   workHours?: number | null
+  maxOvertimeMinutes?: number | null
   start: string
   end: string
   breakStart: string
@@ -86,7 +87,8 @@ function toMinutes(value: string): number {
 
 function capacityMinutes(shift: AllocationShiftInput): number {
   if (!shift.active) return 0
-  if (shift.workHours && shift.workHours > 0) return shift.workHours * 60
+  const overtime = Math.max(0, shift.maxOvertimeMinutes ?? 0)
+  if (shift.workHours && shift.workHours > 0) return shift.workHours * 60 + overtime
   const start = toMinutes(shift.start)
   const end = toMinutes(shift.end)
   const duration = end > start ? end - start : end + 1440 - start
@@ -98,7 +100,7 @@ function capacityMinutes(shift: AllocationShiftInput): number {
       : breakEnd > breakStart
         ? breakEnd - breakStart
         : breakEnd + 1440 - breakStart
-  return Math.max(0, duration - breakDuration)
+  return Math.max(0, duration - breakDuration) + overtime
 }
 
 function utilization(load: number, capacity: number): number {

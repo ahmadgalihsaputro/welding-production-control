@@ -40,6 +40,30 @@ test('rejects an over-capacity requested shift and suggests the feasible one', (
   )
 })
 
+test('includes approved overtime in work-hours capacity', () => {
+  const decision = chooseAllocationShift(
+    input({
+      shifts: [
+        { shift: 1, active: true, workHours: 8, maxOvertimeMinutes: 60, start: '07:30', end: '16:30', breakStart: '11:30', breakEnd: '12:30' },
+        shifts[1],
+      ],
+    }),
+  )
+  assert.equal(decision.loads.find((load) => load.shift === 1)?.capacityMinutes, 540)
+})
+
+test('includes approved overtime in time-range capacity', () => {
+  const decision = chooseAllocationShift(
+    input({
+      shifts: [
+        { shift: 1, active: true, maxOvertimeMinutes: 60, start: '07:30', end: '16:30', breakStart: '11:30', breakEnd: '12:30' },
+        shifts[1],
+      ],
+    }),
+  )
+  assert.equal(decision.loads.find((load) => load.shift === 1)?.capacityMinutes, 540)
+})
+
 test('warns when cycle time is missing', () => {
   const decision = chooseAllocationShift(input({ newCycleTime: null }))
   assert.ok(decision.warnings.some((warning) => warning.includes('cycle time')))

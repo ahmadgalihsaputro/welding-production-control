@@ -124,6 +124,7 @@ router.post(
         shift: row.shift,
         active: row.active,
         workHours: row.workHours,
+        maxOvertimeMinutes: row.maxOvertimeMinutes,
         start: row.start,
         end: row.end,
         breakStart: row.breakStart,
