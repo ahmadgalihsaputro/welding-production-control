@@ -1,10 +1,14 @@
 import { api, downloadFile } from './api'
+import type { LabelSize } from './kanbanLabelSize'
+
+export { LABEL_WIDTH_OPTIONS, LABEL_HEIGHT_OPTIONS } from './kanbanLabelSize'
+export type { LabelSize } from './kanbanLabelSize'
 
 export type PrintMode = 'a4_4up' | 'thermal_single'
 
 export interface PrintingSettings {
   autoPrint: boolean
-  labelSize: '100x150' | '80x100' | '60x80'
+  labelSize: LabelSize
   copies: number
   symbology: 'code128' | 'qr' | 'both'
   dpi: '203' | '300'

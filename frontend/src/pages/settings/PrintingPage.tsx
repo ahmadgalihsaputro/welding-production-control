@@ -39,7 +39,7 @@ import {
 } from '../../lib/settingsApi'
 
 const connectionLabel = { wireless: 'Wireless', bluetooth: 'Bluetooth', wired: 'Wired' } as const
-const sizeLabel: Record<PrintingSettings['labelSize'], string> = {
+const sizeLabel: Record<string, string> = {
   '100x150': '100 × 150 mm',
   '80x100': '80 × 100 mm',
   '60x80': '60 × 80 mm',

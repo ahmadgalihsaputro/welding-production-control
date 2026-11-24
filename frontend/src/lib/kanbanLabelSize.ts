@@ -1,21 +1,37 @@
-import type { PrintingSettings } from './settingsApi'
+export const LABEL_WIDTH_OPTIONS = [58, 80, 100, 110] as const
+export const LABEL_HEIGHT_OPTIONS = [80, 100, 130, 140] as const
 
-export type LabelSize = PrintingSettings['labelSize']
+const ALLOWED_LABEL_WIDTHS_MM = [58, 60, 80, 100, 110] as const
+const ALLOWED_LABEL_HEIGHTS_MM = [80, 100, 130, 140, 150] as const
+
+type AllowedLabelSize = `${typeof ALLOWED_LABEL_WIDTHS_MM[number]}x${typeof ALLOWED_LABEL_HEIGHTS_MM[number]}`
+
+export const ALLOWED_LABEL_SIZES = ALLOWED_LABEL_WIDTHS_MM.flatMap((width) =>
+  ALLOWED_LABEL_HEIGHTS_MM.map((height) => `${width}x${height}`),
+) as unknown as [AllowedLabelSize, ...AllowedLabelSize[]]
+
+export type LabelSize = (typeof ALLOWED_LABEL_SIZES)[number]
 export type LabelMedia = LabelSize | 'a4_cell'
 
-export const LABEL_IMAGE_SIZES: Record<LabelMedia, { width: number; height: number }> = {
-  '100x150': { width: 900, height: 1350 },
-  '80x100': { width: 900, height: 1125 },
-  '60x80': { width: 900, height: 1200 },
-  'a4_cell': { width: 900, height: 1273 },
+export function parseLabelSize(size: LabelSize): { width: number; height: number } {
+  const [width, height] = size.split('x').map(Number)
+  return { width, height }
 }
 
-export const LABEL_PHYSICAL_MM: Record<LabelMedia, { width: number; height: number }> = {
-  '100x150': { width: 100, height: 150 },
-  '80x100': { width: 80, height: 100 },
-  '60x80': { width: 60, height: 80 },
-  'a4_cell': { width: 105, height: 148.5 },
+function imageSizeFor(size: LabelSize): { width: number; height: number } {
+  const { width, height } = parseLabelSize(size)
+  return { width: 900, height: Math.round(900 * height / width) }
 }
+
+export const LABEL_IMAGE_SIZES: Record<LabelMedia, { width: number; height: number }> = {
+  ...Object.fromEntries(ALLOWED_LABEL_SIZES.map((size) => [size, imageSizeFor(size)])),
+  'a4_cell': { width: 900, height: 1273 },
+} as Record<LabelMedia, { width: number; height: number }>
+
+export const LABEL_PHYSICAL_MM: Record<LabelMedia, { width: number; height: number }> = {
+  ...Object.fromEntries(ALLOWED_LABEL_SIZES.map((size) => [size, parseLabelSize(size)])),
+  'a4_cell': { width: 105, height: 148.5 },
+} as Record<LabelMedia, { width: number; height: number }>
 
 export function labelImageSize(media: LabelMedia): { width: number; height: number } {
   return LABEL_IMAGE_SIZES[media]
