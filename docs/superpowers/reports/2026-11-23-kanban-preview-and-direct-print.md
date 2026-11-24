@@ -245,8 +245,22 @@ Ruang aman `160` px setara sekitar `18,7 mm` pada sel `105 × 148,5 mm`. Ukuran 
 
 Status akhir pengaturan di `wpc_audit`: `printMode=a4_4up`, `labelSize=60x80`, `copies=2`. `EPSON L360 Series` dikembalikan ke `online`. Tidak ada push dan tidak ada merge. Branch tetap `wpc-p1-p3-audit-fixes`.
 
+### Opsi ukuran kertas thermal (2026-11-24)
+
+Desain: `docs/superpowers/specs/2026-11-24-thermal-label-size-options-design.md`. Rencana: `docs/superpowers/plans/2026-11-24-thermal-label-size-options.md`. Dua dropdown membentuk satu `labelSize = WxH`. Opsi tampilan lebar `58/80/100/110` mm dan panjang `80/100/130/140` mm. Backend menerima kartesius lebar `58/60/80/100/110` mm dan panjang `80/100/130/140/150` mm agar `60x80` dan `100x150` lama tetap terbaca.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T56 | Verifikasi otomatis penuh | Backend `npm test`, `npm run typecheck`, `npm run build`; frontend `tsx --test tests/*.test.ts`, `npm run typecheck`, `npm run build` | Semua lulus | Backend 85/85 PASS, frontend 38/38 PASS; typecheck dan build backend/frontend EXIT 0 | `wpc-backend-verify.log`, `wpc-frontend-verify.log`, `wpc-backend-build.log`, `wpc-frontend-build.log` | PASS |
+| T57 | Validasi ukuran backend | Jalankan `backend/tests/printingSettings.test.ts` dan `backend/tests/printSpool.test.ts`; uji ukuran kartesius, legacy, dan `PaperSize` | Ukuran valid diterima, ukuran invalid ditolak, `PaperSize` sesuai mm | RED: `'100x150' !== '58x80'` dan `undefined` vs `{ width: 228, height: 315 }`. GREEN: 85/85 PASS. `60x80` dan `100x150` tetap diterima | Commit `a331420`; `backend/tests/printingSettings.test.ts`; `backend/tests/printSpool.test.ts` | PASS |
+| T58 | Dua dropdown dan geometri preview | Login `leader`, buka `/settings/printing`, pilih mode thermal, simpan `110x80`, lalu `58x80`; baca API dan `.kanban-label-preview__image` | API menyimpan `labelSize` pilihan; preview `900×655` pada `110mm × 80mm`, lalu `900×1241` pada `58mm × 80mm` | API `labelSize=110x80`, preview `naturalWidth=900`, `naturalHeight=655`, gaya `110mm × 80mm`. API `labelSize=58x80`, preview `900×1241`, gaya `58mm × 80mm`. `60x80` menghasilkan `900×1200` | `wpc-thermal-size-probe-result.json`; screenshot `21-leader-thermal-size-options.png` | PASS |
+| T59 | Skala konten kertas pendek dan A4 tak berubah | TDD: test skala gagal sebelum kode, lalu tambah `BOTTOM_SAFE_PX=40`, `CONTENT_BOTTOM_PX=830`, `Math.min(1, ...)`, `ctx.scale(scale, scale)`. Setelah probe, kembalikan `a4_4up`, `60x80`, `2` | Kertas pendek diskalakan; A4 tetap `105 × 148,5 mm` dan PNG `900×1273` | RED → GREEN. Geometri A4 setelah pemulihan: `900×1273`, gaya `105mm × 148.5mm`. API akhir `printMode=a4_4up`, `labelSize=60x80`, `copies=2` | Commit `b341e71`; `frontend/tests/directPrint.test.ts`; `wpc-thermal-size-probe-result.json` `final`, `finalApi` | PASS |
+| T60 | Cetak thermal fisik dan QR | Kirim uji cetak ke printer thermal lapangan, lalu pindai QR hasil cetak dengan scanner fisik | HTTP 200, event 307, QR terbaca pada kertas thermal yang dipilih | Printer thermal lapangan belum diputuskan. Belum ada uji cetak thermal fisik dan belum ada pemindaian QR thermal | Pengguna belum menentukan printer thermal; T55 juga masih terbuka | BLOCKED |
+
+Nama printer thermal lapangan, ukuran akhir media, teks perusahaan `PT. Auto Aska Indonesia`, ukuran QR, tata letak, ukuran font, dan jenis font belum disetujui. Geometri T58 dibuktikan dari PNG dan gaya CSS preview, bukan dari penggaris fisik. T60 tetap BLOCKED sampai ada printer thermal dan hasil pemindaian nyata.
+
 ### Tindakan pengguna berikutnya, satu per satu
 
 1. Pindai QR pada salah satu kanban hasil cetak Epson dengan scanner fisik. Laporkan terbaca atau tidak agar T55 dapat ditutup.
-2. Setelah pemindaian dilaporkan, lanjutkan ke opsi ukuran kertas thermal `58/80/100/110` mm sesuai urutan yang disepakati.
-3. Keputusan media lapangan masih terbuka. A4 4 label tetap ujian sementara; thermal belum diputuskan.
+2. Putuskan printer thermal lapangan, lalu lakukan uji cetak thermal fisik untuk menutup T60.
+3. Setelah hasil fisik tersedia, setujui teks perusahaan, ukuran QR, tata letak, ukuran font, jenis font, dan media akhir. A4 4 label tetap ujian sementara.
