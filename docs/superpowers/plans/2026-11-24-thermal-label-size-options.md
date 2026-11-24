@@ -28,7 +28,7 @@
 
 - Saved legacy `60x80` must still display and survive first Save — Task 4 UI test plus browser probe.
 - Invalid size such as `57x80` or `58x70` must not be accepted — Task 1 validator test.
-- Short canvas `110x80` must not clip label content — Task 3 scale test plus browser probe.
+- Short canvas `110x80` must not clip label content; scaled content must stay centered — Task 3 scale test plus browser pixel-bounds probe.
 - A4 four-up output must stay identical after adding new sizes — Task 2 and Task 3 existing A4 assertions.
 - Driver paper size for new sizes must be computed in hundredths of an inch — Task 1 `paperSizeFor` test.
 

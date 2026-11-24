@@ -30,7 +30,7 @@ export async function createKanbanLabelPng(
   const scale = Math.min(1, (HEIGHT - SAFE_TOP_PX - BOTTOM_SAFE_PX) / CONTENT_BOTTOM_PX)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  ctx.translate(0, SAFE_TOP_PX)
+  ctx.translate((WIDTH - WIDTH * scale) / 2, SAFE_TOP_PX)
   ctx.scale(scale, scale)
 
   const logo = await loadLogo()

@@ -89,7 +89,7 @@ Alasan memilih B: pengguna ingin memilih lebar kertas dan panjang potongan secar
 
 - Backend: validator menerima semua kombinasi baru dan menolak nilai di luar daftar; `paperSizeFor` menghasilkan hundredths inch yang benar untuk `58x80`, `100x130`, `110x140`, dan legacy.
 - Frontend: helper menghasilkan PNG `58x80 = 900×1241`, `100x130 = 900×1170`, `110x140 = 900×1145`; ukuran mm sesuai string; `a4_cell` tidak berubah.
-- Renderer: probe browser mengukur batas isi tidak melewati kanvas untuk kombinasi tertinggi dan terpendek; QR tetap digambar dari canvas yang sama.
+- Renderer: setelah penskalaan, isi di geser ke tengah kanvas agar sisi kiri dan kanan seimbang; probe browser mengukur batas isi tidak melewati kanvas untuk kombinasi tertinggi dan terpendek; QR tetap digambar dari canvas yang sama.
 - UI: dua dropdown menghasilkan satu `labelSize`; mengubah lebar atau panjang memperbarui preview; nilai legacy `60x80` tetap tampil dan tidak berubah hanya karena halaman dibuka lalu disimpan.
 - Regresi: backend dan frontend test, typecheck, build; verifikasi fisik uji cetak thermal tidak diklaim PASS tanpa printer thermal nyata.
 
