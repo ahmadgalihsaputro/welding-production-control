@@ -26,3 +26,7 @@ export function rateLimitConfig(value: string | undefined): { windowMs: number; 
 export function loginRateLimitKey(req: { ip?: string; body?: unknown }): string {
   return `login:${req.ip ?? 'unknown'}`
 }
+
+export function printRateLimitKey(req: { user?: { id?: string }; ip?: string }): string {
+  return `print:${req.user?.id ?? req.ip ?? 'unknown'}`
+}

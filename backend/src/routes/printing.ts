@@ -5,6 +5,7 @@ import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegi
 import { getPrintingSettings } from '../lib/printingSettings.js'
 import { listWindowsPrinters, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
+import { printLimiter } from '../middleware/rateLimit.js'
 
 const router = Router()
 
@@ -36,7 +37,7 @@ router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'opera
   }
 })
 
-router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (req, res, next) => {
+router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), printLimiter, async (req, res, next) => {
   try {
     const body = spoolSchema.parse(req.body)
     const device = await prisma.device.findUnique({ where: { id: body.printerId } })

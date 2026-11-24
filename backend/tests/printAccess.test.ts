@@ -30,6 +30,10 @@ test('spool route requires print roles in addition to authentication', () => {
     'spool route must register requireRole with the four print roles',
   )
   assert.ok(source.includes('router.use(authenticate)'), 'spool router must keep authenticate')
+  assert.ok(
+    source.includes("router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), printLimiter,"),
+    'spool route must attach printLimiter after requireRole',
+  )
 })
 
 test('printer detection route is limited to admin and leader', () => {
