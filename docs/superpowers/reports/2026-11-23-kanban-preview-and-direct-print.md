@@ -264,3 +264,16 @@ Nama printer thermal lapangan, ukuran akhir media, teks perusahaan `PT. Auto Ask
 1. Pindai QR pada salah satu kanban hasil cetak Epson dengan scanner fisik. Laporkan terbaca atau tidak agar T55 dapat ditutup.
 2. Putuskan printer thermal lapangan, lalu lakukan uji cetak thermal fisik untuk menutup T60.
 3. Setelah hasil fisik tersedia, setujui teks perusahaan, ukuran QR, tata letak, ukuran font, jenis font, dan media akhir. A4 4 label tetap ujian sementara.
+
+### Tanggapan review branch (2026-11-24)
+
+Review fresh-context menemukan satu Critical dan empat Important. Critical dan Important diperbaiki. Dua Minor tidak diubah sesuai batas scoped: `backend/.env.example` masih memakai contoh `schema=public`, dan status fisik T51 tetap dibaca sebagai laporan pengguna, bukan bukti agen.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T61 | Rate limit login | TDD: test gagal karena `loginRateLimitKey` belum ada, lalu kunci limiter per IP. Uji rotasi identifier | Identifier berbeda pada IP sama memakai satu bucket; IP lain terpisah | RED: `does not provide an export named 'loginRateLimitKey'`. GREEN: 6/6 PASS pada `securityConfig.test.ts`; backend penuh 86/86 PASS | Commit `0a981f5`; `backend/tests/securityConfig.test.ts` | PASS |
+| T62 | Preview mengikuti perubahan belum disimpan | Probe login `leader`, ubah mode thermal, lebar `110`, panjang `80` tanpa Save; baca geometri preview dan API | Preview `900×655`, gaya `110mm × 80mm`; API masih menyimpan nilai lama | RED: preview tetap `900×1273`, `105mm × 148.5mm`, timeout. GREEN: preview `900×655`, `110mm × 80mm`; API `a4_4up`/`60x80` sebelum Save | `wpc-pending-preview-probe-result.json`; screenshot `22-leader-pending-preview.png`; commit `0430290` | PASS |
+| T63 | Konten label pendek terpusat | Probe batas piksel non-putih pada PNG `110x80`; uji `centerOffsetPx` untuk skala `1` dan `455/830` | Margin kiri dan kanan seimbang; A4 tidak bergeser | RED: margin `21`/`429`. GREEN: margin `225`/`225`; offset A4 `0`, offset `110x80` `203.3132530120482` | `wpc-short-label-bounds-probe-result.json`; screenshot `23-leader-centered-short-label.png`; commit `092a691`, `07a9d6b` | PASS |
+| T64 | Verifikasi test gap dan regresi | Tambah test perilaku `loginRateLimitKey`, `composeLabelSize`, `centerOffsetPx`; jalankan backend `npm test`, `npm run typecheck`, `npm run build`; frontend `tsx --test tests/*.test.ts`, `npm run typecheck`, `npm run build` | Semua lulus tanpa test source-only baru untuk perilaku inti | Backend 86/86 PASS, frontend 40/40 PASS, typecheck dan build EXIT 0; `git diff --check` bersih | `wpc-backend-verify.log`, `wpc-frontend-verify.log`, log build backend/frontend | PASS |
+
+T61–T64 tidak mengubah kontrak spool, izin cetak, mode A4, atau ukuran sel A4. T55 dan T60 tetap BLOCKED. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
