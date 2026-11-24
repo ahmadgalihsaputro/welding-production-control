@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { composeLabelSize, LABEL_IMAGE_SIZES, LABEL_PHYSICAL_MM, labelImageSize } from '../src/lib/kanbanLabelSize'
+import { centerOffsetPx, composeLabelSize, LABEL_IMAGE_SIZES, LABEL_PHYSICAL_MM, labelImageSize } from '../src/lib/kanbanLabelSize'
 
 test('label PNG aspect follows paper size', () => {
   assert.deepEqual(LABEL_IMAGE_SIZES['100x150'], { width: 900, height: 1350 })
@@ -26,4 +26,11 @@ test('derives thermal image and physical size from label string', () => {
 test('composes one labelSize string from separate dropdowns', () => {
   assert.equal(composeLabelSize(110, 80), '110x80')
   assert.equal(composeLabelSize(58, 140), '58x140')
+})
+
+test('centers scaled label content horizontally', () => {
+  assert.equal(centerOffsetPx(900, 1), 0)
+  const shortLabelScale = 455 / 830
+  const offset = centerOffsetPx(900, shortLabelScale)
+  assert.ok(Math.abs(offset - 203.3132530120482) < 0.0001, `unexpected offset ${offset}`)
 })

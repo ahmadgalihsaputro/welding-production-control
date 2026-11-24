@@ -22,6 +22,10 @@ export function composeLabelSize(width: number, height: number): string {
   return `${width}x${height}`
 }
 
+export function centerOffsetPx(width: number, scale: number): number {
+  return (width - width * scale) / 2
+}
+
 function imageSizeFor(size: LabelSize): { width: number; height: number } {
   const { width, height } = parseLabelSize(size)
   return { width: 900, height: Math.round(900 * height / width) }

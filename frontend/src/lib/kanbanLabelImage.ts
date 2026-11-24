@@ -1,6 +1,6 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-import { labelImageSize, type LabelMedia } from './kanbanLabelSize'
+import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
 
 const SAFE_TOP_PX = 160
 const BOTTOM_SAFE_PX = 40
@@ -30,7 +30,7 @@ export async function createKanbanLabelPng(
   const scale = Math.min(1, (HEIGHT - SAFE_TOP_PX - BOTTOM_SAFE_PX) / CONTENT_BOTTOM_PX)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  ctx.translate((WIDTH - WIDTH * scale) / 2, SAFE_TOP_PX)
+  ctx.translate(centerOffsetPx(WIDTH, scale), SAFE_TOP_PX)
   ctx.scale(scale, scale)
 
   const logo = await loadLogo()

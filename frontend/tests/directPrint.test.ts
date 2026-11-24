@@ -61,7 +61,7 @@ test('label PNG keeps top safe inset and centers scaled content', () => {
   const inset = source.match(/const SAFE_TOP_PX = (\d+)/)
   assert.ok(inset, 'renderer must define a top safe inset')
   assert.ok(Number(inset[1]) >= 120, 'inset must exceed the Epson 120 px clip')
-  assert.ok(source.includes('ctx.translate((WIDTH - WIDTH * scale) / 2, SAFE_TOP_PX)'))
+  assert.ok(source.includes('ctx.translate(centerOffsetPx(WIDTH, scale), SAFE_TOP_PX)'))
 })
 
 test('scales label content when paper is short', () => {
@@ -80,7 +80,7 @@ test('label PNG renderer accepts the saved label size', () => {
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("import { labelImageSize, type LabelMedia } from './kanbanLabelSize'"))
+  assert.ok(source.includes("import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'"))
   assert.ok(source.includes('media: LabelMedia = \'100x150\''))
   assert.ok(source.includes('labelImageSize(media)'))
 })
