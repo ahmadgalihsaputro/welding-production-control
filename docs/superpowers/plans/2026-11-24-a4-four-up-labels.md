@@ -12,6 +12,7 @@
 
 ## Global Constraints
 
+- A4 4 label adalah ujian sementara, bukan keputusan akhir media cetak. Mode thermal harus tetap bisa dipilih tanpa perubahan kode.
 - TDD wajib: test gagal lebih dulu sebelum kode produksi.
 - Izin cetak tetap `operator_assy`, `operator_sub_assy`, `operator_both`, `leader`. Admin tidak boleh mencetak.
 - Body `POST /printing/spool` tetap `{ printerId, pngBase64 }`. Mode dan `copies` dibaca backend dari `AppSetting`.

@@ -15,6 +15,7 @@ Leader melaporkan label yang tampil di preview dan hasil cetak terlalu besar, me
 3. Mode thermal **disiapkan sekarang**, sebagai pilihan pengaturan. Default tetap A4 4 label.
 4. Pendekatan yang dipilih: **frontend merangkai 4 label menjadi satu PNG A4**, lalu mengirim satu PNG ke backend untuk dicetak sekali (pendekatan A).
 5. Pemilihan perangkat keras tetap keputusan pengguna. Software tidak menentukan merek atau mekanisme potong printer.
+6. A4 4 label dipakai sebagai **ujian sementara**, bukan keputusan akhir media cetak. Mode thermal tetap disiapkan supaya pergantian nanti cukup mengubah pengaturan, tanpa menulis ulang kode.
 
 ## Temuan yang mendasari desain
 
