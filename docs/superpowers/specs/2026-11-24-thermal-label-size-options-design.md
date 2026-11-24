@@ -47,7 +47,8 @@ Alasan memilih B: pengguna ingin memilih lebar kertas dan panjang potongan secar
 ### Penyimpanan dan validasi
 
 - `labelSize` tetap string, format `${widthMm}x${heightMm}`.
-- Daftar diizinkan: hasil kartesius `58/80/100/110` × `80/100/130/140`, ditambah legacy `100x150`, `80x100`, `60x80`.
+- Daftar diizinkan backend: hasil kartesius lebar `58/60/80/100/110` × panjang `80/100/130/140/150`. Ini mencakup legacy `100x150`, `80x100`, `60x80` dan mencegah kombinasi seperti `60x100` ditolak saat pengguna mengubah satu dropdown saja.
+- Daftar dropdown normal hanya `58/80/100/110` × `80/100/130/140`. Nilai `60` atau `150` muncul hanya sebagai opsi sementara bila nilai tersimpan memakainya.
 - Backend `printingSettingsSchema` memakai validator string dengan `refine` terhadap daftar itu. `readPrintingSettings` tetap jatuh ke default bila nilai tidak dikenal.
 - `paperSizeFor` tidak memakai peta statis. Ia mem-parse `WxH`, lalu menghitung `round(mm / 25.4 * 100)` untuk tiap sisi.
 - Tidak ada perubahan pada schema Prisma atau migrasi.
