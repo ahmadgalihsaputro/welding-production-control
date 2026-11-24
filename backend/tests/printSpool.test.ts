@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { spoolPngToPrinter } from '../src/lib/printSpool'
+import { paperSizeFor, spoolPngToPrinter } from '../src/lib/printSpool'
 
 test('does not reject a printer by name alone', async () => {
   let called = false
@@ -92,4 +92,13 @@ test('clamps copies to the allowed range', async () => {
     async (command, args) => { calls.push({ command, args }) },
   )
   assert.ok(calls[0].args[3].includes('$doc.PrinterSettings.Copies = 10'))
+})
+
+test('maps thermal sizes from millimetres to hundredths of an inch', () => {
+  assert.deepEqual(paperSizeFor('58x80'), { width: 228, height: 315 })
+  assert.deepEqual(paperSizeFor('100x130'), { width: 394, height: 512 })
+  assert.deepEqual(paperSizeFor('110x140'), { width: 433, height: 551 })
+  assert.deepEqual(paperSizeFor('100x150'), { width: 394, height: 591 })
+  assert.deepEqual(paperSizeFor('80x100'), { width: 315, height: 394 })
+  assert.deepEqual(paperSizeFor('60x80'), { width: 236, height: 315 })
 })

@@ -32,14 +32,12 @@ export async function listWindowsPrinters(
   return stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 }
 
-const paperSizes: Record<LabelSize, { width: number; height: number }> = {
-  '100x150': { width: 394, height: 591 },
-  '80x100': { width: 315, height: 394 },
-  '60x80': { width: 236, height: 315 },
-}
-
 export function paperSizeFor(size: LabelSize): { width: number; height: number } {
-  return paperSizes[size]
+  const [widthMm, heightMm] = size.split('x').map(Number)
+  return {
+    width: Math.round(widthMm / 25.4 * 100),
+    height: Math.round(heightMm / 25.4 * 100),
+  }
 }
 
 function psQuote(value: string): string {
