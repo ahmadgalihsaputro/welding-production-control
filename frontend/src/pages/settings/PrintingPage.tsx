@@ -23,7 +23,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
-import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
   listDevices,
@@ -164,11 +164,13 @@ export function PrintingPage() {
     setError('')
     setNotice('')
     try {
-      const pngBase64 = await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize)
+      const pngBase64 = settings.printMode === 'a4_4up'
+        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current)
+        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize)
       await spoolKanbanLabel(printer.id, pngBase64)
-      setNotice(
-        `${printer.windowsPrinterName} · ${sizeLabel[settings.labelSize]} · ${settings.copies} ${t('salinan', 'copies')}`,
-      )
+      setNotice(settings.printMode === 'a4_4up'
+        ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`
+        : `${printer.windowsPrinterName} · ${sizeLabel[settings.labelSize]} · ${settings.copies} ${t('salinan', 'copies')}`)
       window.setTimeout(() => setNotice(''), 3000)
     } catch (testError) {
       setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
@@ -355,9 +357,20 @@ export function PrintingPage() {
           <section className="card settings-card">
             <div className="settings-card__head">
               <h3>{t('Pengaturan cetak', 'Printing settings')}</h3>
-              <p>{t('Berlaku untuk seluruh printer thermal', 'Applies to all thermal printers')}</p>
+              <p>{t('Berlaku untuk seluruh printer', 'Applies to all printers')}</p>
             </div>
             <div className="form-grid">
+              <Field label={t('Mode cetak', 'Print mode')} htmlFor="print-mode">
+                <select
+                  id="print-mode"
+                  className="select"
+                  value={current?.printMode ?? 'a4_4up'}
+                  onChange={(event) => updateSetting('printMode', event.target.value as PrintingSettings['printMode'])}
+                >
+                  <option value="a4_4up">A4 · 4 label per lembar</option>
+                  <option value="thermal_single">Thermal · 1 label</option>
+                </select>
+              </Field>
               <Field label={t('Ukuran label', 'Label size')} htmlFor="print-size">
                 <select
                   id="print-size"
@@ -405,6 +418,7 @@ export function PrintingPage() {
                 </select>
               </Field>
             </div>
+            <p className="muted small">{t('Ukuran label dipakai pada mode Thermal. Mode A4 memakai 4 label per lembar.', 'Label size applies to Thermal mode. A4 mode uses 4 labels per sheet.')}</p>
             <div className="switch-row">
               <div className="switch-copy">
                 <strong>{t('Cetak otomatis', 'Auto print')}</strong>
@@ -463,7 +477,7 @@ export function PrintingPage() {
           </select>
         </div>
         {previewConfig && kanbanLabelData ? (
-          <KanbanLabelPreview data={kanbanLabelData} labelSize={settings?.labelSize} />
+          <KanbanLabelPreview data={kanbanLabelData} labelSize={settings?.labelSize} printMode={settings?.printMode} />
         ) : (
           <div className="empty-state" style={{ padding: '24px 12px' }}>
             <p>{t('Tambahkan konfigurasi Kanban untuk melihat preview label.', 'Add a Kanban configuration to see the label preview.')}</p>

@@ -24,6 +24,21 @@ test('test print spools the saved settings to the selected device', () => {
   assert.ok(source.includes('settings.copies'))
 })
 
+test('settings exposes the print mode select', () => {
+  assert.ok(source.includes('id="print-mode"'))
+  assert.ok(source.includes('value="a4_4up">A4 · 4 label per lembar'))
+  assert.ok(source.includes('value="thermal_single">Thermal · 1 label'))
+  assert.ok(source.includes("current?.printMode ?? 'a4_4up'"))
+})
+
+test('test print uses the saved mode and saved sheet count', () => {
+  assert.ok(source.includes("settings.printMode === 'a4_4up'"))
+  assert.ok(source.includes('createA4SheetPng(kanbanLabelData'))
+  assert.ok(source.includes('4 label per lembar'))
+  assert.ok(source.includes('settings.copies'))
+  assert.ok(source.includes('spoolKanbanLabel(printer.id'))
+})
+
 test('test print button is disabled for offline printers', () => {
   assert.ok(source.includes("printer.status !== 'online'"))
 })
