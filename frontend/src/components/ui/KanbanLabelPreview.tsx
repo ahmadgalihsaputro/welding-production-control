@@ -78,6 +78,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
 
   const handlePointerDown = (event: PointerEvent<HTMLImageElement>) => {
     if (!onQrDrag) return
+    event.currentTarget.setPointerCapture(event.pointerId)
     const { qrX, qrY } = qrFromPointerEvent(event)
     onQrDrag(qrX, qrY)
   }

@@ -68,6 +68,7 @@ test('preview shows one label at the final label size, never an A4 cell', () => 
   assert.ok(source.includes("media: LabelMedia = effectiveSize ?? '100x150'"))
   assert.ok(source.includes('physical.width}mm'))
   assert.ok(source.includes('onQrDrag'))
+  assert.ok(source.includes('setPointerCapture(event.pointerId)'))
 })
 
 test('spooled PNG keeps the company logo and Status detail', () => {
