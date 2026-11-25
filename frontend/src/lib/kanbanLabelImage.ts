@@ -1,6 +1,8 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
+import { DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
 import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
+import type { LabelSize } from './kanbanLabelSize'
 
 const SAFE_TOP_PX = 160
 const BOTTOM_SAFE_PX = 40
@@ -19,6 +21,7 @@ export async function createKanbanLabelPng(
   data: KanbanLabelData,
   qrCanvas: HTMLCanvasElement,
   media: LabelMedia = '100x150',
+  layout: LabelLayout = DEFAULT_LABEL_LAYOUT,
 ): Promise<string> {
   const { width: WIDTH, height: HEIGHT } = labelImageSize(media)
   const canvas = document.createElement('canvas')
@@ -37,14 +40,15 @@ export async function createKanbanLabelPng(
   ctx.drawImage(logo, WIDTH - 190, 32, 150, 75)
 
   ctx.fillStyle = '#112138'
-  ctx.font = 'bold 40px sans-serif'
+  ctx.letterSpacing = `${layout.letterSpacing}px`
+  ctx.font = `bold ${fontPx(40, layout.fontSize)}px ${layout.fontFamily}`
   ctx.fillText('WPC · KANBAN', 40, 72)
-  ctx.font = '26px sans-serif'
+  ctx.font = `${fontPx(26, layout.fontSize)}px ${layout.fontFamily}`
   ctx.fillText(`${data.kanbanType} · ${data.partType}`, 40, 112)
 
-  ctx.font = 'bold 54px sans-serif'
+  ctx.font = `bold ${fontPx(54, layout.fontSize)}px ${layout.fontFamily}`
   ctx.fillText(data.partNumber, 40, 230, 800)
-  ctx.font = '30px sans-serif'
+  ctx.font = `${fontPx(30, layout.fontSize)}px ${layout.fontFamily}`
   ctx.fillText(`${data.model} · ${data.line} / ${data.process}`, 40, 282, 800)
 
   const details: Array<[string, string]> = [
@@ -58,18 +62,18 @@ export async function createKanbanLabelPng(
   ]
   let y = 380
   for (const [label, value] of details) {
-    ctx.font = '24px sans-serif'
+    ctx.font = `${fontPx(24, layout.fontSize)}px ${layout.fontFamily}`
     ctx.fillStyle = '#687d94'
     ctx.fillText(label, 40, y, 180)
     ctx.fillStyle = '#112138'
-    ctx.font = 'bold 28px sans-serif'
+    ctx.font = `bold ${fontPx(28, layout.fontSize)}px ${layout.fontFamily}`
     ctx.fillText(value, 250, y, 190)
-    y += 74
+    y += layout.lineSpacing
   }
 
-  ctx.drawImage(qrCanvas, 480, 390, 380, 380)
+  ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)
   ctx.fillStyle = '#52657a'
-  ctx.font = '22px sans-serif'
+  ctx.font = `${fontPx(22, layout.fontSize)}px ${layout.fontFamily}`
   ctx.fillText('Scan untuk membaca payload Kanban', 480, 810, 380)
 
   return canvas.toDataURL('image/png').split(',')[1]
@@ -87,8 +91,10 @@ function loadPng(pngBase64: string): Promise<HTMLImageElement> {
 export async function createA4SheetPng(
   data: KanbanLabelData,
   qrCanvas: HTMLCanvasElement,
+  labelSize: LabelSize,
+  layout: LabelLayout = DEFAULT_LABEL_LAYOUT,
 ): Promise<string> {
-  const labelPng = await createKanbanLabelPng(data, qrCanvas, 'a4_cell')
+  const labelPng = await createKanbanLabelPng(data, qrCanvas, labelSize, layout)
   const labelImage = await loadPng(labelPng)
   const canvas = document.createElement('canvas')
   canvas.width = 1800

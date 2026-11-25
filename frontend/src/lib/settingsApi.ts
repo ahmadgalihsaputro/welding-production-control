@@ -1,8 +1,10 @@
 import { api, downloadFile } from './api'
+import type { LabelLayout } from './kanbanLabelLayout'
 import type { LabelSize } from './kanbanLabelSize'
 
 export { LABEL_WIDTH_OPTIONS, LABEL_HEIGHT_OPTIONS } from './kanbanLabelSize'
 export type { LabelSize } from './kanbanLabelSize'
+export type { LabelLayout } from './kanbanLabelLayout'
 
 export type PrintMode = 'a4_4up' | 'thermal_single'
 
@@ -13,6 +15,7 @@ export interface PrintingSettings {
   symbology: 'code128' | 'qr' | 'both'
   dpi: '203' | '300'
   printMode: PrintMode
+  labelLayout: LabelLayout
 }
 
 export function getPrintingSettings() {

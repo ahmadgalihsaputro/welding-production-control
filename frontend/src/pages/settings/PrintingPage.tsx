@@ -184,8 +184,8 @@ export function PrintingPage() {
     clearNotice()
     try {
       const pngBase64 = settings.printMode === 'a4_4up'
-        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current)
-        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize)
+        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
+        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
       await spoolKanbanLabel(printer.id, pngBase64)
       showNotice(settings.printMode === 'a4_4up'
         ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`

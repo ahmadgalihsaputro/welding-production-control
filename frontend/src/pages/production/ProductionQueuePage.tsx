@@ -198,8 +198,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     try {
       const settings = await getPrintingSettings()
       const pngBase64 = settings.printMode === 'a4_4up'
-        ? await createA4SheetPng(labelData, qrCanvasRef.current)
-        : await createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)
+        ? await createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)
+        : await createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)
       await spoolKanbanLabel(printer, pngBase64)
       setMessageTone('success')
       setMessage(

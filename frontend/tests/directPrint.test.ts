@@ -91,7 +91,7 @@ test('production spool uses the saved label size', () => {
     'utf8',
   )
   assert.ok(source.includes("import { getPrintingSettings } from '../../lib/settingsApi'"))
-  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)'))
+  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
 })
 
 test('production spool follows the saved print mode', () => {
@@ -100,8 +100,31 @@ test('production spool follows the saved print mode', () => {
     'utf8',
   )
   assert.ok(source.includes("settings.printMode === 'a4_4up'"))
-  assert.ok(source.includes('createA4SheetPng(labelData, qrCanvasRef.current)'))
-  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize)'))
+  assert.ok(source.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+})
+
+test('renderer applies editable label layout', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('layout: LabelLayout = DEFAULT_LABEL_LAYOUT'))
+  assert.ok(source.includes('ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)'))
+  assert.ok(source.includes('letterSpacing'))
+  assert.ok(source.includes('lineSpacing'))
+  assert.ok(source.includes('fontPx('))
+})
+
+test('A4 sheet composes four copies of the saved label size', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('labelSize: LabelSize,'))
+  assert.ok(source.includes('layout: LabelLayout = DEFAULT_LABEL_LAYOUT'))
+  assert.ok(source.includes('createKanbanLabelPng(data, qrCanvas, labelSize, layout)'))
+  assert.ok(!source.includes("createKanbanLabelPng(data, qrCanvas, 'a4_cell')"))
 })
 
 test('production print does not announce success before spooling', () => {
