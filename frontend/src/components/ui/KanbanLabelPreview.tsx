@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type PointerEvent } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { LABEL_PHYSICAL_MM, type LabelMedia, type LabelSize } from '../../lib/kanbanLabelSize'
+import { DEFAULT_LABEL_LAYOUT, dragToQrPosition, type LabelLayout } from '../../lib/kanbanLabelLayout'
+import { LABEL_PHYSICAL_MM, labelImageSize, type LabelMedia, type LabelSize } from '../../lib/kanbanLabelSize'
 import { getPrintingSettings, type PrintMode } from '../../lib/settingsApi'
 
 export interface KanbanLabelData {
@@ -25,20 +26,19 @@ interface KanbanLabelPreviewProps {
   data: KanbanLabelData
   labelSize?: LabelSize
   printMode?: PrintMode
+  layout?: LabelLayout
+  onQrDrag?: (x: number, y: number) => void
 }
 
-export function KanbanLabelPreview({ data, labelSize, printMode }: KanbanLabelPreviewProps) {
+export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDrag }: KanbanLabelPreviewProps) {
   const [fetched, setFetched] = useState<{ labelSize: LabelSize; printMode: PrintMode } | null>(null)
   const [qrCanvas, setQrCanvas] = useState<HTMLCanvasElement | null>(null)
   const [png, setPng] = useState('')
   const payloadKey = JSON.stringify(data)
   const effectiveSize = labelSize ?? fetched?.labelSize
-  const effectiveMode = printMode ?? fetched?.printMode
-  const hasMedia = labelSize !== undefined || fetched !== null
-  const media: LabelMedia | null = !hasMedia
-    ? null
-    : effectiveMode === 'a4_4up' ? 'a4_cell' : (effectiveSize ?? '100x150')
-  const physical = media === null ? null : LABEL_PHYSICAL_MM[media]
+  const effectiveLayout = layout ?? DEFAULT_LABEL_LAYOUT
+  const media: LabelMedia = effectiveSize ?? '100x150'
+  const physical = LABEL_PHYSICAL_MM[media]
 
   useEffect(() => {
     if (labelSize && printMode) return
@@ -52,31 +52,61 @@ export function KanbanLabelPreview({ data, labelSize, printMode }: KanbanLabelPr
   }, [labelSize, printMode])
 
   useEffect(() => {
-    if (!qrCanvas || !media) return
+    if (!qrCanvas) return
     let active = true
-    void createKanbanLabelPng(data, qrCanvas, media)
+    void createKanbanLabelPng(data, qrCanvas, media, effectiveLayout)
       .then((base64) => { if (active) setPng(`data:image/png;base64,${base64}`) })
       .catch(() => { if (active) setPng('') })
     return () => { active = false }
-  }, [payloadKey, qrCanvas, media])
+  }, [payloadKey, qrCanvas, media, effectiveLayout])
+
+  const qrFromPointerEvent = (event: PointerEvent<HTMLElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const { width: widthPx, height: heightPx } = labelImageSize(media)
+    return dragToQrPosition({
+      clientX: event.clientX,
+      clientY: event.clientY,
+      rectLeft: rect.left,
+      rectTop: rect.top,
+      rectWidth: rect.width,
+      rectHeight: rect.height,
+      qrSize: effectiveLayout.qrSize,
+      labelWidthPx: widthPx,
+      labelHeightPx: heightPx,
+    })
+  }
+
+  const handlePointerDown = (event: PointerEvent<HTMLImageElement>) => {
+    if (!onQrDrag) return
+    const { qrX, qrY } = qrFromPointerEvent(event)
+    onQrDrag(qrX, qrY)
+  }
+
+  const handlePointerMove = (event: PointerEvent<HTMLImageElement>) => {
+    if (!onQrDrag) return
+    const { qrX, qrY } = qrFromPointerEvent(event)
+    onQrDrag(qrX, qrY)
+  }
 
   return (
     <div className="kanban-label-preview">
       <div style={{ display: 'none' }}>
         <QRCodeCanvas ref={setQrCanvas} value={data.payload} size={360} level="M" />
       </div>
-      {png && physical && media ? (
+      {png ? (
         <img
           className="kanban-label-preview__image"
           src={png}
           alt="Kanban label"
           style={{ width: `${physical.width}mm`, height: `${physical.height}mm` }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
         />
       ) : (
         <span className="muted small">Memuat preview label…</span>
       )}
       <span className="muted small">
-        {media === 'a4_cell' ? '1 dari 4 label per lembar A4' : '1 label per lembar/potongan'}
+        Preview satu label ukuran akhir. Cetak uji masih A4 4-up bila mode A4.
       </span>
     </div>
   )
