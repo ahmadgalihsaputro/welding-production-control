@@ -24,7 +24,8 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, parseLabelSize } from '../../lib/kanbanLabelSize'
+import { clampLabelLayout, DEFAULT_LABEL_LAYOUT } from '../../lib/kanbanLabelLayout'
+import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
   listDevices,
@@ -152,6 +153,16 @@ export function PrintingPage() {
   const updateSetting = <K extends keyof PrintingSettings>(key: K, value: PrintingSettings[K]) => {
     if (!current) return
     setPending({ ...current, [key]: value })
+  }
+
+  const handleQrDrag = (x: number, y: number) => {
+    if (!current || !hasRole('admin', 'leader')) return
+    const labelHeightPx = labelImageSize(current.labelSize).height
+    const next = clampLabelLayout(
+      { ...current.labelLayout, qrX: x, qrY: y },
+      labelHeightPx,
+    )
+    updateSetting('labelLayout', next)
   }
 
   const handleSave = async () => {
@@ -484,6 +495,90 @@ export function PrintingPage() {
         </div>
       </div>
 
+      {hasRole('admin', 'leader') && (
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">{t('Tata letak label', 'Label layout')}</h2>
+              <p className="section-sub">{t('Atur posisi QR dan tata letak teks pada label.', 'Adjust QR position and label text layout.')}</p>
+            </div>
+          </div>
+          <div className="form-grid">
+            <Field label={t('Font', 'Font')} htmlFor="layout-font-family">
+              <select
+                id="layout-font-family"
+                className="select"
+                value={current?.labelLayout.fontFamily ?? DEFAULT_LABEL_LAYOUT.fontFamily}
+                onChange={(event) => updateSetting('labelLayout', {
+                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
+                  fontFamily: event.target.value as PrintingSettings['labelLayout']['fontFamily'],
+                })}
+              >
+                <option value="sans-serif">Sans Serif</option>
+                <option value="serif">Serif</option>
+                <option value="monospace">Monospace</option>
+              </select>
+            </Field>
+            <Field label={t('Ukuran font', 'Font size')} htmlFor="layout-font-size">
+              <input
+                id="layout-font-size"
+                type="number"
+                className="input"
+                min={14}
+                max={64}
+                value={current?.labelLayout.fontSize ?? DEFAULT_LABEL_LAYOUT.fontSize}
+                onChange={(event) => updateSetting('labelLayout', {
+                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
+                  fontSize: Math.min(64, Math.max(14, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.fontSize)),
+                })}
+              />
+            </Field>
+            <Field label={t('Jarak huruf', 'Letter spacing')} htmlFor="layout-letter-spacing">
+              <input
+                id="layout-letter-spacing"
+                type="number"
+                className="input"
+                min={-2}
+                max={12}
+                value={current?.labelLayout.letterSpacing ?? DEFAULT_LABEL_LAYOUT.letterSpacing}
+                onChange={(event) => updateSetting('labelLayout', {
+                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
+                  letterSpacing: Math.min(12, Math.max(-2, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.letterSpacing)),
+                })}
+              />
+            </Field>
+            <Field label={t('Jarak baris', 'Line spacing')} htmlFor="layout-line-spacing">
+              <input
+                id="layout-line-spacing"
+                type="number"
+                className="input"
+                min={30}
+                max={140}
+                value={current?.labelLayout.lineSpacing ?? DEFAULT_LABEL_LAYOUT.lineSpacing}
+                onChange={(event) => updateSetting('labelLayout', {
+                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
+                  lineSpacing: Math.min(140, Math.max(30, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.lineSpacing)),
+                })}
+              />
+            </Field>
+            <Field label={t('Ukuran QR', 'QR size')} htmlFor="layout-qr-size">
+              <input
+                id="layout-qr-size"
+                type="number"
+                className="input"
+                min={80}
+                max={600}
+                value={current?.labelLayout.qrSize ?? DEFAULT_LABEL_LAYOUT.qrSize}
+                onChange={(event) => updateSetting('labelLayout', {
+                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
+                  qrSize: Math.min(600, Math.max(80, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.qrSize)),
+                })}
+              />
+            </Field>
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <div className="section-head">
           <div>
@@ -507,7 +602,7 @@ export function PrintingPage() {
           </select>
         </div>
         {previewConfig && kanbanLabelData ? (
-          <KanbanLabelPreview data={kanbanLabelData} labelSize={current?.labelSize} printMode={current?.printMode} />
+          <KanbanLabelPreview data={kanbanLabelData} labelSize={current?.labelSize} printMode={current?.printMode} layout={current?.labelLayout} onQrDrag={handleQrDrag} />
         ) : (
           <div className="empty-state" style={{ padding: '24px 12px' }}>
             <p>{t('Tambahkan konfigurasi Kanban untuk melihat preview label.', 'Add a Kanban configuration to see the label preview.')}</p>

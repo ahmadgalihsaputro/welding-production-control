@@ -127,6 +127,30 @@ test('A4 sheet composes four copies of the saved label size', () => {
   assert.ok(!source.includes("createKanbanLabelPng(data, qrCanvas, 'a4_cell')"))
 })
 
+test('layout editor is admin or leader only and saves through printing settings', () => {
+  const source = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("hasRole('admin', 'leader')"))
+  assert.ok(source.includes("updateSetting('labelLayout'"))
+  assert.ok(source.includes('onQrDrag={handleQrDrag}'))
+})
+
+test('test print uses saved settings, production uses saved layout', () => {
+  const settingsSource = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  const queueSource = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(queueSource.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(queueSource.includes('settings.labelLayout'))
+})
+
 test('production print does not announce success before spooling', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
