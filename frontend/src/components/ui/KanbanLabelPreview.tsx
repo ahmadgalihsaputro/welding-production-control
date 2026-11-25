@@ -1,4 +1,4 @@
-import { useEffect, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
 import { DEFAULT_LABEL_LAYOUT, dragToQrPosition, type LabelLayout } from '../../lib/kanbanLabelLayout'
@@ -31,12 +31,13 @@ interface KanbanLabelPreviewProps {
 }
 
 export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDrag }: KanbanLabelPreviewProps) {
-  const [fetched, setFetched] = useState<{ labelSize: LabelSize; printMode: PrintMode } | null>(null)
+  const [fetched, setFetched] = useState<{ labelSize: LabelSize; printMode: PrintMode; labelLayout: LabelLayout } | null>(null)
   const [qrCanvas, setQrCanvas] = useState<HTMLCanvasElement | null>(null)
   const [png, setPng] = useState('')
+  const draggingRef = useRef(false)
   const payloadKey = JSON.stringify(data)
   const effectiveSize = labelSize ?? fetched?.labelSize
-  const effectiveLayout = layout ?? DEFAULT_LABEL_LAYOUT
+  const effectiveLayout = layout ?? fetched?.labelLayout ?? DEFAULT_LABEL_LAYOUT
   const media: LabelMedia = effectiveSize ?? '100x150'
   const physical = LABEL_PHYSICAL_MM[media]
 
@@ -45,7 +46,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
     let active = true
     void getPrintingSettings()
       .then((value) => {
-        if (active) setFetched({ labelSize: value.labelSize, printMode: value.printMode })
+        if (active) setFetched({ labelSize: value.labelSize, printMode: value.printMode, labelLayout: value.labelLayout })
       })
       .catch(() => {})
     return () => { active = false }
@@ -76,18 +77,25 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
     })
   }
 
+  const stopQrDrag = () => { draggingRef.current = false }
+
   const handlePointerDown = (event: PointerEvent<HTMLImageElement>) => {
     if (!onQrDrag) return
+    draggingRef.current = true
     event.currentTarget.setPointerCapture(event.pointerId)
     const { qrX, qrY } = qrFromPointerEvent(event)
     onQrDrag(qrX, qrY)
   }
 
   const handlePointerMove = (event: PointerEvent<HTMLImageElement>) => {
-    if (!onQrDrag) return
+    if (!onQrDrag || !draggingRef.current) return
     const { qrX, qrY } = qrFromPointerEvent(event)
     onQrDrag(qrX, qrY)
   }
+
+  const handlePointerUp = () => stopQrDrag()
+  const handlePointerCancel = () => stopQrDrag()
+  const handleLostPointerCapture = () => stopQrDrag()
 
   return (
     <div className="kanban-label-preview">
@@ -102,6 +110,9 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
           style={{ width: `${physical.width}mm`, height: `${physical.height}mm` }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onLostPointerCapture={handleLostPointerCapture}
         />
       ) : (
         <span className="muted small">Memuat preview label…</span>

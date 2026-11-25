@@ -41,6 +41,37 @@ test('preview follows the saved label size after settings change', () => {
   assert.ok(settingsPage.includes('printMode={current?.printMode}'))
 })
 
+test('preview falls back to the fetched saved layout when no pending layout prop exists', () => {
+  const source = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('labelLayout: LabelLayout'), 'fetched settings must include saved layout')
+  assert.ok(source.includes('value.labelLayout'), 'fetch must store the saved layout')
+  assert.ok(
+    source.includes('layout ?? fetched?.labelLayout ?? DEFAULT_LABEL_LAYOUT'),
+    'explicit pending layout must win, then saved layout, then default',
+  )
+})
+
+test('QR drag starts only on pointer down and ends on every release path', () => {
+  const source = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('useRef'), 'component must track drag state in a ref')
+  assert.ok(source.includes('draggingRef.current = true'))
+  assert.ok(source.includes('if (!onQrDrag || !draggingRef.current) return'))
+  assert.ok(source.includes('draggingRef.current = false'))
+  for (const handler of [
+    'onPointerUp={handlePointerUp}',
+    'onPointerCancel={handlePointerCancel}',
+    'onLostPointerCapture={handleLostPointerCapture}',
+  ]) {
+    assert.ok(source.includes(handler), `${handler} must clear drag state`)
+  }
+})
+
 test('preview shows one physical-size label for the active mode', () => {
   const preview = readFileSync(
     new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),

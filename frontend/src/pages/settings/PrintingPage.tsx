@@ -24,7 +24,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { applyLayoutPatch, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
+import { applyLayoutPatch, clampLabelLayout, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
@@ -153,6 +153,15 @@ export function PrintingPage() {
   const updateSetting = <K extends keyof PrintingSettings>(key: K, value: PrintingSettings[K]) => {
     if (!current) return
     setPending({ ...current, [key]: value })
+  }
+
+  const updateLabelSize = (newSize: PrintingSettings['labelSize']) => {
+    if (!current) return
+    setPending({
+      ...current,
+      labelSize: newSize,
+      labelLayout: clampLabelLayout(current.labelLayout, labelImageSize(newSize).height),
+    })
   }
 
   const updateLayout = (patch: Partial<LabelLayout>) => {
@@ -406,7 +415,7 @@ export function PrintingPage() {
                   id="print-width"
                   className="select"
                   value={widthValue}
-                  onChange={(event) => updateSetting('labelSize', composeLabelSize(Number(event.target.value), heightValue) as PrintingSettings['labelSize'])}
+                  onChange={(event) => updateLabelSize(composeLabelSize(Number(event.target.value), heightValue) as PrintingSettings['labelSize'])}
                 >
                   {widthOptions.map((option) => (
                     <option key={option} value={option}>{option} mm</option>
@@ -418,7 +427,7 @@ export function PrintingPage() {
                   id="print-height"
                   className="select"
                   value={heightValue}
-                  onChange={(event) => updateSetting('labelSize', composeLabelSize(widthValue, Number(event.target.value)) as PrintingSettings['labelSize'])}
+                  onChange={(event) => updateLabelSize(composeLabelSize(widthValue, Number(event.target.value)) as PrintingSettings['labelSize'])}
                 >
                   {heightOptions.map((option) => (
                     <option key={option} value={option}>{option} mm</option>

@@ -163,6 +163,48 @@ test('test print uses saved settings, production uses saved layout', () => {
   assert.ok(queueSource.includes('settings.labelLayout'))
 })
 
+test('operator preview uses the saved layout that production spool uses', () => {
+  const previewSource = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  const settingsSource = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  const queueSource = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(
+    previewSource.includes('layout ?? fetched?.labelLayout ?? DEFAULT_LABEL_LAYOUT'),
+    'fetched saved layout must drive previews without a pending layout',
+  )
+  assert.ok(settingsSource.includes('layout={current?.labelLayout}'))
+  assert.ok(
+    queueSource.includes('<KanbanLabelPreview data={labelData} />'),
+    'production preview must not pass a pending layout override',
+  )
+  assert.ok(queueSource.includes('settings.labelLayout'))
+})
+
+test('label size dropdowns clamp the QR layout to the new label height', () => {
+  const source = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('const updateLabelSize ='), 'size changes must use a clamping helper')
+  assert.ok(
+    source.includes('clampLabelLayout(current.labelLayout, labelImageSize(newSize).height)'),
+    'helper must clamp layout with the new label image height',
+  )
+  assert.ok(!source.includes("updateSetting('labelSize'"), 'dropdowns must not bypass the helper')
+  const widthChange = source.match(/id="print-width"[\s\S]*?onChange=\{([^}]+)\}/)?.[1] ?? ''
+  const heightChange = source.match(/id="print-height"[\s\S]*?onChange=\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(widthChange, /updateLabelSize\(composeLabelSize/)
+  assert.match(heightChange, /updateLabelSize\(composeLabelSize/)
+})
+
 test('production print does not announce success before spooling', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
