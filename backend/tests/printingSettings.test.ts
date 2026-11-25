@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readPrintingSettings } from '../src/lib/printingSettings'
+import { defaultLabelLayout, readPrintingSettings } from '../src/lib/printingSettings'
 import { paperSizeFor } from '../src/lib/printSpool'
 
 test('falls back to default printing settings', () => {
@@ -11,6 +11,7 @@ test('falls back to default printing settings', () => {
     symbology: 'code128',
     dpi: '203',
     printMode: 'a4_4up',
+    labelLayout: defaultLabelLayout,
   })
   assert.equal(readPrintingSettings({ labelSize: 'bad' }).labelSize, '100x150')
 })
@@ -29,7 +30,44 @@ test('keeps saved values when printMode is absent', () => {
     symbology: 'qr',
     dpi: '203',
     printMode: 'a4_4up',
+    labelLayout: defaultLabelLayout,
   })
+})
+
+test('old printing settings get default label layout without losing saved values', () => {
+  const result = readPrintingSettings({
+    autoPrint: true,
+    labelSize: '60x80',
+    copies: 2,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+  })
+  assert.deepEqual(result.labelLayout, defaultLabelLayout)
+  assert.equal(result.labelSize, '60x80')
+  assert.equal(result.copies, 2)
+})
+
+test('saved label layout is kept and clamped to allowed values', () => {
+  const result = readPrintingSettings({
+    autoPrint: true,
+    labelSize: '100x150',
+    copies: 1,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+    labelLayout: {
+      qrX: 500,
+      qrY: 400,
+      qrSize: 300,
+      fontFamily: 'monospace',
+      fontSize: 32,
+      letterSpacing: 2,
+      lineSpacing: 80,
+    },
+  })
+  assert.equal(result.labelLayout.qrSize, 300)
+  assert.equal(result.labelLayout.fontFamily, 'monospace')
 })
 
 test('maps label sizes to hundredths of an inch', () => {
