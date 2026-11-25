@@ -24,7 +24,7 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
-import { clampLabelLayout, DEFAULT_LABEL_LAYOUT } from '../../lib/kanbanLabelLayout'
+import { applyLayoutPatch, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
 import {
@@ -155,14 +155,15 @@ export function PrintingPage() {
     setPending({ ...current, [key]: value })
   }
 
-  const handleQrDrag = (x: number, y: number) => {
-    if (!current || !hasRole('admin', 'leader')) return
+  const updateLayout = (patch: Partial<LabelLayout>) => {
+    if (!current) return
     const labelHeightPx = labelImageSize(current.labelSize).height
-    const next = clampLabelLayout(
-      { ...current.labelLayout, qrX: x, qrY: y },
-      labelHeightPx,
-    )
-    updateSetting('labelLayout', next)
+    updateSetting('labelLayout', applyLayoutPatch(current.labelLayout, patch, labelHeightPx))
+  }
+
+  const handleQrDrag = (x: number, y: number) => {
+    if (!hasRole('admin', 'leader')) return
+    updateLayout({ qrX: x, qrY: y })
   }
 
   const handleSave = async () => {
@@ -509,10 +510,7 @@ export function PrintingPage() {
                 id="layout-font-family"
                 className="select"
                 value={current?.labelLayout.fontFamily ?? DEFAULT_LABEL_LAYOUT.fontFamily}
-                onChange={(event) => updateSetting('labelLayout', {
-                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
-                  fontFamily: event.target.value as PrintingSettings['labelLayout']['fontFamily'],
-                })}
+                onChange={(event) => updateLayout({ fontFamily: event.target.value as LabelLayout['fontFamily'] })}
               >
                 <option value="sans-serif">Sans Serif</option>
                 <option value="serif">Serif</option>
@@ -527,10 +525,7 @@ export function PrintingPage() {
                 min={14}
                 max={64}
                 value={current?.labelLayout.fontSize ?? DEFAULT_LABEL_LAYOUT.fontSize}
-                onChange={(event) => updateSetting('labelLayout', {
-                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
-                  fontSize: Math.min(64, Math.max(14, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.fontSize)),
-                })}
+                onChange={(event) => updateLayout({ fontSize: Number(event.target.value) || DEFAULT_LABEL_LAYOUT.fontSize })}
               />
             </Field>
             <Field label={t('Jarak huruf', 'Letter spacing')} htmlFor="layout-letter-spacing">
@@ -541,10 +536,7 @@ export function PrintingPage() {
                 min={-2}
                 max={12}
                 value={current?.labelLayout.letterSpacing ?? DEFAULT_LABEL_LAYOUT.letterSpacing}
-                onChange={(event) => updateSetting('labelLayout', {
-                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
-                  letterSpacing: Math.min(12, Math.max(-2, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.letterSpacing)),
-                })}
+                onChange={(event) => updateLayout({ letterSpacing: Number(event.target.value) || DEFAULT_LABEL_LAYOUT.letterSpacing })}
               />
             </Field>
             <Field label={t('Jarak baris', 'Line spacing')} htmlFor="layout-line-spacing">
@@ -555,10 +547,7 @@ export function PrintingPage() {
                 min={30}
                 max={140}
                 value={current?.labelLayout.lineSpacing ?? DEFAULT_LABEL_LAYOUT.lineSpacing}
-                onChange={(event) => updateSetting('labelLayout', {
-                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
-                  lineSpacing: Math.min(140, Math.max(30, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.lineSpacing)),
-                })}
+                onChange={(event) => updateLayout({ lineSpacing: Number(event.target.value) || DEFAULT_LABEL_LAYOUT.lineSpacing })}
               />
             </Field>
             <Field label={t('Ukuran QR', 'QR size')} htmlFor="layout-qr-size">
@@ -569,10 +558,7 @@ export function PrintingPage() {
                 min={80}
                 max={600}
                 value={current?.labelLayout.qrSize ?? DEFAULT_LABEL_LAYOUT.qrSize}
-                onChange={(event) => updateSetting('labelLayout', {
-                  ...(current?.labelLayout ?? DEFAULT_LABEL_LAYOUT),
-                  qrSize: Math.min(600, Math.max(80, Number(event.target.value) || DEFAULT_LABEL_LAYOUT.qrSize)),
-                })}
+                onChange={(event) => updateLayout({ qrSize: Number(event.target.value) || DEFAULT_LABEL_LAYOUT.qrSize })}
               />
             </Field>
           </div>

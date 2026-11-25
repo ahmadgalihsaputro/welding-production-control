@@ -137,6 +137,18 @@ test('layout editor is admin or leader only and saves through printing settings'
   assert.ok(source.includes('onQrDrag={handleQrDrag}'))
 })
 
+test('layout inputs and drag funnel through the clamped layout patch helper', () => {
+  const source = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('applyLayoutPatch(current.labelLayout, patch, labelHeightPx)'))
+  assert.ok(source.includes('updateLayout({ qrX: x, qrY: y })'))
+  for (const key of ['fontFamily', 'fontSize', 'letterSpacing', 'lineSpacing', 'qrSize']) {
+    assert.match(source, new RegExp(`updateLayout\\(\\{\\s*${key}:`))
+  }
+})
+
 test('test print uses saved settings, production uses saved layout', () => {
   const settingsSource = readFileSync(
     new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),

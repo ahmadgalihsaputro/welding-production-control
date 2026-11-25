@@ -40,6 +40,14 @@ export function clampLabelLayout(layout: LabelLayout, labelHeightPx: number): La
   }
 }
 
+export function applyLayoutPatch(
+  current: LabelLayout,
+  patch: Partial<LabelLayout>,
+  labelHeightPx: number,
+): LabelLayout {
+  return clampLabelLayout({ ...current, ...patch }, labelHeightPx)
+}
+
 export interface DragInput {
   clientX: number
   clientY: number

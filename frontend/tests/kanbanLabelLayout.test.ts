@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  applyLayoutPatch,
   clampLabelLayout,
   DEFAULT_LABEL_LAYOUT,
   dragToQrPosition,
@@ -39,6 +40,22 @@ test('clamps to lower bounds without mutating input', () => {
     lineSpacing: 30,
   })
   assert.equal(layout.qrX, -20)
+})
+
+test('layout patch clamps QR back inside bounds when QR size grows', () => {
+  const current = {
+    ...DEFAULT_LABEL_LAYOUT,
+    qrX: 480,
+    qrY: 390,
+    qrSize: 380,
+  }
+  const result = applyLayoutPatch(current, { qrSize: 600 }, 900)
+
+  assert.equal(result.qrSize, 600)
+  assert.equal(result.qrX, 300)
+  assert.equal(result.qrY, 300)
+  assert.equal(current.qrX, 480)
+  assert.equal(current.qrY, 390)
 })
 
 test('maps drag position from preview pixels to reference pixels', () => {
