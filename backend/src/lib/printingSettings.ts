@@ -15,8 +15,7 @@ export type PrintMode = 'a4_4up' | 'thermal_single'
 
 const labelLayoutSchema = z.object({
   qrX: z.number().min(0).max(900),
-  // Reference canvas is 900px at 100mm, so the tallest label (150mm) is 1350px.
-  qrY: z.number().min(0).max(Math.max(...ALLOWED_LABEL_HEIGHTS_MM) * 9),
+  qrY: z.number().min(0),
   qrSize: z.number().min(80).max(600),
   fontFamily: z.enum(['sans-serif', 'serif', 'monospace']),
   fontSize: z.number().min(14).max(64),
@@ -43,7 +42,17 @@ export const printingSettingsSchema = z.object({
   symbology: z.enum(['code128', 'qr', 'both']),
   dpi: z.enum(['203', '300']),
   printMode: z.enum(['a4_4up', 'thermal_single']).default('a4_4up'),
-  labelLayout: labelLayoutSchema.default(defaultLabelLayout),
+  labelLayout: labelLayoutSchema.default(() => ({ ...defaultLabelLayout })),
+}).superRefine((value, ctx) => {
+  // Reference canvas is 900px at 100mm, so label height in px is heightMm * 9.
+  const maxY = Number(value.labelSize.split('x')[1]) * 9
+  if (value.labelLayout.qrY > maxY) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['labelLayout', 'qrY'],
+      message: 'qrY exceeds the active label height',
+    })
+  }
 })
 
 export const defaultPrintingSettings = {
@@ -53,12 +62,14 @@ export const defaultPrintingSettings = {
   symbology: 'code128' as const,
   dpi: '203' as const,
   printMode: 'a4_4up' as const,
-  labelLayout: defaultLabelLayout,
+  labelLayout: { ...defaultLabelLayout },
 }
 
 export function readPrintingSettings(value: unknown) {
   const parsed = printingSettingsSchema.safeParse(value)
-  return parsed.success ? parsed.data : defaultPrintingSettings
+  return parsed.success
+    ? parsed.data
+    : { ...defaultPrintingSettings, labelLayout: { ...defaultLabelLayout } }
 }
 
 export async function getPrintingSettings() {

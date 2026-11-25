@@ -70,6 +70,29 @@ test('saved label layout is kept and clamped to allowed values', () => {
   assert.equal(result.labelLayout.fontFamily, 'monospace')
 })
 
+test('out-of-range qrY for a short label falls back safely', () => {
+  const result = readPrintingSettings({
+    autoPrint: false,
+    labelSize: '60x80',
+    copies: 2,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'thermal_single',
+    labelLayout: { ...defaultLabelLayout, qrY: 900 },
+  })
+  assert.deepEqual(result.labelLayout, defaultLabelLayout)
+  assert.equal(result.labelSize, '100x150')
+})
+
+test('fallback label layout is not shared between calls', () => {
+  const first = readPrintingSettings(null)
+  const second = readPrintingSettings(null)
+  assert.notEqual(first.labelLayout, second.labelLayout)
+  first.labelLayout.qrX = 123
+  assert.equal(second.labelLayout.qrX, defaultLabelLayout.qrX)
+  assert.equal(defaultLabelLayout.qrX, 480)
+})
+
 test('maps label sizes to hundredths of an inch', () => {
   assert.deepEqual(paperSizeFor('100x150'), { width: 394, height: 591 })
   assert.deepEqual(paperSizeFor('80x100'), { width: 315, height: 394 })
