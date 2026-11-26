@@ -67,9 +67,17 @@ export const defaultPrintingSettings = {
 
 export function readPrintingSettings(value: unknown) {
   const parsed = printingSettingsSchema.safeParse(value)
-  return parsed.success
-    ? parsed.data
-    : { ...defaultPrintingSettings, labelLayout: { ...defaultLabelLayout } }
+  if (!parsed.success) {
+    return { ...defaultPrintingSettings, labelLayout: { ...defaultLabelLayout } }
+  }
+  // Migrate only the untouched legacy default; any edited layout is kept as saved.
+  const layout = parsed.data.labelLayout
+  const isLegacyDefault = layout.qrX === 480 && layout.qrY === 390 && layout.qrSize === 380
+    && layout.fontFamily === 'sans-serif' && layout.fontSize === 28
+    && layout.letterSpacing === 0 && layout.lineSpacing === 74
+  return isLegacyDefault
+    ? { ...parsed.data, labelLayout: { ...defaultLabelLayout } }
+    : parsed.data
 }
 
 export async function getPrintingSettings() {

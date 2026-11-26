@@ -60,6 +60,49 @@ test('old printing settings get default label layout without losing saved values
   assert.equal(result.copies, 2)
 })
 
+test('legacy default layout migrates to the new label design', () => {
+  const result = readPrintingSettings({
+    autoPrint: true,
+    labelSize: '100x150',
+    copies: 1,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+    labelLayout: {
+      qrX: 480,
+      qrY: 390,
+      qrSize: 380,
+      fontFamily: 'sans-serif',
+      fontSize: 28,
+      letterSpacing: 0,
+      lineSpacing: 74,
+    },
+  })
+  assert.deepEqual(result.labelLayout, defaultLabelLayout)
+})
+
+test('custom saved layout survives the legacy migration', () => {
+  const result = readPrintingSettings({
+    autoPrint: true,
+    labelSize: '100x150',
+    copies: 1,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+    labelLayout: {
+      qrX: 480,
+      qrY: 390,
+      qrSize: 380,
+      fontFamily: 'sans-serif',
+      fontSize: 30,
+      letterSpacing: 0,
+      lineSpacing: 74,
+    },
+  })
+  assert.equal(result.labelLayout.qrX, 480)
+  assert.equal(result.labelLayout.fontSize, 30)
+})
+
 test('saved label layout is kept and clamped to allowed values', () => {
   const result = readPrintingSettings({
     autoPrint: true,
