@@ -164,6 +164,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         operator: payload.operator,
         shift: payload.shift,
         status: 'OK',
+        printedAt: printedBox.completedAt,
       }
     : null
 

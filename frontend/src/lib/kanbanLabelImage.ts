@@ -19,6 +19,10 @@ function loadLogo(): Promise<HTMLImageElement> {
 
 function formatPrintTime(value?: string): string {
   if (!value?.trim()) return '--:--'
+  const timeOnly = value.match(/^(\d{1,2}):(\d{2})$/)
+  if (timeOnly && Number(timeOnly[1]) < 24 && Number(timeOnly[2]) < 60) {
+    return `${timeOnly[1].padStart(2, '0')}:${timeOnly[2]}`
+  }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '--:--'
   const hours = String(date.getHours()).padStart(2, '0')

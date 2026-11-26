@@ -225,3 +225,11 @@ test('production print does not announce success before spooling', () => {
   )
   assert.ok(!source.includes("t('berhasil dicetak'"))
 })
+
+test('label renderer accepts the HH:mm completion time mapped from production', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('value.match(/^(\\d{1,2}):(\\d{2})$/)'))
+})

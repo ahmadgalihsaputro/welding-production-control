@@ -124,3 +124,41 @@ test('Kanban form preview uses the shared label instead of inline markup', () =>
     'form preview and saved preview must both use the shared component',
   )
 })
+
+test('preview scales one label to screen size without paper padding', () => {
+  const source = readFileSync(
+    new URL('../src/styles/pages.css', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('max-width: 280px'))
+  const component = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(component.includes('kanban-label-preview__image'))
+})
+
+test('settings preview fills the logged-in operator and current time', () => {
+  const source = readFileSync(
+    new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('operator: user?.name'))
+  assert.ok(source.includes('printedAt: new Date().toISOString()'))
+})
+
+test('production preview uses the completion time that will print', () => {
+  const source = readFileSync(
+    new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('printedAt: printedBox.completedAt'))
+})
+
+test('preview never composes a four-up A4 sheet', () => {
+  const source = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.ok(!source.includes('createA4SheetPng'))
+})

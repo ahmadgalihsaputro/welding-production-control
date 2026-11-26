@@ -49,7 +49,7 @@ const symbologyLabel: Record<PrintingSettings['symbology'], string> = {
 
 export function PrintingPage() {
   const { confirm } = useConfirmation()
-  const { hasRole } = useAuth()
+  const { hasRole, user } = useAuth()
   const { t } = usePreferences()
   const [printers, setPrinters] = useState<DeviceRecord[]>([])
   const [configs, setConfigs] = useState<KanbanPartConfigRecord[]>([])
@@ -144,9 +144,10 @@ export function PrintingPage() {
         nextProcess: previewConfig.nextProcess,
         printerName: previewPrinter?.name ?? t('Default belum diatur', 'Default not set'),
         payload: previewPayload,
-        operator: '',
+        operator: user?.name ?? '',
         shift: undefined,
         status: '',
+        printedAt: new Date().toISOString(),
       }
     : null
 
