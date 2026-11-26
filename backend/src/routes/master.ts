@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import { syncKanbanQuantity } from '../lib/kanbanQtySync.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { stockStatus } from '../lib/stock.js'
 import { workAreaMismatchForRole } from '../lib/workAreas.js'
@@ -224,6 +225,9 @@ router.patch('/parts/:partNumber', writeRoles, async (req: AuthenticatedRequest,
           status: 'safe',
         },
       })
+      if (body.packaging !== undefined && body.packaging !== null) {
+        await syncKanbanQuantity(tx, partNumber, body.packaging)
+      }
       if (body.type !== undefined) {
         await tx.stockItem.updateMany({
           where: { partNumber },
@@ -1106,6 +1110,9 @@ router.patch('/stock-policy/:partNumber', writeRoles, async (req, res, next) => 
             placeholder: true,
           },
         })
+      }
+      if (body.packaging !== undefined) {
+        await syncKanbanQuantity(tx, partNumber, body.packaging)
       }
       return item
     })
