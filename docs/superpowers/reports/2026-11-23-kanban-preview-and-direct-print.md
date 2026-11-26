@@ -308,4 +308,6 @@ Isi label sekarang: operator, jam print, line, item, quantity, store location, s
 
 | T78 | Sejajarkan pasangan detail | Pengguna melaporkan `Operator` dan `Shift` tidak sejajar. Probe PNG preview lewat Edge headless: hitung band piksel gelap pada kolom kiri dan kanan | Label kiri-kanan punya baseline sama pada tiap baris | RED: `does not provide an export named 'cellRowY'`. GREEN 8/8. Sebelum: `OPERATOR` y≈465, `SHIFT` y≈539. Sesudah: kedua kolom `465–479`, `539–553`, `613–627`; nilai juga sejajar | Commit `27bd789`; `wpc-preview-probe.png`; `wpc-preview-probe.mjs` | PASS |
 
-T72–T78 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
+| T79 | Jarak jam print | Pengguna melaporkan jam terlalu jauh dari keterangan lain. Probe piksel PNG preview sebelum dan sesudah perubahan | Jam berada satu baris di bawah nilai detail terakhir | RED: `does not provide an export named 'detailFooterY'`. GREEN 9/9. Sebelum: nilai terakhir `647–668`, jam `970–989`. Sesudah: nilai terakhir `647–674`, jam `723–742` | Commit `f1c1b3f`; `wpc-preview-probe.png`; `wpc-preview-probe.mjs` | PASS |
+
+T72–T79 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
