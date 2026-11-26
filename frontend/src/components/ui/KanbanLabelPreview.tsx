@@ -101,7 +101,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
   return (
     <div className="kanban-label-preview">
       <div style={{ display: 'none' }}>
-        <QRCodeCanvas ref={setQrCanvas} value={data.payload} size={360} level="M" />
+        <QRCodeCanvas ref={setQrCanvas} value={data.partNumber.trim().toUpperCase()} size={360} level="M" />
       </div>
       {png ? (
         <img
