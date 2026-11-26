@@ -1,6 +1,6 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-import { cellRowY, clampLabelLayout, DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
+import { cellRowY, clampLabelLayout, DEFAULT_LABEL_LAYOUT, detailFooterY, fontPx, type LabelLayout } from './kanbanLabelLayout'
 import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
 import type { LabelSize } from './kanbanLabelSize'
 
@@ -83,7 +83,7 @@ export async function createKanbanLabelPng(
   ctx.fillStyle = '#52657a'
   ctx.font = `${fontPx(28, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
   ctx.textAlign = 'center'
-  ctx.fillText(formatPrintTime(data.printedAt), WIDTH / 2, 830)
+  ctx.fillText(formatPrintTime(data.printedAt), WIDTH / 2, detailFooterY(320, safeLayout.lineSpacing, details.length))
 
   return canvas.toDataURL('image/png').split(',')[1]
 }

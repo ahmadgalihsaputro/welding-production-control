@@ -73,6 +73,11 @@ export function cellRowY(index: number, startY: number, lineSpacing: number): nu
   return startY + Math.floor(index / 2) * lineSpacing
 }
 
+export function detailFooterY(startY: number, lineSpacing: number, cellCount: number): number {
+  const lastLabelY = cellRowY(cellCount - 1, startY, lineSpacing)
+  return lastLabelY + Math.round(lineSpacing * 0.55) + lineSpacing
+}
+
 export function fontPx(basePx: number, fontSize: number): number {
   return Math.round(basePx * fontSize / BASE_FONT_SIZE * 100) / 100
 }

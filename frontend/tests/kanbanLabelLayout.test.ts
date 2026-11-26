@@ -4,6 +4,7 @@ import {
   applyLayoutPatch,
   cellRowY,
   clampLabelLayout,
+  detailFooterY,
   DEFAULT_LABEL_LAYOUT,
   dragToQrPosition,
   fontPx,
@@ -104,6 +105,13 @@ test('left and right detail cells share one row baseline', () => {
   assert.equal(cellRowY(3, 320, 74), 394)
   assert.equal(cellRowY(4, 320, 74), 468)
   assert.equal(cellRowY(5, 320, 74), 468)
+})
+
+test('print time sits one row below the last detail value', () => {
+  const lastLabelY = cellRowY(5, 320, 74)
+  const lastValueY = lastLabelY + Math.round(74 * 0.55)
+  assert.equal(detailFooterY(320, 74, 6) - lastValueY, 74)
+  assert.equal(detailFooterY(320, 74, 6), 583)
 })
 
 test('scales font from the 28px base and rounds to two decimals', () => {
