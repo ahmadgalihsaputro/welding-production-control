@@ -292,3 +292,18 @@ Reviewer konteks segar menemukan 0 Critical, 5 Important, 1 Minor, dan 1 pertany
 | T71 | Limiter spool langsung | Login `operator.assy`, kirim 11 request `/spool` dengan body `{}` ke backend `http://localhost:4100` yang sudah `tsx watch` memuat perubahan | 10 request pertama ditolak validasi, request ke-11 `429` | Status berurutan `422,422,422,422,422,422,422,422,422,422,429`; log backend menunjukkan restart otomatis setelah perubahan `printing.ts` | `wpc-backend-4100.log`; probe PowerShell pada sesi ini | PASS |
 
 T65–T71 tidak mengubah kontrak spool, izin cetak, ukuran sel A4, atau status T60. T60 tetap BLOCKED karena printer thermal belum terpasang. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
+
+### Redesain label Kanban (2026-11-26)
+
+Isi label sekarang: operator, jam print, line, item, quantity, store location, shift. Logo dan teks `WPC` di kiri, QR di kanan. Preview satu label, tanpa kertas kosong. Detail implementasi ada di `docs/superpowers/specs/2026-11-26-kanban-label-redesign.md` dan `docs/superpowers/plans/2026-11-26-kanban-label-redesign.md`.
+
+| ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
+|---|---|---|---|---|---|---|
+| T72 | Default tata letak | TDD: assertion default baru backend dan frontend gagal, lalu implementasi | `qrX 640`, `qrY 60`, `qrSize 200`; field lain tetap | RED 3 test, GREEN; backend 94/94, frontend 59/59 saat task selesai | Commit `603b95e`; `task-1-report.md` | PASS |
+| T73 | Renderer label baru | TDD: assertion struktur label baru gagal, lalu implementasi | Logo kiri, `WPC`, QR kanan, grid 6 field, jam `--:--` saat kosong | RED 25/28, GREEN 28/28; backend 94/94, frontend 60/60 | Commit `2346255`; `task-2-report.md` | PASS |
+| T74 | Preview ringkas | TDD: assertion CSS dan wiring operator/jam gagal, lalu implementasi | Satu label, `max-width 280px`, tanpa area kertas; operator dan jam terisi | RED 29/33, GREEN 33/33; backend 94/94, frontend 65/65 | Commit `4913c6a`; `task-3-report.md` | PASS |
+| T75 | Perbaikan hasil review | Review branch menemukan 2 Important: layout tersimpan tidak di-clamp dan uji cetak beda dari preview. Perbaikan plus migrasi layout lama | Layout tersimpan tetap dibatasi; uji cetak diblokir saat ada perubahan belum disimpan; layout default lama otomatis bermigrasi | Backend 97/97 PASS; frontend 68/68 PASS; typecheck dan build PASS; `git diff --check` bersih | Commit `80a963d`, `2580aaf`, `aae2ff1`, `ac86ead`, `c5c2f90`, `461aa94` | PASS |
+| T76 | Verifikasi manual desain baru | Login `admin` atau `leader`, buka `Pengaturan > Printing`, periksa preview, geser QR, ubah ukuran, simpan, muat ulang, lalu cek operator tidak melihat editor | Satu kanban tampil tanpa kertas kosong; QR kiri/kanan sesuai desain; perubahan tersimpan setelah reload | Belum dijalankan; menunggu konfirmasi pengguna | Server uji `http://127.0.0.1:5273`; hasil belum ada | PENDING |
+| T77 | Verifikasi cetak fisik desain baru | Leader menyimpan layout, lalu uji cetak ke EPSON L360; periksa kertas, jumlah label, dan keterbacaan QR | Sesuai pengaturan tersimpan; QR terbaca scanner | Belum dijalankan; tidak ada bukti fisik | Belum ada | BLOCKED |
+
+T72–T77 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
