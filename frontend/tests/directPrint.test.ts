@@ -191,7 +191,7 @@ test('missing values print a clean em dash placeholder', () => {
     'utf8',
   )
   assert.ok(source.includes("'—'"), 'placeholder must be a real em dash')
-  assert.ok(!source.includes('â€'), 'mojibake must not reach the label')
+  assert.ok(!source.includes('\u00e2'), 'mojibake must not reach the label')
 })
 
 test('operator preview uses the saved layout that production spool uses', () => {
