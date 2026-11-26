@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
-import { createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { DEFAULT_LABEL_LAYOUT, dragToQrPosition, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { LABEL_PHYSICAL_MM, labelImageSize, type LabelMedia, type LabelSize } from '../../lib/kanbanLabelSize'
 import { getPrintingSettings, type PrintMode } from '../../lib/settingsApi'
@@ -101,7 +101,7 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
   return (
     <div className="kanban-label-preview">
       <div style={{ display: 'none' }}>
-        <QRCodeCanvas ref={setQrCanvas} value={data.partNumber.trim().toUpperCase()} size={360} level="M" />
+        <QRCodeCanvas ref={setQrCanvas} value={kanbanQrValue(data)} size={360} level="M" />
       </div>
       {png ? (
         <img

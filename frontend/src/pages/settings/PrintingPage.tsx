@@ -23,7 +23,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
-import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { createA4SheetPng, createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { applyLayoutPatch, clampLabelLayout, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
@@ -271,7 +271,7 @@ export function PrintingPage() {
     <div className="page">
       {hasRole('leader') && kanbanLabelData && (
         <div style={{ display: 'none' }}>
-          <QRCodeCanvas ref={testQrCanvasRef} value={kanbanLabelData.payload} size={360} level="M" />
+          <QRCodeCanvas ref={testQrCanvasRef} value={kanbanQrValue(kanbanLabelData)} size={360} level="M" />
         </div>
       )}
       <PageHeader

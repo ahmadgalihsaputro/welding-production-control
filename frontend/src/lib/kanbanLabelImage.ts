@@ -8,6 +8,10 @@ const SAFE_TOP_PX = 160
 const BOTTOM_SAFE_PX = 40
 const CONTENT_BOTTOM_PX = 830
 
+export function kanbanQrValue(data: KanbanLabelData): string {
+  return data.partNumber.trim().toUpperCase()
+}
+
 function loadLogo(): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()

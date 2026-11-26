@@ -33,7 +33,7 @@ import {
 } from '../../data/productionLines'
 import { getShiftNumberAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
-import { createA4SheetPng, createKanbanLabelPng } from '../../lib/kanbanLabelImage'
+import { createA4SheetPng, createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
 import { getPrintingSettings } from '../../lib/settingsApi'
@@ -312,7 +312,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           </div>
           <KanbanLabelPreview data={labelData} />
           <div style={{ display: 'none' }} aria-hidden="true">
-            <QRCodeCanvas ref={qrCanvasRef} value={printedBox.kanban} size={360} level="M" />
+            <QRCodeCanvas ref={qrCanvasRef} value={kanbanQrValue(labelData)} size={360} level="M" />
           </div>
         </section>
       )}

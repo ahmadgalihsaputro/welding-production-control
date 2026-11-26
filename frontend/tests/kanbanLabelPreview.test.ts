@@ -21,10 +21,27 @@ test('shared preview renders the same PNG that is spooled', () => {
   assert.ok(source.includes('createKanbanLabelPng'))
   assert.ok(source.includes('QRCodeCanvas'))
   assert.ok(source.includes('getPrintingSettings'))
-  assert.ok(source.includes('value={data.partNumber.trim().toUpperCase()}'), 'QR must encode only the part number')
+  assert.ok(source.includes('value={kanbanQrValue(data)}'), 'QR must encode only the part number')
   assert.ok(!source.includes('value={data.payload}'), 'QR must not encode the full JSON payload')
   assert.ok(source.includes('kanban-label-preview__image'))
   assert.ok(!source.includes('QRCodeSVG'))
+})
+
+test('every label QR canvas encodes the part number, never the JSON payload', () => {
+  for (const path of [
+    '../src/components/ui/KanbanLabelPreview.tsx',
+    '../src/pages/production/ProductionQueuePage.tsx',
+    '../src/pages/settings/PrintingPage.tsx',
+  ]) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+    assert.match(source, /<QRCodeCanvas ref=\{[^}]+\} value=\{kanbanQrValue\(/, `${path} must share the QR value helper`)
+    assert.ok(
+      !/<QRCodeCanvas[^>]*value=\{(?:data\.payload|kanbanLabelData\.payload|printedBox\.kanban)/.test(source),
+      `${path} must not encode the full JSON payload`,
+    )
+  }
+  const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
+  assert.ok(helper.includes('return data.partNumber.trim().toUpperCase()'))
 })
 
 test('preview follows the saved label size after settings change', () => {
