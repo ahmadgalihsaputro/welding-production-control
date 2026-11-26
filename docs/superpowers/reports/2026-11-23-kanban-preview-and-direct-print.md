@@ -312,4 +312,6 @@ Isi label sekarang: operator, jam print, line, item, quantity, store location, s
 
 | T80 | Spasi tombol printer | Pengguna melaporkan tombol `Putuskan koneksi` dan `Uji cetak` menempel. Probe DOM Edge headless mengukur `gap` antar tombol | Kedua tombol terpisah spasi | RED: assertion wrapper gagal. GREEN 9/9. Sebelum: `gap: 0`. Sesudah: `gap: 8` px | Commit `6d1bf3c`; `wpc-preview-probe.mjs` | PASS |
 
-T72–T80 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
+| T81 | Sejajarkan tombol antar kartu printer | Pengguna melaporkan tombol EPSON dan RICOH tidak sejajar. Probe DOM Edge headless pada viewport 1440 px mengukur posisi tiap kartu | Tombol pada kedua kartu punya top yang sama | RED: assertion flex baseline gagal. GREEN 10/10. Sebelum: RICOH foot 44 px vs EPSON 33 px, tombol first top `700` vs `711`. Sesudah: keduanya `711`, `actions` top `701` | Commit `1e04051`; `wpc-preview-probe.mjs` | PASS |
+
+T72–T81 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
