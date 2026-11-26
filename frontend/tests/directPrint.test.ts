@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
@@ -48,7 +48,7 @@ test('label draws the new header and detail grid', () => {
   )
   assert.ok(source.includes('ctx.drawImage(logo, 48, 48, 150, 75)'))
   assert.ok(source.includes("ctx.fillText('WPC'"))
-  assert.ok(source.includes('ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)'))
+  assert.ok(source.includes('ctx.drawImage(qrCanvas, safeLayout.qrX, safeLayout.qrY, safeLayout.qrSize, safeLayout.qrSize)'))
   for (const label of ['OPERATOR', 'SHIFT', 'LINE', 'ITEM', 'QUANTITY', 'STORE LOC']) {
     assert.ok(source.includes(label), `missing ${label}`)
   }
@@ -123,7 +123,7 @@ test('renderer applies editable label layout', () => {
     'utf8',
   )
   assert.ok(source.includes('layout: LabelLayout = DEFAULT_LABEL_LAYOUT'))
-  assert.ok(source.includes('ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)'))
+  assert.ok(source.includes('ctx.drawImage(qrCanvas, safeLayout.qrX, safeLayout.qrY, safeLayout.qrSize, safeLayout.qrSize)'))
   assert.ok(source.includes('letterSpacing'))
   assert.ok(source.includes('lineSpacing'))
   assert.ok(source.includes('fontPx('))
@@ -162,7 +162,7 @@ test('layout inputs and drag funnel through the clamped layout patch helper', ()
   }
 })
 
-test('test print uses saved settings, production uses saved layout', () => {
+test('test print uses the same layout and size as the preview, production uses saved layout', () => {
   const settingsSource = readFileSync(
     new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
     'utf8',
@@ -171,9 +171,18 @@ test('test print uses saved settings, production uses saved layout', () => {
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)'))
+  assert.ok(settingsSource.includes('createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)'))
   assert.ok(queueSource.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
   assert.ok(queueSource.includes('settings.labelLayout'))
+})
+
+test('renderer clamps saved layouts before drawing', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes('clampLabelLayout(layout, HEIGHT)'), 'saved layouts must be clamped, not only edited ones')
 })
 
 test('operator preview uses the saved layout that production spool uses', () => {

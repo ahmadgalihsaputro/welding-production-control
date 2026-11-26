@@ -199,19 +199,19 @@ export function PrintingPage() {
   }
 
   const handleTestPrint = async (printer: DeviceRecord) => {
-    if (!kanbanLabelData || !settings || !testQrCanvasRef.current) return
-    const { width, height } = parseLabelSize(settings.labelSize)
+    if (!kanbanLabelData || !current || !testQrCanvasRef.current) return
+    const { width, height } = parseLabelSize(current.labelSize)
     setTestingId(printer.id)
     setError('')
     clearNotice()
     try {
-      const pngBase64 = settings.printMode === 'a4_4up'
-        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
-        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
+      const pngBase64 = current.printMode === 'a4_4up'
+        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)
+        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)
       await spoolKanbanLabel(printer.id, pngBase64)
-      showNotice(settings.printMode === 'a4_4up'
-        ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`
-        : `${printer.windowsPrinterName} · ${width} × ${height} mm · ${settings.copies} ${t('salinan', 'copies')}`)
+      showNotice(current.printMode === 'a4_4up'
+        ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${current.copies} ${t('lembar', 'sheets')}`
+        : `${printer.windowsPrinterName} · ${width} × ${height} mm · ${current.copies} ${t('salinan', 'copies')}`)
     } catch (testError) {
       setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
     } finally {

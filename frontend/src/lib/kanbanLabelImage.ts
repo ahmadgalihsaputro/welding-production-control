@@ -1,6 +1,6 @@
-import askaLogo from '../assets/aska_icon.png'
+﻿import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-import { DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
+import { clampLabelLayout, DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
 import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
 import type { LabelSize } from './kanbanLabelSize'
 
@@ -37,6 +37,7 @@ export async function createKanbanLabelPng(
   layout: LabelLayout = DEFAULT_LABEL_LAYOUT,
 ): Promise<string> {
   const { width: WIDTH, height: HEIGHT } = labelImageSize(media)
+  const safeLayout = clampLabelLayout(layout, HEIGHT)
   const canvas = document.createElement('canvas')
   canvas.width = WIDTH
   canvas.height = HEIGHT
@@ -53,35 +54,35 @@ export async function createKanbanLabelPng(
   ctx.drawImage(logo, 48, 48, 150, 75)
 
   ctx.fillStyle = '#112138'
-  ctx.letterSpacing = `${layout.letterSpacing}px`
-  ctx.font = `bold ${fontPx(44, layout.fontSize)}px ${layout.fontFamily}`
+  ctx.letterSpacing = `${safeLayout.letterSpacing}px`
+  ctx.font = `bold ${fontPx(44, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
   ctx.textAlign = 'center'
   ctx.fillText('WPC', 48 + 150 / 2, 160)
   ctx.textAlign = 'left'
 
-  ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)
+  ctx.drawImage(qrCanvas, safeLayout.qrX, safeLayout.qrY, safeLayout.qrSize, safeLayout.qrSize)
 
   const details: Array<[string, string, number]> = [
-    ['OPERATOR', data.operator?.trim() ? data.operator : '—', 60],
-    ['SHIFT', data.shift ? `Shift ${data.shift}` : '—', 480],
-    ['LINE', data.line || '—', 60],
-    ['ITEM', data.partNumber || '—', 480],
+    ['OPERATOR', data.operator?.trim() ? data.operator : 'â€”', 60],
+    ['SHIFT', data.shift ? `Shift ${data.shift}` : 'â€”', 480],
+    ['LINE', data.line || 'â€”', 60],
+    ['ITEM', data.partNumber || 'â€”', 480],
     ['QUANTITY', `${data.quantity} pcs`, 60],
-    ['STORE LOC', data.storeLocation || '—', 480],
+    ['STORE LOC', data.storeLocation || 'â€”', 480],
   ]
   let y = 320
   for (const [label, value, x] of details) {
-    ctx.font = `${fontPx(20, layout.fontSize)}px ${layout.fontFamily}`
+    ctx.font = `${fontPx(20, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
     ctx.fillStyle = '#687d94'
     ctx.fillText(label, x, y, 360)
-    ctx.font = `bold ${fontPx(30, layout.fontSize)}px ${layout.fontFamily}`
+    ctx.font = `bold ${fontPx(30, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
     ctx.fillStyle = '#112138'
-    ctx.fillText(value, x, y + Math.round(layout.lineSpacing * 0.55), 360)
-    y += layout.lineSpacing
+    ctx.fillText(value, x, y + Math.round(safeLayout.lineSpacing * 0.55), 360)
+    y += safeLayout.lineSpacing
   }
 
   ctx.fillStyle = '#52657a'
-  ctx.font = `${fontPx(28, layout.fontSize)}px ${layout.fontFamily}`
+  ctx.font = `${fontPx(28, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
   ctx.textAlign = 'center'
   ctx.fillText(formatPrintTime(data.printedAt), WIDTH / 2, 830)
 
