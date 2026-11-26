@@ -310,4 +310,6 @@ Isi label sekarang: operator, jam print, line, item, quantity, store location, s
 
 | T79 | Jarak jam print | Pengguna melaporkan jam terlalu jauh dari keterangan lain. Probe piksel PNG preview sebelum dan sesudah perubahan | Jam berada satu baris di bawah nilai detail terakhir | RED: `does not provide an export named 'detailFooterY'`. GREEN 9/9. Sebelum: nilai terakhir `647–668`, jam `970–989`. Sesudah: nilai terakhir `647–674`, jam `723–742` | Commit `f1c1b3f`; `wpc-preview-probe.png`; `wpc-preview-probe.mjs` | PASS |
 
-T72–T79 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
+| T80 | Spasi tombol printer | Pengguna melaporkan tombol `Putuskan koneksi` dan `Uji cetak` menempel. Probe DOM Edge headless mengukur `gap` antar tombol | Kedua tombol terpisah spasi | RED: assertion wrapper gagal. GREEN 9/9. Sebelum: `gap: 0`. Sesudah: `gap: 8` px | Commit `6d1bf3c`; `wpc-preview-probe.mjs` | PASS |
+
+T72–T80 tidak mengubah kontrak `POST /printing/spool` (`{ printerId, pngBase64 }`), izin cetak, dan ukuran label. Status T60 tidak berubah. Branch tetap `wpc-p1-p3-audit-fixes`; tidak ada push dan tidak ada merge.
