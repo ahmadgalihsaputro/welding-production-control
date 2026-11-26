@@ -62,6 +62,16 @@ test('notices do not clear newer notices with stale timers', () => {
   assert.ok(!source.includes("window.setTimeout(() => setNotice(''), 3000)"))
 })
 
+test('printer action buttons have a spaced wrapper', () => {
+  assert.ok(source.includes('<div className="device-card__actions">'))
+  const css = readFileSync(
+    new URL('../src/styles/pages.css', import.meta.url),
+    'utf8',
+  ).replace(/\r\n/g, '\n')
+  assert.ok(css.includes('.device-card__actions'))
+  assert.ok(css.includes('.device-card__actions {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;'))
+})
+
 test('test print button is disabled for offline printers', () => {
   assert.ok(source.includes("printer.status !== 'online'"))
 })

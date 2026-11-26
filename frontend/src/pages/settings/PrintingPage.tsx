@@ -368,28 +368,30 @@ export function PrintingPage() {
                       </Button>
                     )}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    loading={busyId === printer.id}
-                    onClick={() => void togglePrinterStatus(printer)}
-                    block
-                  >
-                    {printer.status === 'online' ? t('Putuskan koneksi', 'Disconnect') : t('Hubungkan printer', 'Connect printer')}
-                  </Button>
-                  {hasRole('leader') && (
+                  <div className="device-card__actions">
                     <Button
                       size="sm"
                       variant="secondary"
-                      leftIcon={<Printer size={12} />}
-                      loading={testingId === printer.id}
-                      disabled={printer.status !== 'online' || testingId !== null || !!pending}
-                      onClick={() => void handleTestPrint(printer)}
+                      loading={busyId === printer.id}
+                      onClick={() => void togglePrinterStatus(printer)}
                       block
                     >
-                      {t('Uji cetak', 'Test print')}
+                      {printer.status === 'online' ? t('Putuskan koneksi', 'Disconnect') : t('Hubungkan printer', 'Connect printer')}
                     </Button>
-                  )}
+                    {hasRole('leader') && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        leftIcon={<Printer size={12} />}
+                        loading={testingId === printer.id}
+                        disabled={printer.status !== 'online' || testingId !== null || !!pending}
+                        onClick={() => void handleTestPrint(printer)}
+                        block
+                      >
+                        {t('Uji cetak', 'Test print')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

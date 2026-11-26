@@ -1934,6 +1934,13 @@
   color: var(--muted);
 }
 
+.device-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .pairing-code {
   display: inline-flex;
   align-items: center;
