@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   applyLayoutPatch,
+  cellRowY,
   clampLabelLayout,
   DEFAULT_LABEL_LAYOUT,
   dragToQrPosition,
@@ -94,6 +95,15 @@ test('scales drag from a smaller preview into reference pixels', () => {
   })
   assert.equal(result.qrX, -100)
   assert.equal(result.qrY, 350)
+})
+
+test('left and right detail cells share one row baseline', () => {
+  assert.equal(cellRowY(0, 320, 74), 320)
+  assert.equal(cellRowY(1, 320, 74), 320)
+  assert.equal(cellRowY(2, 320, 74), 394)
+  assert.equal(cellRowY(3, 320, 74), 394)
+  assert.equal(cellRowY(4, 320, 74), 468)
+  assert.equal(cellRowY(5, 320, 74), 468)
 })
 
 test('scales font from the 28px base and rounds to two decimals', () => {

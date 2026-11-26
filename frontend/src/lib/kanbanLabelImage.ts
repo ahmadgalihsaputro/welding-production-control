@@ -1,6 +1,6 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
-import { clampLabelLayout, DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
+import { cellRowY, clampLabelLayout, DEFAULT_LABEL_LAYOUT, fontPx, type LabelLayout } from './kanbanLabelLayout'
 import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
 import type { LabelSize } from './kanbanLabelSize'
 
@@ -70,16 +70,15 @@ export async function createKanbanLabelPng(
     ['QUANTITY', `${data.quantity} pcs`, 60],
     ['STORE LOC', data.storeLocation || '—', 480],
   ]
-  let y = 320
-  for (const [label, value, x] of details) {
+  details.forEach(([label, value, x], index) => {
+    const y = cellRowY(index, 320, safeLayout.lineSpacing)
     ctx.font = `${fontPx(20, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
     ctx.fillStyle = '#687d94'
     ctx.fillText(label, x, y, 360)
     ctx.font = `bold ${fontPx(30, safeLayout.fontSize)}px ${safeLayout.fontFamily}`
     ctx.fillStyle = '#112138'
     ctx.fillText(value, x, y + Math.round(safeLayout.lineSpacing * 0.55), 360)
-    y += safeLayout.lineSpacing
-  }
+  })
 
   ctx.fillStyle = '#52657a'
   ctx.font = `${fontPx(28, safeLayout.fontSize)}px ${safeLayout.fontFamily}`

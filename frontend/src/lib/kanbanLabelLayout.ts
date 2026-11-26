@@ -69,6 +69,10 @@ export function dragToQrPosition(input: DragInput): { qrX: number; qrY: number }
   }
 }
 
+export function cellRowY(index: number, startY: number, lineSpacing: number): number {
+  return startY + Math.floor(index / 2) * lineSpacing
+}
+
 export function fontPx(basePx: number, fontSize: number): number {
   return Math.round(basePx * fontSize / BASE_FONT_SIZE * 100) / 100
 }
