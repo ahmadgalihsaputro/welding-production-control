@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
+
+const { canonicalKanbanPayload, selectKanbanCode } = await import('../src/lib/scan.js')
+
+const part = { partNumber: 'P-1', line: 'A1', type: 'Assy', process: 'WELD' }
+const store = 'STORE'
+const config = { storeLocation: store, kanbanType: 'KD', nextProcess: 'PAINT' }
+const canonical = JSON.stringify({
+  version: 1,
+  partNumber: 'P-1',
+  line: 'A1',
+  qty: 40,
+  operator: 'Scan Operator',
+  shift: 1,
+  model: 'M-1',
+  storeLocation: store,
+  kanbanType: 'KD',
+  partType: 'Assy',
+  process: 'WELD',
+  nextProcess: 'PAINT',
+})
+const usedCanonical = canonical.replace('Scan Operator', 'Print Operator')
+
+function box(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'b-1',
+    kanban: JSON.stringify({
+      version: 1,
+      partNumber: 'p-1',
+      line: 'A1',
+      qty: 40,
+      operator: ' Print Operator ',
+      shift: 1,
+      model: 'm-1',
+      storeLocation: store,
+      kanbanType: 'KD',
+      partType: 'Assy',
+      process: 'WELD',
+      nextProcess: 'PAINT',
+      ...overrides,
+    }),
+  }
+}
+
+test('canonical payload uses Master Part and config values', () => {
+  const parsed = {
+    version: 1 as const,
+    partNumber: 'p-1',
+    line: 'A1',
+    qty: 40,
+    operator: ' Print Operator ',
+    shift: 1 as const,
+    model: 'm-1',
+    storeLocation: store,
+    kanbanType: 'KD' as const,
+    partType: 'Assy' as const,
+    process: 'WELD',
+    nextProcess: 'PAINT',
+  }
+  assert.equal(canonicalKanbanPayload(parsed, part, config), usedCanonical)
+})
+
+test('selection skips a used box and returns the next unused box', () => {
+  const first = box()
+  const second = box({ operator: 'Other Operator' })
+  const result = selectKanbanCode(
+    [first, second],
+    new Set([usedCanonical]),
+    part,
+    new Map([['M-1', config]]),
+  )
+  assert.ok(result)
+  assert.notEqual(result, canonical)
+  assert.deepEqual(JSON.parse(result!).operator, 'Other Operator')
+})
+
+test('selection returns null when every box is used', () => {
+  assert.equal(
+    selectKanbanCode([box()], new Set([usedCanonical]), part, new Map([['M-1', config]])),
+    null,
+  )
+})
+
+test('selection ignores malformed box payloads and honors model config', () => {
+  const bad = { id: 'bad', kanban: '{not-json' }
+  const otherConfig = { storeLocation: 'STORE2', kanbanType: 'Reguler', nextProcess: 'QC' }
+  const result = selectKanbanCode(
+    [bad, box({ model: 'M-2', storeLocation: 'STORE2', kanbanType: 'Reguler', nextProcess: 'QC' })],
+    new Set(),
+    part,
+    new Map([['M-1', config], ['M-2', otherConfig]]),
+  )
+  assert.ok(result)
+  assert.equal(JSON.parse(result!).storeLocation, 'STORE2')
+})

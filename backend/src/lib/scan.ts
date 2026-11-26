@@ -67,6 +67,56 @@ export function getKanbanPartType(code: string): 'Assy' | 'Sub_Assy' | null {
   return null
 }
 
+export type KanbanPartRef = { partNumber: string; line: string; type: string; process: string }
+export type KanbanConfigRef = { storeLocation: string; kanbanType: string; nextProcess: string }
+
+export function canonicalKanbanPayload(
+  barcode: z.infer<typeof kanbanBarcodeSchema>,
+  part: KanbanPartRef,
+  config: KanbanConfigRef,
+): string {
+  const partNumber = barcode.partNumber.trim().toUpperCase()
+  const model = barcode.model.trim().toUpperCase()
+  return JSON.stringify({
+    version: 1,
+    partNumber,
+    line: part.line,
+    qty: barcode.qty,
+    operator: barcode.operator.trim(),
+    shift: barcode.shift,
+    model,
+    storeLocation: config.storeLocation,
+    kanbanType: config.kanbanType,
+    partType: part.type,
+    process: part.process,
+    nextProcess: config.nextProcess,
+  })
+}
+
+export function selectKanbanCode(
+  boxes: Array<{ kanban: string }>,
+  usedPayloads: Set<string>,
+  part: KanbanPartRef,
+  configsByModel: Map<string, KanbanConfigRef>,
+): string | null {
+  for (const box of boxes) {
+    let decoded: unknown
+    try {
+      decoded = JSON.parse(box.kanban)
+    } catch {
+      continue
+    }
+    const parsed = kanbanBarcodeSchema.safeParse(decoded)
+    if (!parsed.success) continue
+    const model = parsed.data.model.trim().toUpperCase()
+    const config = configsByModel.get(model)
+    if (!config) continue
+    const canonical = canonicalKanbanPayload(parsed.data, part, config)
+    if (!usedPayloads.has(canonical)) return canonical
+  }
+  return null
+}
+
 export async function createProductionScanRequest(
   code: string,
   actor: ScanActor,
@@ -116,20 +166,7 @@ export async function createProductionScanRequest(
   if (!location || location.status !== 'active') {
     return { ok: false, status: 400, message: 'Store Location pada barcode tidak aktif atau tidak terdaftar.' }
   }
-  const canonicalBarcode = JSON.stringify({
-    version: 1,
-    partNumber,
-    line: part.line,
-    qty: barcode.qty,
-    operator: barcode.operator.trim(),
-    shift: barcode.shift,
-    model,
-    storeLocation: config.storeLocation,
-    kanbanType: config.kanbanType,
-    partType: part.type,
-    process: part.process,
-    nextProcess: config.nextProcess,
-  })
+  const canonicalBarcode = canonicalKanbanPayload(barcode, part, config)
   const partType = part.type as 'Assy' | 'Sub_Assy'
   const routing = productionScanRouting(partType)
   const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
