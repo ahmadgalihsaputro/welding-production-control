@@ -319,7 +319,7 @@ export function PrintingPage() {
             <p className="muted small">{t('Uji cetak memakai akun leader.', 'Test print uses a leader account.')}</p>
           )}
           {pending && (
-            <p className="muted small">{t('Simpan pengaturan dulu untuk uji cetak.', 'Save the settings before a test print.')}</p>
+            <p className="muted small">{t('Preview menampilkan perubahan yang belum disimpan; uji cetak memakai pengaturan tersimpan. Simpan dulu untuk mencetak.', 'Preview shows unsaved edits; test print uses saved settings. Save first to print.')}</p>
           )}
           {printers.length === 0 ? (
             <div className="empty-state" style={{ padding: '24px 12px' }}>

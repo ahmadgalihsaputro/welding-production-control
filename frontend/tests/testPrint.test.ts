@@ -31,7 +31,7 @@ test('test print spools the saved settings to the selected device', () => {
 
 test('test print is blocked until pending edits are saved', () => {
   assert.ok(source.includes('|| !!pending'))
-  assert.ok(source.includes('Simpan pengaturan dulu untuk uji cetak.'))
+  assert.ok(source.includes('Preview menampilkan perubahan yang belum disimpan'))
   assert.ok(source.includes('!settings || pending'))
 })
 
