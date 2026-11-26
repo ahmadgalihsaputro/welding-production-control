@@ -102,13 +102,14 @@ test('preview shows one label at the final label size, never an A4 cell', () => 
   assert.ok(source.includes('setPointerCapture(event.pointerId)'))
 })
 
-test('spooled PNG keeps the company logo and Status detail', () => {
+test('spooled PNG uses the redesigned header and detail fields', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(/drawImage\(logo,\s*WIDTH -/.test(source))
-  assert.ok(source.includes("['Status'"))
+  assert.ok(source.includes('ctx.drawImage(logo, 48, 48, 150, 75)'))
+  assert.ok(source.includes("ctx.fillText('WPC'"))
+  assert.ok(!source.includes('Status'))
 })
 
 test('Kanban form preview uses the shared label instead of inline markup', () => {

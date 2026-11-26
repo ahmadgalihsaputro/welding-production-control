@@ -17,6 +17,15 @@ function loadLogo(): Promise<HTMLImageElement> {
   })
 }
 
+function formatPrintTime(value?: string): string {
+  if (!value?.trim()) return '--:--'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '--:--'
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
 export async function createKanbanLabelPng(
   data: KanbanLabelData,
   qrCanvas: HTMLCanvasElement,
@@ -37,44 +46,40 @@ export async function createKanbanLabelPng(
   ctx.scale(scale, scale)
 
   const logo = await loadLogo()
-  ctx.drawImage(logo, WIDTH - 190, 32, 150, 75)
+  ctx.drawImage(logo, 48, 48, 150, 75)
 
   ctx.fillStyle = '#112138'
   ctx.letterSpacing = `${layout.letterSpacing}px`
-  ctx.font = `bold ${fontPx(40, layout.fontSize)}px ${layout.fontFamily}`
-  ctx.fillText('WPC · KANBAN', 40, 72)
-  ctx.font = `${fontPx(26, layout.fontSize)}px ${layout.fontFamily}`
-  ctx.fillText(`${data.kanbanType} · ${data.partType}`, 40, 112)
+  ctx.font = `bold ${fontPx(44, layout.fontSize)}px ${layout.fontFamily}`
+  ctx.textAlign = 'center'
+  ctx.fillText('WPC', 48 + 150 / 2, 160)
+  ctx.textAlign = 'left'
 
-  ctx.font = `bold ${fontPx(54, layout.fontSize)}px ${layout.fontFamily}`
-  ctx.fillText(data.partNumber, 40, 230, 800)
-  ctx.font = `${fontPx(30, layout.fontSize)}px ${layout.fontFamily}`
-  ctx.fillText(`${data.model} · ${data.line} / ${data.process}`, 40, 282, 800)
+  ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)
 
-  const details: Array<[string, string]> = [
-    ['Qty', `${data.quantity} pcs`],
-    ['Operator', data.operator?.trim() ? data.operator : data.line],
-    ['Shift', data.shift ? `Shift ${data.shift}` : '—'],
-    ['Store Location', data.storeLocation],
-    ['Next Process', data.nextProcess],
-    ['Printer', data.printerName],
-    ['Status', data.status?.trim() ? data.status : '—'],
+  const details: Array<[string, string, number]> = [
+    ['OPERATOR', data.operator?.trim() ? data.operator : '—', 60],
+    ['SHIFT', data.shift ? `Shift ${data.shift}` : '—', 480],
+    ['LINE', data.line || '—', 60],
+    ['ITEM', data.partNumber || '—', 480],
+    ['QUANTITY', `${data.quantity} pcs`, 60],
+    ['STORE LOC', data.storeLocation || '—', 480],
   ]
-  let y = 380
-  for (const [label, value] of details) {
-    ctx.font = `${fontPx(24, layout.fontSize)}px ${layout.fontFamily}`
+  let y = 320
+  for (const [label, value, x] of details) {
+    ctx.font = `${fontPx(20, layout.fontSize)}px ${layout.fontFamily}`
     ctx.fillStyle = '#687d94'
-    ctx.fillText(label, 40, y, 180)
+    ctx.fillText(label, x, y, 360)
+    ctx.font = `bold ${fontPx(30, layout.fontSize)}px ${layout.fontFamily}`
     ctx.fillStyle = '#112138'
-    ctx.font = `bold ${fontPx(28, layout.fontSize)}px ${layout.fontFamily}`
-    ctx.fillText(value, 250, y, 190)
+    ctx.fillText(value, x, y + Math.round(layout.lineSpacing * 0.55), 360)
     y += layout.lineSpacing
   }
 
-  ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)
   ctx.fillStyle = '#52657a'
-  ctx.font = `${fontPx(22, layout.fontSize)}px ${layout.fontFamily}`
-  ctx.fillText('Scan untuk membaca payload Kanban', 480, 810, 380)
+  ctx.font = `${fontPx(28, layout.fontSize)}px ${layout.fontFamily}`
+  ctx.textAlign = 'center'
+  ctx.fillText(formatPrintTime(data.printedAt), WIDTH / 2, 830)
 
   return canvas.toDataURL('image/png').split(',')[1]
 }

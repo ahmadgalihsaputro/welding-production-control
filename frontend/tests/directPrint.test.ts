@@ -41,16 +41,29 @@ test('legacy print CSS rules are removed', () => {
   assert.ok(!source.includes('printing-kanban'))
 })
 
-test('PNG label puts the logo on the right and matches the preview operator fallback', () => {
+test('label draws the new header and detail grid', () => {
   const source = readFileSync(
     new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(
-    /drawImage\(logo,\s*WIDTH -/.test(source),
-    'logo must be positioned from the right edge',
+  assert.ok(source.includes('ctx.drawImage(logo, 48, 48, 150, 75)'))
+  assert.ok(source.includes("ctx.fillText('WPC'"))
+  assert.ok(source.includes('ctx.drawImage(qrCanvas, layout.qrX, layout.qrY, layout.qrSize, layout.qrSize)'))
+  for (const label of ['OPERATOR', 'SHIFT', 'LINE', 'ITEM', 'QUANTITY', 'STORE LOC']) {
+    assert.ok(source.includes(label), `missing ${label}`)
+  }
+  assert.ok(source.includes('data.printedAt'))
+  assert.ok(source.includes("'--:--'"))
+  assert.ok(!source.includes('Next Process'))
+  assert.ok(!source.includes('Status'))
+})
+
+test('label data accepts a printed time', () => {
+  const source = readFileSync(
+    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
+    'utf8',
   )
-  assert.ok(source.includes('data.operator?.trim() ? data.operator : data.line'))
+  assert.ok(source.includes('printedAt?: string'))
 })
 
 test('label PNG keeps top safe inset and centers scaled content', () => {

@@ -20,6 +20,7 @@ export interface KanbanLabelData {
   operator?: string
   shift?: number
   status?: string
+  printedAt?: string
 }
 
 interface KanbanLabelPreviewProps {
