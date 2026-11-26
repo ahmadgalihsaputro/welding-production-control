@@ -63,12 +63,12 @@ export async function createKanbanLabelPng(
   ctx.drawImage(qrCanvas, safeLayout.qrX, safeLayout.qrY, safeLayout.qrSize, safeLayout.qrSize)
 
   const details: Array<[string, string, number]> = [
-    ['OPERATOR', data.operator?.trim() ? data.operator : 'â€”', 60],
-    ['SHIFT', data.shift ? `Shift ${data.shift}` : 'â€”', 480],
-    ['LINE', data.line || 'â€”', 60],
-    ['ITEM', data.partNumber || 'â€”', 480],
+    ['OPERATOR', data.operator?.trim() ? data.operator : '—', 60],
+    ['SHIFT', data.shift ? `Shift ${data.shift}` : '—', 480],
+    ['LINE', data.line || '—', 60],
+    ['ITEM', data.partNumber || '—', 480],
     ['QUANTITY', `${data.quantity} pcs`, 60],
-    ['STORE LOC', data.storeLocation || 'â€”', 480],
+    ['STORE LOC', data.storeLocation || '—', 480],
   ]
   let y = 320
   for (const [label, value, x] of details) {

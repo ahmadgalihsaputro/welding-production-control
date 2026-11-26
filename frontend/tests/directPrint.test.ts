@@ -185,6 +185,15 @@ test('renderer clamps saved layouts before drawing', () => {
   assert.ok(source.includes('clampLabelLayout(layout, HEIGHT)'), 'saved layouts must be clamped, not only edited ones')
 })
 
+test('missing values print a clean em dash placeholder', () => {
+  const source = readFileSync(
+    new URL('../src/lib/kanbanLabelImage.ts', import.meta.url),
+    'utf8',
+  )
+  assert.ok(source.includes("'—'"), 'placeholder must be a real em dash')
+  assert.ok(!source.includes('â€'), 'mojibake must not reach the label')
+})
+
 test('operator preview uses the saved layout that production spool uses', () => {
   const previewSource = readFileSync(
     new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
