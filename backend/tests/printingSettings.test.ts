@@ -133,10 +133,31 @@ test('out-of-range qrY for a short label falls back safely', () => {
     symbology: 'qr',
     dpi: '203',
     printMode: 'thermal_single',
-    labelLayout: { ...defaultLabelLayout, qrY: 900 },
+    labelLayout: { ...defaultLabelLayout, qrY: 1300 },
   })
   assert.deepEqual(result.labelLayout, defaultLabelLayout)
   assert.equal(result.labelSize, '100x150')
+})
+
+test('qrY limit follows the label aspect ratio, not a fixed width', () => {
+  const base = {
+    autoPrint: true,
+    labelSize: '110x80',
+    copies: 1,
+    symbology: 'qr',
+    dpi: '203',
+    printMode: 'a4_4up',
+  }
+  const inRange = readPrintingSettings({
+    ...base,
+    labelLayout: { ...defaultLabelLayout, qrY: 600 },
+  })
+  assert.equal(inRange.labelLayout.qrY, 600)
+  const tooLow = readPrintingSettings({
+    ...base,
+    labelLayout: { ...defaultLabelLayout, qrY: 700 },
+  })
+  assert.equal(tooLow.labelSize, '100x150')
 })
 
 test('fallback label layout is not shared between calls', () => {

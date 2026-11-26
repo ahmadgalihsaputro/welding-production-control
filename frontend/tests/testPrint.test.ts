@@ -15,9 +15,9 @@ test('settings page exposes a leader-only test print action', () => {
   assert.ok(source.includes('QRCodeCanvas'))
 })
 
-test('test print spools the editor layout to the selected device', () => {
+test('test print spools the saved settings to the selected device', () => {
   assert.ok(source.includes('createKanbanLabelPng(kanbanLabelData'))
-  assert.ok(source.includes('current.labelSize'))
+  assert.ok(source.includes('settings.labelSize'))
   assert.ok(source.includes('spoolKanbanLabel(printer.id'))
   assert.ok(source.includes('printer.windowsPrinterName'))
   assert.ok(source.includes('id="print-width"'))
@@ -26,7 +26,13 @@ test('test print spools the editor layout to the selected device', () => {
   assert.ok(source.includes('LABEL_HEIGHT_OPTIONS'))
   assert.ok(source.includes('composeLabelSize(Number(event.target.value), heightValue)'))
   assert.ok(source.includes('composeLabelSize(widthValue, Number(event.target.value))'))
-  assert.ok(source.includes('current.copies'))
+  assert.ok(source.includes('settings.copies'))
+})
+
+test('test print is blocked until pending edits are saved', () => {
+  assert.ok(source.includes('|| !!pending'))
+  assert.ok(source.includes('Simpan pengaturan dulu untuk uji cetak.'))
+  assert.ok(source.includes('!settings || pending'))
 })
 
 test('legacy size components stay selectable', () => {
@@ -40,11 +46,11 @@ test('settings exposes the print mode select', () => {
   assert.ok(source.includes("current?.printMode ?? 'a4_4up'"))
 })
 
-test('test print uses the editor mode and sheet count', () => {
-  assert.ok(source.includes("current.printMode === 'a4_4up'"))
+test('test print uses the saved mode and saved sheet count', () => {
+  assert.ok(source.includes("settings.printMode === 'a4_4up'"))
   assert.ok(source.includes('createA4SheetPng(kanbanLabelData'))
   assert.ok(source.includes('4 label per lembar'))
-  assert.ok(source.includes('current.copies'))
+  assert.ok(source.includes('settings.copies'))
   assert.ok(source.includes('spoolKanbanLabel(printer.id'))
 })
 

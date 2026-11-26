@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
@@ -162,7 +162,7 @@ test('layout inputs and drag funnel through the clamped layout patch helper', ()
   }
 })
 
-test('test print uses the same layout and size as the preview, production uses saved layout', () => {
+test('test print uses the saved layout and size that match the saved preview', () => {
   const settingsSource = readFileSync(
     new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
     'utf8',
@@ -171,8 +171,8 @@ test('test print uses the same layout and size as the preview, production uses s
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)'))
-  assert.ok(settingsSource.includes('createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)'))
+  assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(settingsSource.includes('createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
   assert.ok(queueSource.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
   assert.ok(queueSource.includes('settings.labelLayout'))
 })

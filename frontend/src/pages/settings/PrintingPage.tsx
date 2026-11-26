@@ -199,19 +199,19 @@ export function PrintingPage() {
   }
 
   const handleTestPrint = async (printer: DeviceRecord) => {
-    if (!kanbanLabelData || !current || !testQrCanvasRef.current) return
-    const { width, height } = parseLabelSize(current.labelSize)
+    if (!kanbanLabelData || !settings || pending || !testQrCanvasRef.current) return
+    const { width, height } = parseLabelSize(settings.labelSize)
     setTestingId(printer.id)
     setError('')
     clearNotice()
     try {
-      const pngBase64 = current.printMode === 'a4_4up'
-        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)
-        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, current.labelSize, current.labelLayout)
+      const pngBase64 = settings.printMode === 'a4_4up'
+        ? await createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
+        : await createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)
       await spoolKanbanLabel(printer.id, pngBase64)
-      showNotice(current.printMode === 'a4_4up'
-        ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${current.copies} ${t('lembar', 'sheets')}`
-        : `${printer.windowsPrinterName} · ${width} × ${height} mm · ${current.copies} ${t('salinan', 'copies')}`)
+      showNotice(settings.printMode === 'a4_4up'
+        ? `${printer.windowsPrinterName} · A4 · 4 label per lembar · ${settings.copies} ${t('lembar', 'sheets')}`
+        : `${printer.windowsPrinterName} · ${width} × ${height} mm · ${settings.copies} ${t('salinan', 'copies')}`)
     } catch (testError) {
       setError(describeApiError(testError, t('Uji cetak gagal.', 'Test print failed.')))
     } finally {
@@ -318,6 +318,9 @@ export function PrintingPage() {
           {!hasRole('leader') && (
             <p className="muted small">{t('Uji cetak memakai akun leader.', 'Test print uses a leader account.')}</p>
           )}
+          {pending && (
+            <p className="muted small">{t('Simpan pengaturan dulu untuk uji cetak.', 'Save the settings before a test print.')}</p>
+          )}
           {printers.length === 0 ? (
             <div className="empty-state" style={{ padding: '24px 12px' }}>
               <p>{t('Belum ada printer terdaftar. Tambahkan perangkat bertipe Printer di Device Management.', 'No printers registered. Add a Printer device in Device Management.')}</p>
@@ -380,7 +383,7 @@ export function PrintingPage() {
                       variant="secondary"
                       leftIcon={<Printer size={12} />}
                       loading={testingId === printer.id}
-                      disabled={printer.status !== 'online' || testingId !== null}
+                      disabled={printer.status !== 'online' || testingId !== null || !!pending}
                       onClick={() => void handleTestPrint(printer)}
                       block
                     >

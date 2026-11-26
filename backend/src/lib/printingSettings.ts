@@ -44,8 +44,9 @@ export const printingSettingsSchema = z.object({
   printMode: z.enum(['a4_4up', 'thermal_single']).default('a4_4up'),
   labelLayout: labelLayoutSchema.default(() => ({ ...defaultLabelLayout })),
 }).superRefine((value, ctx) => {
-  // Reference canvas is 900px at 100mm, so label height in px is heightMm * 9.
-  const maxY = Number(value.labelSize.split('x')[1]) * 9
+  // Reference canvas is 900px wide; label height in px is 900 * heightMm / widthMm.
+  const [widthMm, heightMm] = value.labelSize.split('x').map(Number)
+  const maxY = Math.round(900 * heightMm / widthMm)
   if (value.labelLayout.qrY > maxY) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
