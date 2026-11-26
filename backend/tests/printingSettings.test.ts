@@ -3,6 +3,18 @@ import { test } from 'node:test'
 import { defaultLabelLayout, readPrintingSettings } from '../src/lib/printingSettings'
 import { paperSizeFor } from '../src/lib/printSpool'
 
+test('default label layout uses a small QR on the right', () => {
+  assert.deepEqual(defaultLabelLayout, {
+    qrX: 640,
+    qrY: 60,
+    qrSize: 200,
+    fontFamily: 'sans-serif',
+    fontSize: 28,
+    letterSpacing: 0,
+    lineSpacing: 74,
+  })
+})
+
 test('falls back to default printing settings', () => {
   assert.deepEqual(readPrintingSettings(null), {
     autoPrint: true,
@@ -90,7 +102,7 @@ test('fallback label layout is not shared between calls', () => {
   assert.notEqual(first.labelLayout, second.labelLayout)
   first.labelLayout.qrX = 123
   assert.equal(second.labelLayout.qrX, defaultLabelLayout.qrX)
-  assert.equal(defaultLabelLayout.qrX, 480)
+  assert.equal(defaultLabelLayout.qrX, 640)
 })
 
 test('maps label sizes to hundredths of an inch', () => {

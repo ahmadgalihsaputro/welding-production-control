@@ -11,9 +11,9 @@ export interface LabelLayout {
 }
 
 export const DEFAULT_LABEL_LAYOUT: LabelLayout = {
-  qrX: 480,
-  qrY: 390,
-  qrSize: 380,
+  qrX: 640,
+  qrY: 60,
+  qrSize: 200,
   fontFamily: 'sans-serif',
   fontSize: 28,
   letterSpacing: 0,

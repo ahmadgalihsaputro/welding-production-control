@@ -8,6 +8,12 @@ import {
   fontPx,
 } from '../src/lib/kanbanLabelLayout'
 
+test('new default places a small QR on the right', () => {
+  assert.equal(DEFAULT_LABEL_LAYOUT.qrX, 640)
+  assert.equal(DEFAULT_LABEL_LAYOUT.qrY, 60)
+  assert.equal(DEFAULT_LABEL_LAYOUT.qrSize, 200)
+})
+
 test('clamps layout into label bounds', () => {
   const result = clampLabelLayout(
     { ...DEFAULT_LABEL_LAYOUT, qrX: 900, qrY: 2000, qrSize: 900, fontSize: 999 },
