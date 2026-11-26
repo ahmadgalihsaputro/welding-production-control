@@ -72,6 +72,15 @@ test('printer action buttons have a spaced wrapper', () => {
   assert.ok(css.includes('.device-card__actions {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;'))
 })
 
+test('printer card pins action buttons to a common baseline', () => {
+  const css = readFileSync(
+    new URL('../src/styles/pages.css', import.meta.url),
+    'utf8',
+  ).replace(/\r\n/g, '\n')
+  assert.ok(css.includes('.device-card {\n  display: flex;\n  flex-direction: column;'))
+  assert.ok(css.includes('.device-card__actions {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  margin-top: auto;\n  padding-top: 10px;'))
+})
+
 test('test print button is disabled for offline printers', () => {
   assert.ok(source.includes("printer.status !== 'online'"))
 })

@@ -1876,6 +1876,8 @@
 }
 
 .device-card {
+  display: flex;
+  flex-direction: column;
   padding: 15px;
   border-radius: 16px;
   background: var(--inset-bg);
@@ -1938,7 +1940,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: auto;
+  padding-top: 10px;
 }
 
 .pairing-code {
