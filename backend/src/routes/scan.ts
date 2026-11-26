@@ -5,7 +5,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import {
   createProductionScanRequest,
   createSupplierQueueRequest,
-  getKanbanPartType,
+  resolveKanbanScanCode,
   scopedIdempotencyKey,
   splitScanCode,
 } from '../lib/scan.js'
@@ -80,13 +80,17 @@ router.post(
     })
 
     const actor = { name: req.user!.name }
-    const partType = getKanbanPartType(scanned.code)
+    const resolved = await resolveKanbanScanCode(scanned.code)
+    if (resolved.error) {
+      return res.status(409).json({ message: resolved.error })
+    }
+    const partType = resolved.partType
     const authorization = authorizeScanRole(req.user!.role, partType)
     if (!authorization.ok) {
       return res.status(authorization.status).json({ message: authorization.message })
     }
     if (partType) {
-      const result = await createProductionScanRequest(scanned.code, actor)
+      const result = await createProductionScanRequest(resolved.code, actor)
       if (!result.ok) return res.status(result.status).json({ message: result.message })
       return res.status(201).json({
         destination: partType === 'Assy' ? 'assy' : 'sub-assy',

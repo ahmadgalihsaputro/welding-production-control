@@ -117,6 +117,45 @@ export function selectKanbanCode(
   return null
 }
 
+export interface ResolvedScanCode {
+  partType: 'Assy' | 'Sub_Assy' | null
+  code: string
+  error?: string
+}
+
+export async function resolveKanbanScanCode(rawCode: string): Promise<ResolvedScanCode> {
+  const code = rawCode.trim()
+  const jsonPartType = getKanbanPartType(code)
+  if (jsonPartType) return { partType: jsonPartType, code }
+
+  const partNumber = code.toUpperCase()
+  const part = await prisma.productionPart.findUnique({ where: { partNumber } })
+  if (!part || part.status !== 'active' || (part.type !== 'Assy' && part.type !== 'Sub_Assy')) {
+    return { partType: null, code }
+  }
+
+  const [boxes, configs, requests] = await Promise.all([
+    prisma.completedBox.findMany({ where: { partNumber }, orderBy: { completedAt: 'asc' } }),
+    prisma.kanbanPartConfig.findMany({ where: { partNumber } }),
+    prisma.productionRequest.findMany({ where: { partNumber }, select: { barcodePayload: true } }),
+  ])
+  const configsByModel = new Map<string, KanbanConfigRef>(
+    configs.map((config) => [config.model.toUpperCase(), config]),
+  )
+  const usedPayloads = new Set(
+    requests
+      .map((request) => request.barcodePayload)
+      .filter((payload): payload is string => Boolean(payload)),
+  )
+  const selected = selectKanbanCode(boxes, usedPayloads, part, configsByModel)
+  if (selected) return { partType: part.type, code: selected }
+  return {
+    partType: part.type,
+    code,
+    error: `Tidak ada box Kanban untuk ${partNumber} yang siap discan.`,
+  }
+}
+
 export async function createProductionScanRequest(
   code: string,
   actor: ScanActor,
