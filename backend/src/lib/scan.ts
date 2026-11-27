@@ -43,6 +43,21 @@ export function scopedIdempotencyKey(
     .digest('hex')
 }
 
+export function deriveHidIdempotencyKey(input: {
+  actorId: string
+  pairingCode: string | null
+  code: string
+  now: number
+  bucketMs?: number
+}): string {
+  const bucketMs = input.bucketMs ?? 2000
+  return createHash('sha256')
+    .update(
+      `${input.actorId}\n${input.pairingCode ?? ''}\n${input.code.trim().toUpperCase()}\n${Math.floor(input.now / bucketMs)}`,
+    )
+    .digest('hex')
+}
+
 // Scanner HID mengirim kode pairing sebagai prefix tiap hasil scan: SCN-XXXXXXXX|<barcode>
 const scanPrefixPattern = /^(SCN-[A-Z0-9-]+)\s*\|/
 
