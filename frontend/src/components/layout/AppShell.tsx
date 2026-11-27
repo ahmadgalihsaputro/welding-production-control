@@ -87,18 +87,17 @@ export function AppShell() {
         <ModuleTabs />
         {feedback && (
           <div className="scan-feedback">
-            {feedback.tone === 'success' ? (
-              <div role="status" aria-live="polite">
-                <Callout tone="success">{feedback.message}</Callout>
-              </div>
-            ) : (
-              <Callout tone="danger" title="Scan gagal">
+            <div
+              role={feedback.tone === 'success' ? 'status' : undefined}
+              aria-live={feedback.tone === 'success' ? 'polite' : 'assertive'}
+            >
+              <Callout tone={feedback.tone} title={feedback.tone === 'danger' ? 'Scan gagal' : undefined}>
                 {feedback.message}{' '}
                 <button type="button" onClick={clearFeedback} aria-label="Tutup notifikasi scan">
                   Tutup
                 </button>
               </Callout>
-            )}
+            </div>
           </div>
         )}
         <Outlet />

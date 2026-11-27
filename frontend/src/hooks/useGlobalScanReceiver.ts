@@ -2,15 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeApiError } from '../lib/api'
 import { scanKanban } from '../lib/inventoryApi'
 import { createScanDedupe } from '../lib/scanDedupe'
+import { describeScanError } from '../lib/scanFeedback'
 import { createHidScanner } from '../lib/scannerHid'
+import { captureInputSnapshot, type InputSnapshot } from '../lib/scannerInputSnapshot'
 
 export interface ScanFeedback {
   tone: 'success' | 'danger'
   message: string
-}
-
-interface ScanSnapshot {
-  restore(): void
 }
 
 export function useGlobalScanReceiver(): {
@@ -20,29 +18,12 @@ export function useGlobalScanReceiver(): {
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null)
   const busyRef = useRef(false)
   const dedupeRef = useRef(createScanDedupe())
-  const snapshotRef = useRef<ScanSnapshot | null>(null)
+  const snapshotRef = useRef<InputSnapshot | null>(null)
 
   const clearFeedback = useCallback(() => setFeedback(null), [])
 
-  const captureSnapshot = useCallback(() => {
-    const active = document.activeElement
-    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
-      snapshotRef.current = null
-      return
-    }
-    const { value, selectionStart, selectionEnd } = active
-    snapshotRef.current = {
-      restore() {
-        active.value = value
-        if (selectionStart !== null && selectionEnd !== null) {
-          active.setSelectionRange(selectionStart, selectionEnd)
-        }
-      },
-    }
-  }, [])
-
-  const restoreSnapshot = useCallback(() => {
-    snapshotRef.current?.restore()
+  const finishSnapshot = useCallback((committed: boolean) => {
+    if (committed) snapshotRef.current?.restore()
     snapshotRef.current = null
   }, [])
 
@@ -65,9 +46,10 @@ export function useGlobalScanReceiver(): {
         message: `${result.request.partNumber}${label} masuk ${destination} via ${result.device} (${result.request.code}).`,
       })
     } catch (error) {
+      const fallback = describeApiError(error, 'Scan kanban gagal disimpan.')
       setFeedback({
         tone: 'danger',
-        message: describeApiError(error, 'Scan kanban gagal disimpan.'),
+        message: describeScanError(error, fallback),
       })
     } finally {
       busyRef.current = false
@@ -79,8 +61,10 @@ export function useGlobalScanReceiver(): {
       onScan(raw) {
         void handleScan(raw)
       },
-      onCandidateStart: captureSnapshot,
-      onCandidateEnd: restoreSnapshot,
+      onCandidateStart() {
+        snapshotRef.current = captureInputSnapshot(document.activeElement)
+      },
+      onCandidateEnd: finishSnapshot,
     })
     const onKeyDown = (event: KeyboardEvent) => scanner.handleKeyDown(event)
     window.addEventListener('keydown', onKeyDown, true)
@@ -88,7 +72,7 @@ export function useGlobalScanReceiver(): {
       window.removeEventListener('keydown', onKeyDown, true)
       scanner.reset()
     }
-  }, [captureSnapshot, handleScan, restoreSnapshot])
+  }, [finishSnapshot, handleScan])
 
   return { feedback, clearFeedback }
 }

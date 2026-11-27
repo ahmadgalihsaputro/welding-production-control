@@ -24,12 +24,12 @@ test('fast prefix and Enter emits one scan', () => {
   preventCount = 0
   stopCount = 0
   const scans: string[] = []
-  const starts: boolean[] = []
+  const starts: string[] = []
   const ends: boolean[] = []
   const scanner = createHidScanner({
     now: () => 1000,
     onScan: (code) => scans.push(code),
-    onCandidateStart: () => starts.push(true),
+    onCandidateStart: () => starts.push('start'),
     onCandidateEnd: (committed) => ends.push(committed),
   })
 
@@ -37,7 +37,7 @@ test('fast prefix and Enter emits one scan', () => {
   scanner.handleKeyDown(key('Enter'))
 
   assert.deepEqual(scans, ['SCN-D5885F64|PN-'])
-  assert.equal(starts.length, 1)
+  assert.deepEqual(starts, ['start'])
   assert.deepEqual(ends, [true])
   assert.ok(preventCount > 0)
   assert.ok(stopCount > 0)
@@ -67,14 +67,12 @@ test('slow characters do not scan', () => {
 test('Enter without prefix does not scan', () => {
   preventCount = 0
   stopCount = 0
-  let starts = 0
+  const starts: string[] = []
   const scans: string[] = []
   const scanner = createHidScanner({
     now: () => 1000,
     onScan: (code) => scans.push(code),
-    onCandidateStart: () => {
-      starts += 1
-    },
+    onCandidateStart: () => starts.push('start'),
     onCandidateEnd: () => {},
   })
 
@@ -82,7 +80,7 @@ test('Enter without prefix does not scan', () => {
   scanner.handleKeyDown(key('Enter'))
 
   assert.deepEqual(scans, [])
-  assert.equal(starts, 0)
+  assert.deepEqual(starts, [])
 })
 
 test('IME and modifier events are ignored', () => {
@@ -129,7 +127,7 @@ test('idle resets candidate', () => {
     onCandidateEnd: (committed) => ends.push(committed),
   })
 
-  for (const character of 'SCN-') {
+  for (const character of 'SCN') {
     scanner.handleKeyDown(key(character))
     now += 1
   }
@@ -156,9 +154,53 @@ test('aborted candidate reports false', () => {
     onCandidateEnd: (committed) => ends.push(committed),
   })
 
-  for (const character of 'SCN-') scanner.handleKeyDown(key(character))
+  for (const character of 'SCN') scanner.handleKeyDown(key(character))
   scanner.handleKeyDown(key('Escape'))
 
   assert.deepEqual(scans, [])
-  assert.ok(ends.includes(false))
+  assert.deepEqual(ends, [false])
+})
+
+test('non-viable continuation discards candidate', () => {
+  preventCount = 0
+  stopCount = 0
+  const scans: string[] = []
+  const ends: boolean[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: (committed) => ends.push(committed),
+  })
+
+  for (const character of 'SCN') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('x'))
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, [])
+  assert.deepEqual(ends, [false])
+})
+
+test('prefix completion restores snapshot before payload is buffered', () => {
+  preventCount = 0
+  stopCount = 0
+  const events: string[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: () => events.push('scan'),
+    onCandidateStart: () => events.push('start'),
+    onCandidateEnd: (committed) => events.push(committed ? 'restore' : 'discard'),
+  })
+
+  for (const character of 'SCN') scanner.handleKeyDown(key(character))
+  assert.deepEqual(events, ['start'])
+  assert.equal(preventCount, 0)
+
+  scanner.handleKeyDown(key('-'))
+  assert.deepEqual(events, ['start', 'restore'])
+  assert.equal(preventCount, 1)
+
+  for (const character of 'D5885F64|PN-') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Enter'))
+  assert.deepEqual(events, ['start', 'restore', 'scan'])
 })

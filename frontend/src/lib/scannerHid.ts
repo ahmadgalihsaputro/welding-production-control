@@ -38,19 +38,27 @@ function isViable(buffer: string): boolean {
 export function createHidScanner(options: HidScannerOptions): HidScanner {
   const now = options.now ?? (() => Date.now())
   let buffer = ''
-  let started = false
+  let provisional = false
+  let committed = false
   let lastAt: number | null = null
 
   function clear(): void {
     buffer = ''
-    started = false
+    provisional = false
+    committed = false
     lastAt = null
   }
 
   function abort(): void {
-    const wasStarted = started
+    const hadSnapshot = provisional
     clear()
-    if (wasStarted) options.onCandidateEnd(false)
+    if (hadSnapshot) options.onCandidateEnd(false)
+  }
+
+  function commitPrefix(): void {
+    provisional = false
+    committed = true
+    options.onCandidateEnd(true)
   }
 
   return {
@@ -62,7 +70,7 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
         event.altKey ||
         event.metaKey
       ) {
-        if (started) abort()
+        if (provisional || committed) abort()
         return
       }
 
@@ -72,7 +80,7 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
       if (event.key === SCAN_TERMINATOR) {
         const inTime = lastAt === null || current - lastAt <= HID_INTER_KEY_MS
         if (
-          started &&
+          committed &&
           inTime &&
           SCAN_PREFIX_PATTERN.test(buffer) &&
           buffer.length >= HID_MIN_CODE_LENGTH
@@ -81,19 +89,15 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
           event.stopPropagation()
           const code = buffer
           clear()
-          options.onCandidateEnd(true)
           options.onScan(code)
-        } else if (started) {
-          abort()
+          return
         }
+        abort()
         return
       }
 
       if (event.key.length !== 1) {
-        if (started) {
-          event.preventDefault()
-          abort()
-        }
+        if (provisional || committed) abort()
         return
       }
 
@@ -101,18 +105,19 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
 
       const next = buffer + event.key
       if (!isViable(next)) {
-        clear()
+        abort()
         lastAt = current
         return
       }
 
       buffer = next
       lastAt = current
-      if (!started && buffer.startsWith('SCN-')) {
-        started = true
+      if (!provisional && !committed && next === 'S') {
+        provisional = true
         options.onCandidateStart()
       }
-      if (started) event.preventDefault()
+      if (!committed && next === 'SCN-') commitPrefix()
+      if (committed) event.preventDefault()
       if (buffer.length > HID_MAX_CODE_LENGTH) abort()
     },
     reset: clear,

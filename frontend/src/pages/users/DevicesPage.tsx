@@ -183,10 +183,10 @@ export function DevicesPage() {
     const nextStatus: DeviceRecord['status'] = device.status === 'online' ? 'offline' : 'online'
     const confirmed = await confirm({
       title: nextStatus === 'online'
-        ? t('Hubungkan device?', 'Connect device?')
-        : t('Putuskan device?', 'Disconnect device?'),
-      message: `${nextStatus === 'online' ? t('Hubungkan', 'Connect') : t('Putuskan', 'Disconnect')} ${device.name}? ${t('Status koneksi akan diperbarui di database.', 'The connection status will be updated in the database.')}`,
-      confirmLabel: nextStatus === 'online' ? t('Hubungkan', 'Connect') : t('Putuskan', 'Disconnect'),
+        ? t('Aktifkan device?', 'Activate device?')
+        : t('Nonaktifkan device?', 'Deactivate device?'),
+      message: `${nextStatus === 'online' ? t('Aktifkan', 'Activate') : t('Nonaktifkan', 'Deactivate')} ${device.name}? ${t('Status administratif akan diperbarui di database.', 'The administrative status will be updated in the database.')}`,
+      confirmLabel: nextStatus === 'online' ? t('Aktifkan', 'Activate') : t('Nonaktifkan', 'Deactivate'),
       tone: nextStatus === 'online' ? 'primary' : 'danger',
     })
     if (!confirmed) return
@@ -195,7 +195,7 @@ export function DevicesPage() {
     setNotice('')
     try {
       await updateDevice(device.id, { status: nextStatus })
-      setNotice(`${device.name} ${nextStatus === 'online' ? t('dihubungkan', 'connected') : t('diputuskan', 'disconnected')}.`)
+      setNotice(`${device.name} ${nextStatus === 'online' ? t('diaktifkan', 'activated') : t('dinonaktifkan', 'deactivated')}.`)
       await loadData()
     } catch (statusError) {
       setError(describeApiError(statusError, t('Status device gagal diubah.', 'Failed to change device status.')))
@@ -356,7 +356,7 @@ export function DevicesPage() {
       <Callout tone="info" title={t('Cara pairing scanner', 'Scanner pairing')}>
         {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
         <span className="mono">SCN-XXXXXXXX|</span>
-        {t('). Status online hanya membuka penerimaan. `Terakhir aktif` adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. `Last seen` is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
+        {t('). Status online hanya membuka penerimaan. Terakhir aktif adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. Last seen is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
       </Callout>
 
       <section className="card">

@@ -14,10 +14,10 @@ export function createScanDedupe(
     shouldIgnore(code) {
       const normalized = code.trim().toUpperCase()
       const current = now()
-      const duplicate = normalized === lastCode && current - lastAt < windowMs
+      if (normalized === lastCode && current - lastAt < windowMs) return true
       lastCode = normalized
       lastAt = current
-      return duplicate
+      return false
     },
     reset() {
       lastCode = null

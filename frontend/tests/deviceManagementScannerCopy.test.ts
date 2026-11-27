@@ -14,6 +14,17 @@ test('scanner status action is activation, not a connection claim', () => {
   assert.ok(devicesPage.includes('lastSeen'))
 })
 
+test('all device status copy uses activation language', () => {
+  assert.ok(!devicesPage.includes('Hubungkan device?'))
+  assert.ok(!devicesPage.includes('Putuskan device?'))
+  assert.ok(!devicesPage.includes('Status koneksi akan diperbarui di database.'))
+  assert.ok(!devicesPage.includes('dihubungkan'))
+  assert.ok(!devicesPage.includes('diputuskan'))
+  assert.ok(devicesPage.includes('diaktifkan'))
+  assert.ok(devicesPage.includes('dinonaktifkan'))
+  assert.ok(!devicesPage.includes('`Terakhir aktif`'))
+})
+
 test('documentation does not claim login-free scanning', () => {
   assert.ok(!devicesPage.includes('tanpa login'))
   assert.ok(!backendReadme.includes('tanpa login'))
