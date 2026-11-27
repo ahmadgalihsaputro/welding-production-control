@@ -42,13 +42,11 @@ export function createScanAuth(deps: ScanAuthDeps) {
         settled = true
         resolve(ok)
       }
-      deps.authenticateUser(req, res, () => settle(true))
-      if (req.user) {
-        settle(true)
-        return
-      }
+      const fail = (): void => settle(false)
       const resLike = res as unknown as { on?: (event: string, listener: () => void) => void }
-      resLike.on?.('finish', () => settle(false))
+      resLike.on?.('finish', fail)
+      deps.authenticateUser(req, res, () => settle(true))
+      if (req.user) settle(true)
     })
 
   const handler = async (req: ScanRequest, res: unknown, next: () => void): Promise<void> => {

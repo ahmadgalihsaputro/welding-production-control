@@ -95,3 +95,36 @@ test('JWT mode keeps user identity and resolves prefix device for lastSeen', asy
   assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
   assert.equal(req.scanPrincipal?.source, 'hid')
 })
+
+test('async authenticate next path resolves user principal once', async () => {
+  let authNextCalls = 0
+  let roleCalls = 0
+  let handlerNextCalls = 0
+  const middleware = createScanAuth({
+    authenticateUser: (req, _res, next) => {
+      setImmediate(() => {
+        req.user = { id: 'user-2', name: 'Operator', role: 'operator_assy' }
+        authNextCalls += 1
+        next()
+      })
+    },
+    requireScanRole: () => { roleCalls += 1 },
+    findDeviceByPairingCode: async () => ({
+      id: 'device-1', name: 'Scanner HP', type: 'Scanner',
+      pairingCode: 'SCN-D5885F64', status: 'online',
+    }),
+  })
+  const req = {
+    headers: { authorization: 'Bearer valid' },
+    body: { code: 'SCN-D5885F64|5220BA42' },
+  }
+  const next = () => { handlerNextCalls += 1 }
+  middleware(req, createFakeRes(), next)
+  await flush()
+  assert.equal(authNextCalls, 1)
+  assert.equal(roleCalls, 1)
+  assert.equal(handlerNextCalls, 1)
+  assert.equal(req.scanPrincipal?.kind, 'user')
+  assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
+  assert.equal(req.scanPrincipal?.source, 'hid')
+})
