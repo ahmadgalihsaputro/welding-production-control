@@ -64,3 +64,25 @@ test('/pending uses authoritative scan pending counts', () => {
   const pendingBlock = source.slice(source.indexOf("router.get('/pending'"), source.indexOf('router.post('))
   assert.ok(pendingBlock.includes('getScanPendingCounts'), '/pending must use getScanPendingCounts')
 })
+
+test('/events heartbeat write is guarded and cleans up on failure', () => {
+  const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
+  const hbAt = eventsBlock.indexOf('setInterval')
+  const hb = eventsBlock.slice(hbAt, eventsBlock.indexOf('25_000', hbAt))
+  assert.ok(hb.includes("res.write(': heartbeat\\n\\n')"), 'heartbeat must write : heartbeat')
+  assert.ok(hb.includes('try'), 'heartbeat write must be guarded')
+  assert.ok(hb.includes('catch'), 'heartbeat write must be guarded')
+  assert.ok(hb.includes('clearInterval(heartbeat)'), 'heartbeat failure must clear the interval')
+  assert.ok(hb.includes('unsubscribe()'), 'heartbeat failure must unsubscribe')
+})
+
+test('/events snapshot failure writes SSE error frame and ends without next(error)', () => {
+  const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
+  const catchAt = eventsBlock.lastIndexOf('catch')
+  assert.ok(catchAt > -1, '/events must have a snapshot catch')
+  const catchBlock = eventsBlock.slice(catchAt)
+  assert.ok(catchBlock.includes("encodeSseFrame('error'"), '/events catch must write an SSE error frame')
+  assert.ok(catchBlock.includes('Snapshot tidak tersedia.'), '/events catch must use a generic message')
+  assert.ok(catchBlock.includes('res.end()'), '/events catch must end the stream')
+  assert.ok(!eventsBlock.includes('next(error)'), '/events must not call next(error)')
+})

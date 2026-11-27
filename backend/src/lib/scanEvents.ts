@@ -22,7 +22,15 @@ class ScanEventBus extends EventEmitter {
   }
 
   publish(event: ScanEvent): void {
-    this.emit('scan', event)
+    // Iterate a snapshot; a throwing listener must not block other listeners.
+    const listeners = this.listeners('scan') as ScanEventListener[]
+    for (const listener of listeners) {
+      try {
+        listener(event)
+      } catch {
+        // A throwing listener is isolated; delivery continues.
+      }
+    }
   }
 }
 

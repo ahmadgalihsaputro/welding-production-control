@@ -30,7 +30,7 @@ router.get('/devices', authenticate, requireRole('leader', 'admin'), async (_req
   }
 })
 
-router.get('/events', authenticate, async (req, res, next) => {
+router.get('/events', authenticate, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream')
   res.setHeader('Cache-Control', 'no-cache')
   res.setHeader('Connection', 'keep-alive')
@@ -48,7 +48,12 @@ router.get('/events', authenticate, async (req, res, next) => {
   })
 
   const heartbeat = setInterval(() => {
-    res.write(': heartbeat\n\n')
+    try {
+      res.write(': heartbeat\n\n')
+    } catch {
+      clearInterval(heartbeat)
+      unsubscribe()
+    }
   }, 25_000)
 
   req.on('close', () => {
@@ -64,8 +69,10 @@ router.get('/events', authenticate, async (req, res, next) => {
     }
     buffered.length = 0
     snapshotSent = true
-  } catch (error) {
-    next(error)
+  } catch {
+    // SSE headers are already sent; emit a generic error frame, leak nothing.
+    res.write(encodeSseFrame('error', { message: 'Snapshot tidak tersedia.' }))
+    res.end()
   }
 })
 

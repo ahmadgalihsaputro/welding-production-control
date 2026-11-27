@@ -48,3 +48,19 @@ test('throwing subscriber does not make publishScanEvent throw', () => {
     off()
   }
 })
+
+test('throwing listener does not block delivery to other listeners', () => {
+  const seen: ScanEvent[] = []
+  const offThrowing = scanEventBus.subscribe(() => {
+    throw new Error('listener boom')
+  })
+  const offCollecting = scanEventBus.subscribe((event) => seen.push(event))
+  const event = makeEvent()
+  try {
+    assert.doesNotThrow(() => publishScanEvent(event))
+    assert.deepEqual(seen, [event])
+  } finally {
+    offThrowing()
+    offCollecting()
+  }
+})
