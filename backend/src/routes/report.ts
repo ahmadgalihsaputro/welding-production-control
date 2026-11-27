@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
-import { authenticate, requireRole } from '../middleware/auth.js'
+import { deleteLedgerTransaction, LedgerDeletionError } from '../lib/ledgerDeletion.js'
+import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
 
 const router = Router()
 
@@ -169,6 +170,18 @@ router.get('/transactions', async (req, res, next) => {
     })
     res.json(items)
   } catch (error) {
+    next(error)
+  }
+})
+
+router.delete('/transactions/:id', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await deleteLedgerTransaction(prisma, String(req.params.id), req.user!.name)
+    res.json(result)
+  } catch (error) {
+    if (error instanceof LedgerDeletionError) {
+      return res.status(error.status).json({ message: error.message })
+    }
     next(error)
   }
 })
