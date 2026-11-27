@@ -45,7 +45,7 @@ export interface ScanProcessDeps {
   authorize(principal: ScanPrincipal, partType: string | null): { ok: boolean; status?: number; message?: string }
   createProduction(code: string, actor: ScanActor): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
   findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>
-  createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
+  createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string; replayed?: boolean } } | { ok: false; status: number; message: string }>
   audit(actor: ScanActor, detail: string): Promise<void>
   publish(event: ScanEvent): void
 }
@@ -109,7 +109,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   }
 
   if (resolved.partType) {
-    const result = await deps.createProduction(split.code, actor)
+    const result = await deps.createProduction(resolved.code, actor)
     if (!result.ok) {
       return { ok: false, status: result.status, message: result.message }
     }
@@ -147,6 +147,10 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   const result = await deps.createSupplier(split.code, actor, idempotencyKey)
   if (!result.ok) {
     return { ok: false, status: result.status, message: result.message }
+  }
+  // A concurrent retry can win the unique insert; its row already exists, so do not publish again.
+  if (result.value.replayed) {
+    return { ok: true, status: 201, destination: 'supplier', device: input.deviceName, request: result.value }
   }
   const event: ScanEvent = {
     destination: 'supplier',

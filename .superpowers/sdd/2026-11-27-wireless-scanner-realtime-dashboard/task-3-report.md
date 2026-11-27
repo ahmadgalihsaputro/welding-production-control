@@ -123,3 +123,48 @@ Result:
 - No remaining duplicate-audit concern for default deps: each successful production or supplier scan now produces exactly one audit row, written by the helper transaction.
 - The regression test patches the Prisma delegate directly rather than injecting deps; it restores the original in `finally`, but a future concurrent test touching `auditLog.create` in the same process could interfere.
 - `defaultScanProcessDeps.audit` now ignores its arguments; if a future scan path is added without a helper-level audit write, the default path will silently write nothing. Keep helper-level audit writes mandatory for new scan branches.
+
+## Fix round 1
+
+Fixed the task review findings. TDD order: failing tests first, then implementation.
+
+### RED
+
+Focused command (from `backend/`):
+
+```powershell
+npx --no-install tsx --test tests/scanProcess.test.ts tests/qrPartNumberScan.test.ts
+```
+
+New tests failed before the fix:
+
+- `production scan creates from the resolved kanban payload, not the raw input`: `actual: '5220BA42'`, `expected: 'KANBAN-JSON'`. `processScanRequest` passed `split.code` to `createProduction`.
+- `supplier race replay does not audit or publish`: `actual: 1`, `expected: 0` audit calls. The unique-violation replay path was treated as a fresh create.
+- `scan processor uses the resolved code and resolves before authorization`: source assertion `actual: false`. `scanProcess.ts` still contained `deps.createProduction(split.code, actor)`.
+- `supplier helper marks both existing-row replay paths`: source assertion `actual: false`. `scan.ts` had no `replayed: true` marks.
+
+### GREEN
+
+Same focused command after the fix: `ℹ tests 17`, `ℹ pass 17`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`.
+
+### Full suite and typecheck
+
+- Full suite (from `backend/`): `npx --no-install tsx --test tests/*.test.ts` -> `ℹ tests 145`, `ℹ pass 145`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ skipped 0`.
+- Typecheck (from `backend/`): `npm run typecheck` (`tsc --noEmit -p tsconfig.json`) exited 0, no diagnostics.
+
+### Files changed
+
+- `backend/src/lib/scanProcess.ts`: production branch now calls `deps.createProduction(resolved.code, actor)`, so plain part-number QR scans use the resolved canonical Kanban JSON. `ScanProcessDeps.createSupplier` success value type extended with `replayed?: boolean`; a replayed result returns 201 without audit or publish.
+- `backend/src/lib/scan.ts`: `createSupplierQueueRequest` success value type extended with `replayed?: boolean`; both existing-row returns (pre-check and unique violation) set `replayed: true`.
+- `backend/tests/scanProcess.test.ts`: added the resolved-code production test and the supplier race replay test.
+- `backend/tests/qrPartNumberScan.test.ts`: restored source coverage for `deps.createProduction(resolved.code, actor)`, resolve-before-authorize order, and two `replayed: true` marks in `scan.ts`.
+
+### Report corrections
+
+- The earlier self-review claim "Supplier replay returns 201 ok without audit or publish" was only true for the processor pre-check (`findSupplierByKey`). The helper unique-violation replay path returned an existing row that the processor treated as fresh, so it could audit and publish twice. Fixed in this round.
+- The earlier report did not state which code the production branch forwarded to `createProduction`. It forwarded `split.code`, so plain part-number QR resolution replaced the payload in `resolved.code` but the canonical Kanban JSON was discarded. Fixed in this round.
+
+### Concerns, if any
+
+- None blocking. `findSupplierByKey` pre-check and helper replay both skip audit and publish now; the helper row is already audited by the original create transaction.
+

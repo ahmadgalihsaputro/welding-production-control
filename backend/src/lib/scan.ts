@@ -329,10 +329,10 @@ export async function createSupplierQueueRequest(
   actor: ScanActor,
   note?: string,
   idempotencyKey?: string,
-): Promise<ScanResult<{ id: string; code: string; partNumber: string; pcsPerBox: number; line: string | null }>> {
+): Promise<ScanResult<{ id: string; code: string; partNumber: string; pcsPerBox: number; line: string | null; replayed?: boolean }>> {
   if (idempotencyKey) {
     const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey } })
-    if (existing) return { ok: true, value: existing }
+    if (existing) return { ok: true, value: { ...existing, replayed: true } }
   }
   const trimmed = code.trim()
   let partNumber = trimmed.toUpperCase()
@@ -406,7 +406,7 @@ export async function createSupplierQueueRequest(
   } catch (error) {
     if (idempotencyKey && isUniqueViolation(error)) {
       const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey } })
-      if (existing) return { ok: true, value: existing }
+      if (existing) return { ok: true, value: { ...existing, replayed: true } }
     }
     if (error instanceof Error && /stok/i.test(error.message)) {
       return { ok: false, status: 409, message: error.message }

@@ -82,6 +82,37 @@ test('supplier replay does not publish', async () => {
   assert.deepEqual(published, [])
 })
 
+test('production scan creates from the resolved kanban payload, not the raw input', async () => {
+  let received = ''
+  const outcome = await processScanRequest(baseInput, {
+    ...fakeDeps,
+    resolveCode: async () => ({ code: 'KANBAN-JSON', partType: 'Assy' }),
+    createProduction: async (code) => {
+      received = code
+      return createdProduction
+    },
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(received, 'KANBAN-JSON')
+})
+
+test('supplier race replay does not audit or publish', async () => {
+  const published: ScanEvent[] = []
+  let audits = 0
+  const outcome = await processScanRequest(supplierInput, {
+    ...fakeDeps,
+    resolveCode: async (code) => ({ code, partType: null }),
+    findSupplierByKey: async () => null,
+    createSupplier: async () => ({ ok: true, value: { code: 'SQ-RACE', partNumber: '5220BA42', replayed: true } }),
+    audit: async () => { audits += 1 },
+    publish: (event) => published.push(event),
+  })
+  assert.ok(outcome.ok)
+  assert.equal(outcome.status, 201)
+  assert.equal(audits, 0)
+  assert.deepEqual(published, [])
+})
+
 test('audit detail carries device id and derived source', async () => {
   const seen: string[] = []
   await processScanRequest(baseInput, {

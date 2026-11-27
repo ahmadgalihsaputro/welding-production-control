@@ -113,6 +113,17 @@ test('plain part number that is not an active production part stays a supplier c
   assert.equal(result.error, undefined)
 })
 
+test('scan processor uses the resolved code and resolves before authorization', () => {
+  const process = readFileSync(new URL('../src/lib/scanProcess.ts', import.meta.url), 'utf8')
+  assert.ok(process.includes('deps.createProduction(resolved.code, actor)'))
+  assert.ok(process.indexOf('deps.resolveCode(') < process.indexOf('deps.authorize('))
+})
+
+test('supplier helper marks both existing-row replay paths', () => {
+  const lib = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
+  assert.ok((lib.match(/replayed: true/g) ?? []).length >= 2)
+})
+
 test('scan route resolves the code before role authorization', () => {
   const source = readFileSync(new URL('../src/routes/scan.ts', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
