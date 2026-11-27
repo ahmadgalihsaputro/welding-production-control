@@ -55,6 +55,7 @@ test('device mode resolves an online Scanner', async () => {
   await flush()
   assert.equal(req.scanPrincipal?.kind, 'device')
   assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
+  assert.equal(req.scanDeviceName, 'Scanner HP')
 })
 
 test('conflicting pairing is rejected before device lookup', async () => {
@@ -94,6 +95,26 @@ test('JWT mode keeps user identity and resolves prefix device for lastSeen', asy
   assert.equal(req.scanPrincipal?.kind, 'user')
   assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
   assert.equal(req.scanPrincipal?.source, 'hid')
+  assert.equal(req.scanDeviceName, 'Scanner HP')
+  assert.equal(req.scanPrincipal?.name, 'Operator')
+})
+
+test('auth device lookup failure forwards error to next', async () => {
+  let nextArg: unknown
+  let nextCalls = 0
+  const middleware = createScanAuth({
+    authenticateUser: () => { throw new Error('must not run') },
+    requireScanRole: () => { throw new Error('must not run') },
+    findDeviceByPairingCode: async () => { throw new Error('db down') },
+  })
+  const req = { headers: {}, body: { pairingCode: 'SCN-D5885F64', code: '5220BA42' } }
+  const fakeRes = createFakeRes()
+  const next = (err?: unknown) => { nextCalls += 1; nextArg = err }
+  middleware(req, fakeRes, next)
+  await flush()
+  assert.equal(nextCalls, 1)
+  assert.equal((nextArg as Error).message, 'db down')
+  assert.equal(fakeRes.statusCode, 0)
 })
 
 test('async authenticate next path resolves user principal once', async () => {

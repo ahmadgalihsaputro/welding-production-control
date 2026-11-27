@@ -14,6 +14,7 @@ import {
 export interface ScanRequest extends AuthenticatedRequest {
   scanPrincipal?: ScanPrincipal
   scanPairingCode?: string
+  scanDeviceName?: string
 }
 
 export interface ScanDeviceLike {
@@ -49,31 +50,60 @@ export function createScanAuth(deps: ScanAuthDeps) {
       if (req.user) settle(true)
     })
 
-  const handler = async (req: ScanRequest, res: unknown, next: () => void): Promise<void> => {
-    const respondWith = (status: number, message: string): void => {
-      ;(res as Response).status(status).json({ message })
-    }
-
-    const split = splitScanCode(typeof req.body?.code === 'string' ? req.body.code : '')
-    const prefixCode = split.deviceCode ?? null
-    const bodyCode = normalizePairingCode(req.body?.pairingCode)
-    const hasPrefix = Boolean(prefixCode)
-
-    const resolveOnlineDevice = async (code: string): Promise<ScanDeviceLike | null> => {
-      const device = await deps.findDeviceByPairingCode(code)
-      if (!device || device.type !== 'Scanner' || device.status !== 'online') {
-        respondWith(403, inactiveDeviceMessage)
-        return null
+  const handler = async (req: ScanRequest, res: unknown, next: (err?: unknown) => void): Promise<void> => {
+    try {
+      const respondWith = (status: number, message: string): void => {
+        ;(res as Response).status(status).json({ message })
       }
-      return device
-    }
 
-    if (req.headers.authorization) {
-      const authenticated = await waitForScanAuth(req, res)
-      if (!authenticated) return
-      deps.requireScanRole(req, res, () => {})
-      const user = req.user
-      if (!user || !(scanRoles as readonly string[]).includes(user.role)) return
+      const split = splitScanCode(typeof req.body?.code === 'string' ? req.body.code : '')
+      const prefixCode = split.deviceCode ?? null
+      const bodyCode = normalizePairingCode(req.body?.pairingCode)
+      const hasPrefix = Boolean(prefixCode)
+
+      const resolveOnlineDevice = async (code: string): Promise<ScanDeviceLike | null> => {
+        const device = await deps.findDeviceByPairingCode(code)
+        if (!device || device.type !== 'Scanner' || device.status !== 'online') {
+          respondWith(403, inactiveDeviceMessage)
+          return null
+        }
+        return device
+      }
+
+      if (req.headers.authorization) {
+        const authenticated = await waitForScanAuth(req, res)
+        if (!authenticated) return
+        deps.requireScanRole(req, res, () => {})
+        const user = req.user
+        if (!user || !(scanRoles as readonly string[]).includes(user.role)) return
+        const selection = selectPairingCode(prefixCode, bodyCode)
+        if (!selection.ok) {
+          respondWith(selection.status, selection.message)
+          return
+        }
+        if (!selection.code) {
+          respondWith(403, missingPairingMessage)
+          return
+        }
+        const device = await resolveOnlineDevice(selection.code)
+        if (!device) return
+        req.scanDeviceName = device.name
+        const source = deriveScanSource(true, hasPrefix)
+        const principal: ScanUserPrincipal = {
+          kind: 'user',
+          id: user.id,
+          name: user.name,
+          role: user.role,
+          areas: user.areas ?? [],
+          scannerDeviceId: device.id,
+          source,
+        }
+        req.scanPrincipal = principal
+        req.scanPairingCode = selection.code
+        next()
+        return
+      }
+
       const selection = selectPairingCode(prefixCode, bodyCode)
       if (!selection.ok) {
         respondWith(selection.status, selection.message)
@@ -85,44 +115,21 @@ export function createScanAuth(deps: ScanAuthDeps) {
       }
       const device = await resolveOnlineDevice(selection.code)
       if (!device) return
-      const source = deriveScanSource(true, hasPrefix)
-      const principal: ScanUserPrincipal = {
-        kind: 'user',
-        id: user.id,
-        name: user.name,
-        role: user.role,
-        areas: user.areas ?? [],
+      req.scanDeviceName = device.name
+      const principal: ScanPrincipal = {
+        kind: 'device',
+        id: device.id,
+        name: device.name,
+        pairingCode: device.pairingCode ?? selection.code,
         scannerDeviceId: device.id,
-        source,
+        source: 'wireless',
       }
       req.scanPrincipal = principal
       req.scanPairingCode = selection.code
       next()
-      return
+    } catch (error) {
+      next(error)
     }
-
-    const selection = selectPairingCode(prefixCode, bodyCode)
-    if (!selection.ok) {
-      respondWith(selection.status, selection.message)
-      return
-    }
-    if (!selection.code) {
-      respondWith(403, missingPairingMessage)
-      return
-    }
-    const device = await resolveOnlineDevice(selection.code)
-    if (!device) return
-    const principal: ScanPrincipal = {
-      kind: 'device',
-      id: device.id,
-      name: device.name,
-      pairingCode: device.pairingCode ?? selection.code,
-      scannerDeviceId: device.id,
-      source: 'wireless',
-    }
-    req.scanPrincipal = principal
-    req.scanPairingCode = selection.code
-    next()
   }
 
   return handler

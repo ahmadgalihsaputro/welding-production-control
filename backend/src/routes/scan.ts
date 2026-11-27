@@ -83,7 +83,7 @@ router.post(
       if (!result.ok) return res.status(result.status).json({ message: result.message })
       return res.status(201).json({
         destination: partType === 'Assy' ? 'assy' : 'sub-assy',
-        device: principal.name,
+        device: req.scanDeviceName,
         request: result.value,
       })
     }
@@ -102,7 +102,7 @@ router.post(
     const idempotencyKey = scopedIdempotencyKey(actor, scanned.code, supplierKey)
     const result = await createSupplierQueueRequest(scanned.code, actor, undefined, idempotencyKey)
     if (!result.ok) return res.status(result.status).json({ message: result.message })
-    res.status(201).json({ destination: 'supplier', device: principal.name, request: result.value })
+    res.status(201).json({ destination: 'supplier', device: req.scanDeviceName, request: result.value })
   } catch (error) {
     next(error)
   }

@@ -20,6 +20,8 @@ test('POST / uses strict authenticateScan after scan limiter', () => {
   assert.ok(postBlock.includes('scanLimiter'), 'scanLimiter must stay first on POST /')
   assert.ok(postBlock.includes('authenticateScan'), 'POST / must use authenticateScan')
   assert.ok(!postBlock.includes('requireRole'), 'POST / must not use plain requireRole')
+  assert.ok(postBlock.includes('device: req.scanDeviceName'), 'scan response must use resolved scanner device name')
+  assert.ok(!postBlock.includes('device: principal.name'), 'scan response must not use principal name as device')
 })
 
 test('only POST / uses authenticateScan; /devices is leader admin only', () => {
