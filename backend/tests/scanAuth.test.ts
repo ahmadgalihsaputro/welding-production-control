@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createScanAuth } from '../src/middleware/scanAuth.js'
+
+type FakeRes = {
+  statusCode: number
+  status: (code: number) => FakeRes
+  json: (body?: unknown) => FakeRes
+}
+
+function createFakeRes(): FakeRes {
+  const res = {
+    statusCode: 0,
+    status: (code: number) => {
+      res.statusCode = code
+      return res
+    },
+    json: () => res,
+  }
+  return res as FakeRes
+}
+
+const fakeNext = () => {}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+test('invalid JWT header does not fall back to pairing', async () => {
+  let deviceLookups = 0
+  const middleware = createScanAuth({
+    authenticateUser: (_req, res) => {
+      res.status = (code: number) => { assert.equal(code, 401); return res }
+      res.json = () => res
+    },
+    requireScanRole: () => { throw new Error('must not run') },
+    findDeviceByPairingCode: async () => { deviceLookups += 1; return null },
+  })
+  const req = { headers: { authorization: 'Bearer bad' }, body: { pairingCode: 'SCN-D5885F64', code: '5220BA42' } }
+  middleware(req, createFakeRes(), fakeNext)
+  assert.equal(deviceLookups, 0)
+})
+
+test('device mode resolves an online Scanner', async () => {
+  const middleware = createScanAuth({
+    authenticateUser: () => { throw new Error('must not run') },
+    requireScanRole: () => { throw new Error('must not run') },
+    findDeviceByPairingCode: async () => ({
+      id: 'device-1', name: 'Scanner HP', type: 'Scanner',
+      pairingCode: 'SCN-D5885F64', status: 'online',
+    }),
+  })
+  const req = { headers: {}, body: { pairingCode: 'SCN-D5885F64', code: '5220BA42' } }
+  middleware(req, createFakeRes(), fakeNext)
+  await flush()
+  assert.equal(req.scanPrincipal?.kind, 'device')
+  assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
+})
+
+test('conflicting pairing is rejected before device lookup', async () => {
+  let deviceLookups = 0
+  const middleware = createScanAuth({
+    authenticateUser: () => { throw new Error('must not run') },
+    requireScanRole: () => { throw new Error('must not run') },
+    findDeviceByPairingCode: async () => { deviceLookups += 1; return null },
+  })
+  const req = {
+    headers: {},
+    body: { code: 'SCN-D5885F64|5220BA42', pairingCode: 'SCN-F5C46105' },
+  }
+  const fakeRes = createFakeRes()
+  middleware(req, fakeRes, fakeNext)
+  assert.equal(fakeRes.statusCode, 400)
+  assert.equal(deviceLookups, 0)
+})
+
+test('JWT mode keeps user identity and resolves prefix device for lastSeen', async () => {
+  const middleware = createScanAuth({
+    authenticateUser: (req) => {
+      req.user = { id: 'user-1', name: 'Operator', role: 'operator_assy' }
+    },
+    requireScanRole: () => {},
+    findDeviceByPairingCode: async () => ({
+      id: 'device-1', name: 'Scanner HP', type: 'Scanner',
+      pairingCode: 'SCN-D5885F64', status: 'online',
+    }),
+  })
+  const req = {
+    headers: { authorization: 'Bearer valid' },
+    body: { code: 'SCN-D5885F64|5220BA42' },
+  }
+  middleware(req, createFakeRes(), fakeNext)
+  await flush()
+  assert.equal(req.scanPrincipal?.kind, 'user')
+  assert.equal(req.scanPrincipal?.scannerDeviceId, 'device-1')
+  assert.equal(req.scanPrincipal?.source, 'hid')
+})

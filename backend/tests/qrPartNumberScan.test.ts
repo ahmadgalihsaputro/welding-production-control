@@ -117,7 +117,7 @@ test('scan route resolves the code before role authorization', () => {
   const source = readFileSync(new URL('../src/routes/scan.ts', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('resolveKanbanScanCode(scanned.code)'))
-  assert.ok(source.indexOf('resolveKanbanScanCode') < source.indexOf('authorizeScanRole'))
+  assert.ok(source.indexOf('resolveKanbanScanCode') < source.indexOf('authorizeScanPrincipal'))
   assert.ok(source.includes('createProductionScanRequest(resolved.code, actor)'))
   assert.ok(source.includes('createSupplierQueueRequest(scanned.code, actor'))
   assert.ok(lib.includes('Tidak ada box Kanban untuk'))
