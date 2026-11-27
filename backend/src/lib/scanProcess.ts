@@ -1,0 +1,162 @@
+import { prisma } from './prisma.js'
+import {
+  createProductionScanRequest,
+  createSupplierQueueRequest,
+  deriveHidIdempotencyKey,
+  resolveKanbanScanCode,
+  scopedIdempotencyKey,
+  splitScanCode,
+} from './scan.js'
+import { publishScanEvent, type ScanEvent, type ScanEventSource } from './scanEvents.js'
+import {
+  authorizeScanPrincipal,
+  selectPairingCode,
+  type ScanPrincipal,
+  type ScanSource,
+} from './scanPrincipal.js'
+
+export type { ScanEvent, ScanEventSource }
+
+export interface ScanActor {
+  id: string
+  name: string
+  kind: 'user' | 'device'
+  scannerDeviceId?: string
+  source: ScanSource
+}
+
+export interface ProcessScanInput {
+  principal: ScanPrincipal
+  pairingCode: string
+  rawCode: string
+  source: ScanSource
+  idempotencyKey?: string
+  now: number
+  deviceName: string
+}
+
+export type ScanOutcome =
+  | { ok: true; status: 201; destination: ScanEvent['destination']; device: string; request: unknown }
+  | { ok: false; status: number; message: string }
+
+export interface ScanProcessDeps {
+  updateLastSeen(deviceId: string, at: Date): Promise<void>
+  resolveCode(code: string): Promise<{ code: string; partType: string | null; error?: string }>
+  authorize(principal: ScanPrincipal, partType: string | null): { ok: boolean; status?: number; message?: string }
+  createProduction(code: string, actor: ScanActor): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
+  findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>
+  createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
+  audit(actor: ScanActor, detail: string): Promise<void>
+  publish(event: ScanEvent): void
+}
+
+const missingPairingMessage = 'Scan ditolak: kode pairing scanner wajib ada pada prefix barcode atau pilih scanner.'
+
+function auditDetail(actor: ScanActor, base: string): string {
+  const suffix = ` | actorKind=${actor.kind}; source=${actor.source}`
+  return actor.scannerDeviceId ? `${base}${suffix}; scannerDeviceId=${actor.scannerDeviceId}` : `${base}${suffix}`
+}
+
+const defaultScanProcessDeps: ScanProcessDeps = {
+  updateLastSeen: async (deviceId, at) => {
+    await prisma.device.update({ where: { id: deviceId }, data: { lastSeen: at } })
+  },
+  resolveCode: (code) => resolveKanbanScanCode(code),
+  authorize: (principal, partType) => authorizeScanPrincipal(principal, partType),
+  createProduction: (code, actor) => createProductionScanRequest(code, actor),
+  findSupplierByKey: async (key) => {
+    const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey: key } })
+    return existing ? { code: existing.code, partNumber: existing.partNumber } : null
+  },
+  createSupplier: (code, actor, idempotencyKey) => createSupplierQueueRequest(code, actor, undefined, idempotencyKey),
+  audit: async (_actor, detail) => {
+    await prisma.auditLog.create({ data: { title: detail, detail, type: 'scan', line: null } })
+  },
+  publish: (event) => publishScanEvent(event),
+}
+
+export async function processScanRequest(input: ProcessScanInput, deps: ScanProcessDeps = defaultScanProcessDeps): Promise<ScanOutcome> {
+  const split = splitScanCode(input.rawCode)
+  const selection = selectPairingCode(split.deviceCode ?? null, input.pairingCode ?? null)
+  if (!selection.ok) {
+    return { ok: false, status: selection.status, message: selection.message }
+  }
+  if (!selection.code) {
+    return { ok: false, status: 403, message: missingPairingMessage }
+  }
+
+  const principal = input.principal
+  const scannerDeviceId = principal.scannerDeviceId
+  if (scannerDeviceId) {
+    await deps.updateLastSeen(scannerDeviceId, new Date(input.now))
+  }
+
+  const resolved = await deps.resolveCode(split.code)
+  if (resolved.error) {
+    return { ok: false, status: 409, message: resolved.error }
+  }
+
+  const authorization = deps.authorize(principal, resolved.partType)
+  if (!authorization.ok) {
+    return { ok: false, status: authorization.status ?? 403, message: authorization.message ?? 'Scan ditolak.' }
+  }
+
+  const actor: ScanActor = {
+    id: principal.kind === 'user' ? principal.id : principal.scannerDeviceId!,
+    name: principal.name,
+    kind: principal.kind,
+    scannerDeviceId,
+    source: principal.source,
+  }
+
+  if (resolved.partType) {
+    const result = await deps.createProduction(split.code, actor)
+    if (!result.ok) {
+      return { ok: false, status: result.status, message: result.message }
+    }
+    const event: ScanEvent = {
+      destination: resolved.partType === 'Assy' ? 'assy' : 'sub-assy',
+      partNumber: result.value.partNumber,
+      requestCode: result.value.code,
+      source: principal.source,
+      at: new Date(input.now).toISOString(),
+    }
+    await deps.audit(
+      actor,
+      auditDetail(actor, `${result.value.partNumber} · scan ${resolved.partType} · request ${result.value.code} · ${actor.name}`),
+    )
+    deps.publish(event)
+    return { ok: true, status: 201, destination: event.destination, device: input.deviceName, request: result.value }
+  }
+
+  const headerKey = input.idempotencyKey
+  if (headerKey !== undefined && (headerKey.length < 8 || headerKey.length > 128)) {
+    return { ok: false, status: 400, message: 'Idempotency-Key harus 8-128 karakter.' }
+  }
+  const supplierKey = input.idempotencyKey ?? deriveHidIdempotencyKey({
+    actorId: actor.id,
+    pairingCode: split.deviceCode ?? input.pairingCode,
+    code: split.code,
+    now: input.now,
+    bucketMs: 2000,
+  })
+  const idempotencyKey = scopedIdempotencyKey(actor, split.code, supplierKey)
+  const existing = await deps.findSupplierByKey(idempotencyKey)
+  if (existing) {
+    return { ok: true, status: 201, destination: 'supplier', device: input.deviceName, request: existing }
+  }
+  const result = await deps.createSupplier(split.code, actor, idempotencyKey)
+  if (!result.ok) {
+    return { ok: false, status: result.status, message: result.message }
+  }
+  const event: ScanEvent = {
+    destination: 'supplier',
+    partNumber: result.value.partNumber,
+    requestCode: result.value.code,
+    source: principal.source,
+    at: new Date(input.now).toISOString(),
+  }
+  await deps.audit(actor, auditDetail(actor, `${result.value.partNumber} · request ${result.value.code} · ${actor.name}`))
+  deps.publish(event)
+  return { ok: true, status: 201, destination: 'supplier', device: input.deviceName, request: result.value }
+}

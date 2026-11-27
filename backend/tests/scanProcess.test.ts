@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
+
+const { processScanRequest } = await import('../src/lib/scanProcess.js')
+import type { ScanEvent } from '../src/lib/scanEvents.js'
+
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+const createdProduction = { ok: true as const, value: { code: 'SCAN-1', partNumber: '5220BA42' } }
+
+const baseInput = {
+  principal: {
+    kind: 'device',
+    id: 'device-1',
+    name: 'Scanner HP',
+    pairingCode: 'SCN-D5885F64',
+    scannerDeviceId: 'device-1',
+    source: 'wireless',
+  },
+  pairingCode: 'SCN-D5885F64',
+  rawCode: 'SCN-D5885F64|5220BA42',
+  source: 'wireless',
+  deviceName: 'Scanner HP',
+  now: 1_700_000_000_000,
+}
+
+const fakeDeps = {
+  updateLastSeen: async (_deviceId: string) => {},
+  resolveCode: async (code: string) => ({ code, partType: 'Assy' }),
+  authorize: () => ({ ok: true }),
+  createProduction: async () => createdProduction,
+  findSupplierByKey: async () => null,
+  createSupplier: async () => ({ ok: true, value: { code: 'SQ-1', partNumber: '5220BA42' } }),
+  audit: async (_actor: unknown, _detail: string) => {},
+  publish: (_event: ScanEvent) => {},
+}
+
+const supplierInput = { ...baseInput, rawCode: '5220BA42' }
+
+test('publishes production event only after create resolves', async () => {
+  const published: ScanEvent[] = []
+  let resolveCreate!: (value: unknown) => void
+  const createPromise = new Promise((resolve) => { resolveCreate = resolve })
+  const outcomePromise = processScanRequest(baseInput, {
+    ...fakeDeps,
+    createProduction: () => createPromise as never,
+    publish: (event) => published.push(event),
+  })
+  await tick()
+  assert.equal(published.length, 0)
+  resolveCreate(createdProduction)
+  const outcome = await outcomePromise
+  assert.equal(outcome.ok, true)
+  assert.equal(published.length, 1)
+  assert.equal(published[0].requestCode, createdProduction.value.code)
+})
+
+test('duplicate production does not publish', async () => {
+  const published: ScanEvent[] = []
+  const outcome = await processScanRequest(baseInput, {
+    ...fakeDeps,
+    createProduction: () => ({ ok: false, status: 409, message: 'duplicate' }),
+    publish: (event) => published.push(event),
+  })
+  assert.equal(outcome.ok, false)
+  assert.deepEqual(published, [])
+})
+
+test('supplier replay does not publish', async () => {
+  const published: ScanEvent[] = []
+  const outcome = await processScanRequest(supplierInput, {
+    ...fakeDeps,
+    resolveCode: async (code) => ({ code, partType: null }),
+    findSupplierByKey: async () => ({ code: 'SQ-REPLAY', partNumber: '5220BA42' }),
+    createSupplier: () => { throw new Error('must not create') },
+    publish: (event) => published.push(event),
+  })
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(published, [])
+})
+
+test('audit detail carries device id and derived source', async () => {
+  const seen: string[] = []
+  await processScanRequest(baseInput, {
+    ...fakeDeps,
+    audit: async (_actor, detail) => { seen.push(detail) },
+  })
+  assert.match(seen[0], /scannerDeviceId=device-1/)
+  assert.match(seen[0], /source=wireless/)
+})
+
+test('JWT scan with a valid prefix also updates scanner lastSeen', async () => {
+  const seen: string[] = []
+  const userInput = {
+    ...baseInput,
+    principal: {
+      kind: 'user',
+      id: 'user-1',
+      name: 'Operator',
+      role: 'operator_assy',
+      scannerDeviceId: 'device-1',
+      source: 'hid',
+    },
+  }
+  await processScanRequest(userInput, {
+    ...fakeDeps,
+    updateLastSeen: async (deviceId) => { seen.push(deviceId) },
+  })
+  assert.deepEqual(seen, ['device-1'])
+})

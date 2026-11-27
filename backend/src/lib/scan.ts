@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma.js'
+import type { ScanSource } from './scanPrincipal.js'
 import {
   createQueueItemsForRequest,
   hasCompletedSource,
@@ -26,8 +27,18 @@ const kanbanBarcodeSchema = z.object({
 
 const supplierCategories = new Set(['Press Part', 'Child Part', 'Nut', 'Bolt', 'Bolt/Nut'])
 
-export type ScanActor = { name: string }
+export type ScanActor = {
+  id: string
+  name: string
+  kind: 'user' | 'device'
+  scannerDeviceId?: string
+  source?: ScanSource
+}
 export type ScanResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string }
+
+function auditDetailSuffix(actor: ScanActor): string {
+  return ` | actorKind=${actor.kind}; source=${actor.source ?? 'manual'}${actor.scannerDeviceId ? `; scannerDeviceId=${actor.scannerDeviceId}` : ''}`
+}
 
 class DuplicateKanbanError extends Error {}
 
@@ -289,7 +300,7 @@ export async function createProductionScanRequest(
       await tx.auditLog.create({
         data: {
           title: `${routing.auditTitle} · ${partNumber}`,
-          detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}`,
+          detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}${auditDetailSuffix(actor)}`,
           type: partType,
           line: part.line,
           process: partType === 'Sub_Assy' ? part.process : null,
@@ -384,7 +395,7 @@ export async function createSupplierQueueRequest(
       await tx.auditLog.create({
         data: {
           title: `Scan kanban supplier ${partNumber}`,
-          detail: `${quantity} pcs masuk antreian supplier · ${line ?? 'line belum diisi'} · ${requestCode} · ${actor.name}`,
+          detail: `${quantity} pcs masuk antreian supplier · ${line ?? 'line belum diisi'} · ${requestCode} · ${actor.name}${auditDetailSuffix(actor)}`,
           type: 'inventory',
           line,
         },

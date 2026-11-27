@@ -4,6 +4,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
+import { publishScanEvent } from '../lib/scanEvents.js'
 import { createQueueItemsForRequest } from '../lib/queue.js'
 import {
   AllocationConflictError,
@@ -45,8 +46,20 @@ router.post(
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
       }
-      const result = await createProductionScanRequest(body.code, { name: req.user!.name })
+      const result = await createProductionScanRequest(body.code, {
+        id: req.user!.id,
+        name: req.user!.name,
+        kind: 'user',
+        source: 'manual',
+      })
       if (!result.ok) return res.status(result.status).json({ message: result.message })
+      publishScanEvent({
+        destination: result.value.type === 'Assy' ? 'assy' : 'sub-assy',
+        partNumber: result.value.partNumber,
+        requestCode: result.value.code,
+        source: 'manual',
+        at: new Date().toISOString(),
+      })
       res.status(201).json(result.value)
     } catch (error) {
       next(error)

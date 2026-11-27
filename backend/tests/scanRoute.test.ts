@@ -3,16 +3,17 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const source = readFileSync(new URL('../src/routes/scan.ts', import.meta.url), 'utf8')
+const processor = readFileSync(new URL('../src/lib/scanProcess.ts', import.meta.url), 'utf8')
 
 test('supplier scan derives an idempotency key when client omits one', () => {
-  assert.ok(source.includes('deriveHidIdempotencyKey'))
-  assert.ok(source.includes('now: Date.now()'))
-  assert.ok(source.includes('scopedIdempotencyKey('))
+  assert.ok(processor.includes('deriveHidIdempotencyKey'))
+  assert.ok(processor.includes('now: input.now'))
+  assert.ok(processor.includes('scopedIdempotencyKey('))
 })
 
 test('scan route keeps backend QR routing and supplier destination', () => {
-  assert.ok(source.includes('resolveKanbanScanCode(scanned.code)'))
-  assert.ok(source.includes("destination: 'supplier'"))
+  assert.ok(source.includes('processScanRequest'))
+  assert.ok(processor.includes("destination: 'supplier'"))
 })
 
 test('POST / uses strict authenticateScan after scan limiter', () => {
@@ -20,7 +21,7 @@ test('POST / uses strict authenticateScan after scan limiter', () => {
   assert.ok(postBlock.includes('scanLimiter'), 'scanLimiter must stay first on POST /')
   assert.ok(postBlock.includes('authenticateScan'), 'POST / must use authenticateScan')
   assert.ok(!postBlock.includes('requireRole'), 'POST / must not use plain requireRole')
-  assert.ok(postBlock.includes('device: req.scanDeviceName'), 'scan response must use resolved scanner device name')
+  assert.ok(postBlock.includes('device: outcome.device'), 'scan response must use resolved scanner device name')
   assert.ok(!postBlock.includes('device: principal.name'), 'scan response must not use principal name as device')
 })
 

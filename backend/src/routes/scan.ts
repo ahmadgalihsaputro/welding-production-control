@@ -3,15 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { authenticateScan, type ScanRequest } from '../middleware/scanAuth.js'
-import {
-  createProductionScanRequest,
-  createSupplierQueueRequest,
-  deriveHidIdempotencyKey,
-  resolveKanbanScanCode,
-  scopedIdempotencyKey,
-  splitScanCode,
-} from '../lib/scan.js'
-import { authorizeScanPrincipal } from '../lib/scanPrincipal.js'
+import { processScanRequest } from '../lib/scanProcess.js'
 import { scanLimiter } from '../middleware/rateLimit.js'
 
 const router = Router()
@@ -56,56 +48,28 @@ router.post(
   scanLimiter,
   authenticateScan,
   async (req: ScanRequest, res, next) => {
-  try {
-    const body = scanSchema.parse(req.body)
-    const scanned = splitScanCode(body.code)
-    const pairingCode = scanned.deviceCode ?? body.pairingCode
-    if (!pairingCode) {
-      return res.status(403).json({
-        message: 'Scan ditolak: kode pairing scanner wajib ada pada prefix barcode atau pilih scanner.',
+    try {
+      const body = scanSchema.parse(req.body)
+      const outcome = await processScanRequest({
+        principal: req.scanPrincipal!,
+        pairingCode: req.scanPairingCode!,
+        rawCode: body.code,
+        source: req.scanPrincipal!.source,
+        idempotencyKey: body.idempotencyKey ?? req.header('Idempotency-Key'),
+        deviceName: req.scanDeviceName ?? req.scanPrincipal!.name,
+        now: Date.now(),
       })
-    }
-
-    const principal = req.scanPrincipal!
-    const actorId = principal.kind === 'user' ? principal.id : principal.scannerDeviceId ?? ''
-    const actor = { id: actorId, name: principal.name }
-    const resolved = await resolveKanbanScanCode(scanned.code)
-    if (resolved.error) {
-      return res.status(409).json({ message: resolved.error })
-    }
-    const partType = resolved.partType
-    const authorization = authorizeScanPrincipal(principal, partType)
-    if (!authorization.ok) {
-      return res.status(authorization.status ?? 403).json({ message: authorization.message ?? 'Scan ditolak.' })
-    }
-    if (partType) {
-      const result = await createProductionScanRequest(resolved.code, actor)
-      if (!result.ok) return res.status(result.status).json({ message: result.message })
-      return res.status(201).json({
-        destination: partType === 'Assy' ? 'assy' : 'sub-assy',
-        device: req.scanDeviceName,
-        request: result.value,
+      if (!outcome.ok) {
+        return res.status(outcome.status).json({ message: outcome.message })
+      }
+      return res.status(outcome.status).json({
+        destination: outcome.destination,
+        device: outcome.device,
+        request: outcome.request,
       })
+    } catch (error) {
+      next(error)
     }
-
-    const headerKey = req.header('Idempotency-Key')
-    if (headerKey !== undefined && (headerKey.length < 8 || headerKey.length > 128)) {
-      return res.status(400).json({ message: 'Idempotency-Key harus 8-128 karakter.' })
-    }
-    const providedKey = body.idempotencyKey ?? headerKey
-    const supplierKey = providedKey ?? deriveHidIdempotencyKey({
-      actorId,
-      pairingCode: principal.kind === 'device' ? principal.pairingCode : scanned.deviceCode ?? pairingCode,
-      code: scanned.code,
-      now: Date.now(),
-    })
-    const idempotencyKey = scopedIdempotencyKey(actor, scanned.code, supplierKey)
-    const result = await createSupplierQueueRequest(scanned.code, actor, undefined, idempotencyKey)
-    if (!result.ok) return res.status(result.status).json({ message: result.message })
-    res.status(201).json({ destination: 'supplier', device: req.scanDeviceName, request: result.value })
-  } catch (error) {
-    next(error)
-  }
   },
 )
 
