@@ -36,3 +36,9 @@ test('delete confirmation uses a native modal dialog', () => {
   assert.ok(!page.includes('role="dialog"'))
   assert.ok(!page.includes('aria-modal'))
 })
+
+test('delete confirmation blocks concurrent submissions', () => {
+  assert.ok(page.includes('busyRef.current'))
+  assert.ok(page.includes('disabled={busy}'))
+  assert.ok(!page.includes('busyId'))
+})

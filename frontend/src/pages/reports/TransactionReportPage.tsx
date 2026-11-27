@@ -34,7 +34,8 @@ export function TransactionReportPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [pending, setPending] = useState<LedgerEntryRecord | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
 
   const loadData = useCallback(async () => {
@@ -83,8 +84,9 @@ export function TransactionReportPage() {
 
   const confirmDelete = useCallback(async () => {
     const row = pending
-    if (!row || busyId) return
-    setBusyId(row.id)
+    if (!row || busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
     setError('')
     try {
       await deleteLedgerEntry(row.id)
@@ -92,10 +94,11 @@ export function TransactionReportPage() {
     } catch (deleteError) {
       setError(describeApiError(deleteError, 'Transaksi gagal dihapus.'))
     } finally {
-      setBusyId(null)
+      busyRef.current = false
+      setBusy(false)
       setPending(null)
     }
-  }, [busyId, loadData, pending])
+  }, [loadData, pending])
 
   const handleDialogClose = () => {
     const dialog = dialogRef.current
@@ -140,7 +143,7 @@ export function TransactionReportPage() {
             size="sm"
             variant="danger"
             leftIcon={<Trash2 size={13} />}
-            disabled={busyId === row.id}
+            disabled={busy}
             onClick={() => {
               setPending(row)
               dialogRef.current?.showModal()
@@ -239,7 +242,7 @@ export function TransactionReportPage() {
         </p>
         <form method="dialog" className="confirm-dialog__actions">
           <Button type="submit" value="cancel" autoFocus>Batal</Button>
-          <Button type="submit" value="delete" variant="danger" loading={busyId !== null}>Hapus</Button>
+          <Button type="submit" value="delete" variant="danger" loading={busy}>Hapus</Button>
         </form>
       </dialog>
     </div>

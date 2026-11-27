@@ -22,11 +22,17 @@ export interface LedgerDeletionClient {
   }
   stockItem: {
     findUnique(args: { where: { partNumber: string } }): Promise<StockLike | null>
+    findUniqueOrThrow(args: { where: { partNumber: string } }): Promise<StockLike>
+    updateMany(args: any): Promise<{ count: number }>
     update(args: any): Promise<unknown>
   }
   auditLog: {
     create(args: any): Promise<unknown>
   }
+}
+
+interface LedgerDeletionRunner {
+  $transaction<T>(fn: (tx: LedgerDeletionClient) => Promise<T>): Promise<T>
 }
 
 export class LedgerDeletionError extends Error {
@@ -50,7 +56,7 @@ export function planLedgerDeletion(
   }
 }
 
-export async function deleteLedgerTransaction(
+async function performLedgerDeletion(
   client: LedgerDeletionClient,
   id: string,
   actorName: string,
@@ -65,18 +71,35 @@ export async function deleteLedgerTransaction(
     throw new LedgerDeletionError(`Stock item ${entry.partNumber} tidak ditemukan.`, 400)
   }
 
-  let plan
+  let delta: number
   try {
-    plan = planLedgerDeletion(entry, stock)
+    delta = planLedgerDeletion(entry, stock).balanceDelta
   } catch (error) {
     throw new LedgerDeletionError((error as Error).message, 400)
   }
 
-  await client.ledgerEntry.delete({ where: { id } })
+  const moved = await client.stockItem.updateMany({
+    where: {
+      partNumber: entry.partNumber,
+      ...(delta < 0 ? { store: { gte: -delta } } : {}),
+    },
+    data: { store: { increment: delta } },
+  })
+  if (moved.count === 0) {
+    throw new LedgerDeletionError(
+      `Stok ${entry.partNumber} tidak cukup untuk membatalkan transaksi ${entry.id}.`,
+      400,
+    )
+  }
+
+  const current = await client.stockItem.findUniqueOrThrow({
+    where: { partNumber: entry.partNumber },
+  })
   await client.stockItem.update({
     where: { partNumber: entry.partNumber },
-    data: { store: plan.store, status: plan.status },
+    data: { status: stockStatus(current.store, stock.safetyStock, stock.maxStore) },
   })
+  await client.ledgerEntry.delete({ where: { id } })
   await client.ledgerEntry.updateMany({
     where: {
       partNumber: entry.partNumber,
@@ -85,7 +108,7 @@ export async function deleteLedgerTransaction(
         { time: entry.time, createdAt: { gt: entry.createdAt } },
       ],
     },
-    data: { balance: { decrement: entry.qty } },
+    data: { balance: { increment: delta } },
   })
   await client.auditLog.create({
     data: {
@@ -95,5 +118,13 @@ export async function deleteLedgerTransaction(
     },
   })
 
-  return { ok: true, id, partNumber: entry.partNumber, store: plan.store }
+  return { ok: true, id, partNumber: entry.partNumber, store: current.store }
+}
+
+export function deleteLedgerTransaction(
+  runner: LedgerDeletionRunner,
+  id: string,
+  actorName: string,
+) {
+  return runner.$transaction((tx) => performLedgerDeletion(tx, id, actorName))
 }

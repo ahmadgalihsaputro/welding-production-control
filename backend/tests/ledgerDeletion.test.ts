@@ -13,6 +13,37 @@ const entry = {
 
 const stock = { store: 40, safetyStock: 5, maxStore: 100 }
 
+function makeClient(options: { ledgerEntry?: typeof entry; storeAfterMove?: number; stockMoveCount?: number } = {}) {
+  const currentEntry = options.ledgerEntry ?? entry
+  const calls: Array<{ name: string; args: unknown }> = []
+  const tx = {
+    ledgerEntry: {
+      findUnique: async () => currentEntry,
+      delete: async (args: unknown) => calls.push({ name: 'delete', args }),
+      updateMany: async (args: unknown) => calls.push({ name: 'rebalance', args }),
+    },
+    stockItem: {
+      findUnique: async () => stock,
+      findUniqueOrThrow: async () => ({ ...stock, store: options.storeAfterMove ?? 15 }),
+      updateMany: async (args: unknown) => {
+        calls.push({ name: 'stock-move', args })
+        return { count: options.stockMoveCount ?? 1 }
+      },
+      update: async (args: unknown) => calls.push({ name: 'stock-status', args }),
+    },
+    auditLog: {
+      create: async (args: unknown) => calls.push({ name: 'audit', args }),
+    },
+  }
+  const runner = {
+    $transaction: async (fn: (value: typeof tx) => Promise<unknown>) => {
+      calls.push({ name: 'transaction', args: {} })
+      return fn(tx)
+    },
+  }
+  return { calls, runner, tx }
+}
+
 test('planLedgerDeletion reverses a positive ledger row', () => {
   assert.deepEqual(
     planLedgerDeletion(
@@ -23,33 +54,61 @@ test('planLedgerDeletion reverses a positive ledger row', () => {
   )
 })
 
-test('deleteLedgerTransaction deletes the row, reverses stock, rebalances later rows, and audits', async () => {
-  const calls: Array<{ name: string; args: unknown }> = []
-  const client = {
-    ledgerEntry: {
-      findUnique: async () => entry,
-      delete: async (args: unknown) => calls.push({ name: 'delete', args }),
-      updateMany: async (args: unknown) => calls.push({ name: 'rebalance', args }),
-    },
-    stockItem: {
-      findUnique: async () => stock,
-      update: async (args: unknown) => calls.push({ name: 'stock', args }),
-    },
-    auditLog: {
-      create: async (args: unknown) => calls.push({ name: 'audit', args }),
-    },
-  }
+test('planLedgerDeletion adds back a negative ledger row', () => {
+  assert.deepEqual(
+    planLedgerDeletion(
+      { id: 'l-2', partNumber: 'P-1', qty: -10 },
+      { store: 40, safetyStock: 5, maxStore: 100 },
+    ),
+    { store: 50, status: 'safe', balanceDelta: 10 },
+  )
+})
 
-  const result = await deleteLedgerTransaction(client as never, 'l-1', 'Admin')
+test('planLedgerDeletion rejects negative resulting stock', () => {
+  assert.throws(
+    () =>
+      planLedgerDeletion(
+        { id: 'l-3', partNumber: 'P-1', qty: 50 },
+        { store: 40, safetyStock: 5, maxStore: 100 },
+      ),
+    /Stok P-1 tidak cukup untuk membatalkan transaksi l-3\./,
+  )
+})
+
+test('deleteLedgerTransaction runs every write inside one transaction', async () => {
+  const { calls, runner } = makeClient()
+
+  const result = await deleteLedgerTransaction(runner as never, 'l-1', 'Admin')
 
   assert.deepEqual(result, { ok: true, id: 'l-1', partNumber: 'P-1', store: 15 })
-  assert.deepEqual(calls.map((call) => call.name), ['delete', 'stock', 'rebalance', 'audit'])
-  assert.deepEqual(calls[0].args, { where: { id: 'l-1' } })
-  assert.deepEqual(calls[1].args, {
-    where: { partNumber: 'P-1' },
-    data: { store: 15, status: 'safe' },
+  assert.equal(calls[0].name, 'transaction')
+  assert.deepEqual(calls.map((call) => call.name), [
+    'transaction',
+    'stock-move',
+    'stock-status',
+    'delete',
+    'rebalance',
+    'audit',
+  ])
+})
+
+test('deleteLedgerTransaction moves stock atomically with a store guard', async () => {
+  const { calls, runner } = makeClient()
+
+  await deleteLedgerTransaction(runner as never, 'l-1', 'Admin')
+
+  const move = calls.find((call) => call.name === 'stock-move')
+  assert.deepEqual(move?.args, {
+    where: { partNumber: 'P-1', store: { gte: 25 } },
+    data: { store: { increment: -25 } },
   })
-  assert.deepEqual(calls[2].args, {
+  const status = calls.find((call) => call.name === 'stock-status')
+  assert.deepEqual(status?.args, {
+    where: { partNumber: 'P-1' },
+    data: { status: 'safe' },
+  })
+  const rebalance = calls.find((call) => call.name === 'rebalance')
+  assert.deepEqual(rebalance?.args, {
     where: {
       partNumber: 'P-1',
       OR: [
@@ -57,9 +116,9 @@ test('deleteLedgerTransaction deletes the row, reverses stock, rebalances later 
         { time: entry.time, createdAt: { gt: entry.createdAt } },
       ],
     },
-    data: { balance: { decrement: 25 } },
+    data: { balance: { increment: -25 } },
   })
-  const audit = JSON.stringify(calls[3].args)
+  const audit = JSON.stringify(calls.find((call) => call.name === 'audit')?.args)
   assert.match(audit, /Delete transaction l-1/)
   assert.match(audit, /P-1/)
   assert.match(audit, /25/)
@@ -67,26 +126,38 @@ test('deleteLedgerTransaction deletes the row, reverses stock, rebalances later 
   assert.match(audit, /transaction-delete/)
 })
 
-test('deleteLedgerTransaction rejects a negative resulting stock without side effects', async () => {
-  const calls: Array<{ name: string; args: unknown }> = []
-  const client = {
-    ledgerEntry: {
-      findUnique: async () => ({ ...entry, qty: 50 }),
-      delete: async (args: unknown) => calls.push({ name: 'delete', args }),
-      updateMany: async (args: unknown) => calls.push({ name: 'rebalance', args }),
-    },
-    stockItem: {
-      findUnique: async () => stock,
-      update: async (args: unknown) => calls.push({ name: 'stock', args }),
-    },
-    auditLog: {
-      create: async (args: unknown) => calls.push({ name: 'audit', args }),
-    },
-  }
+test('deleteLedgerTransaction adds stock back for a negative ledger row', async () => {
+  const { calls, runner } = makeClient({
+    ledgerEntry: { ...entry, qty: -10 },
+    storeAfterMove: 50,
+  })
+
+  const result = await deleteLedgerTransaction(runner as never, 'l-1', 'Admin')
+
+  assert.deepEqual(result, { ok: true, id: 'l-1', partNumber: 'P-1', store: 50 })
+  const move = calls.find((call) => call.name === 'stock-move')
+  assert.deepEqual(move?.args, {
+    where: { partNumber: 'P-1' },
+    data: { store: { increment: 10 } },
+  })
+})
+
+test('deleteLedgerTransaction rejects a stale stock write without later side effects', async () => {
+  const { calls, runner } = makeClient({ stockMoveCount: 0 })
 
   await assert.rejects(
-    () => deleteLedgerTransaction(client as never, 'l-1', 'Admin'),
+    () => deleteLedgerTransaction(runner as never, 'l-1', 'Admin'),
     /Stok P-1 tidak cukup untuk membatalkan transaksi l-1\./,
   )
-  assert.deepEqual(calls, [])
+  assert.deepEqual(calls.map((call) => call.name), ['transaction', 'stock-move'])
+})
+
+test('deleteLedgerTransaction rejects a negative planned stock without side effects', async () => {
+  const { calls, runner } = makeClient({ ledgerEntry: { ...entry, qty: 50 } })
+
+  await assert.rejects(
+    () => deleteLedgerTransaction(runner as never, 'l-1', 'Admin'),
+    /Stok P-1 tidak cukup untuk membatalkan transaksi l-1\./,
+  )
+  assert.deepEqual(calls.map((call) => call.name), ['transaction'])
 })
