@@ -3,7 +3,8 @@ import { test } from 'node:test'
 
 process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
 
-const { processScanRequest } = await import('../src/lib/scanProcess.js')
+import { prisma } from '../src/lib/prisma.js'
+import { defaultScanProcessDeps, processScanRequest } from '../src/lib/scanProcess.js'
 import type { ScanEvent } from '../src/lib/scanEvents.js'
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -109,4 +110,20 @@ test('JWT scan with a valid prefix also updates scanner lastSeen', async () => {
     updateLastSeen: async (deviceId) => { seen.push(deviceId) },
   })
   assert.deepEqual(seen, ['device-1'])
+})
+
+test('default audit does not write because scan helpers already write the audit row', async () => {
+  let writes = 0
+  const original = prisma.auditLog.create
+  const patched = async () => { writes += 1 }
+  ;(prisma.auditLog as unknown as { create: unknown }).create = patched
+  try {
+    await defaultScanProcessDeps.audit(
+      { id: 'device-1', name: 'Scanner HP', kind: 'device', scannerDeviceId: 'device-1', source: 'wireless' },
+      'detail',
+    )
+  } finally {
+    ;(prisma.auditLog as unknown as { create: unknown }).create = original
+  }
+  assert.equal(writes, 0)
 })

@@ -57,7 +57,7 @@ function auditDetail(actor: ScanActor, base: string): string {
   return actor.scannerDeviceId ? `${base}${suffix}; scannerDeviceId=${actor.scannerDeviceId}` : `${base}${suffix}`
 }
 
-const defaultScanProcessDeps: ScanProcessDeps = {
+export const defaultScanProcessDeps: ScanProcessDeps = {
   updateLastSeen: async (deviceId, at) => {
     await prisma.device.update({ where: { id: deviceId }, data: { lastSeen: at } })
   },
@@ -69,9 +69,8 @@ const defaultScanProcessDeps: ScanProcessDeps = {
     return existing ? { code: existing.code, partNumber: existing.partNumber } : null
   },
   createSupplier: (code, actor, idempotencyKey) => createSupplierQueueRequest(code, actor, undefined, idempotencyKey),
-  audit: async (_actor, detail) => {
-    await prisma.auditLog.create({ data: { title: detail, detail, type: 'scan', line: null } })
-  },
+  // helpers already write the suffixed audit row inside their transactions
+  audit: async () => {},
   publish: (event) => publishScanEvent(event),
 }
 
