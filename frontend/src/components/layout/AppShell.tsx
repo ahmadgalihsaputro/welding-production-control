@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { usePreferences } from '../../contexts/PreferencesContext'
+import { useGlobalScanReceiver } from '../../hooks/useGlobalScanReceiver'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { Callout } from '../ui/Callout'
 import { ModuleTabs } from './ModuleTabs'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -18,6 +20,7 @@ export function AppShell() {
     return !preferences.sidebarDefault
   })
   const [mobileOpen, setMobileOpen] = useState(false)
+  const { feedback, clearFeedback } = useGlobalScanReceiver()
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded')
@@ -82,6 +85,22 @@ export function AppShell() {
       <main className="app-main">
         <Topbar onMenuClick={handleMenuClick} isMobile={isMobile} />
         <ModuleTabs />
+        {feedback && (
+          <div className="scan-feedback">
+            {feedback.tone === 'success' ? (
+              <div role="status" aria-live="polite">
+                <Callout tone="success">{feedback.message}</Callout>
+              </div>
+            ) : (
+              <Callout tone="danger" title="Scan gagal">
+                {feedback.message}{' '}
+                <button type="button" onClick={clearFeedback} aria-label="Tutup notifikasi scan">
+                  Tutup
+                </button>
+              </Callout>
+            )}
+          </div>
+        )}
         <Outlet />
       </main>
     </div>
