@@ -5,6 +5,7 @@ export interface HidScanKeyEvent {
   ctrlKey?: boolean
   altKey?: boolean
   metaKey?: boolean
+  repeat?: boolean
   preventDefault(): void
   stopPropagation(): void
 }
@@ -41,12 +42,14 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
   let provisional = false
   let committed = false
   let lastAt: number | null = null
+  let suppressEnterUntil: number | null = null
 
   function clear(): void {
     buffer = ''
     provisional = false
     committed = false
     lastAt = null
+    suppressEnterUntil = null
   }
 
   function abort(): void {
@@ -75,6 +78,14 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
       }
 
       const current = now()
+      if (event.key === SCAN_TERMINATOR && suppressEnterUntil !== null) {
+        if (event.repeat === true || current <= suppressEnterUntil) {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
+        suppressEnterUntil = null
+      }
       if (lastAt !== null && current - lastAt > HID_IDLE_RESET_MS) abort()
 
       if (event.key === SCAN_TERMINATOR) {
@@ -89,6 +100,7 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
           event.stopPropagation()
           const code = buffer
           clear()
+          suppressEnterUntil = current + HID_IDLE_RESET_MS
           options.onScan(code)
           return
         }
@@ -113,6 +125,7 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
       buffer = next
       lastAt = current
       if (!provisional && !committed && next === 'S') {
+        suppressEnterUntil = null
         provisional = true
         options.onCandidateStart()
       }

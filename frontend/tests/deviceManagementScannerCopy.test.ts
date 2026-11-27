@@ -23,6 +23,8 @@ test('all device status copy uses activation language', () => {
   assert.ok(devicesPage.includes('diaktifkan'))
   assert.ok(devicesPage.includes('dinonaktifkan'))
   assert.ok(!devicesPage.includes('`Terakhir aktif`'))
+  assert.ok(devicesPage.includes('Status aktivasi, tipe koneksi, dan penugasan device'))
+  assert.ok(!devicesPage.includes('Status, koneksi, dan penugasan device'))
 })
 
 test('documentation does not claim login-free scanning', () => {

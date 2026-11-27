@@ -40,6 +40,7 @@ test('AppShell mounts the receiver, renders feedback, and offers close control',
   assert.ok(appShell.includes('useGlobalScanReceiver()'))
   assert.ok(appShell.includes('<Callout'))
   assert.ok(appShell.includes('aria-label="Tutup notifikasi scan"'))
+  assert.ok(!appShell.includes("'assertive'"))
   assert.ok(!appShell.includes('Scanner Input'))
 })
 

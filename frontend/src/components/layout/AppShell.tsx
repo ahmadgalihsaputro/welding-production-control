@@ -89,7 +89,7 @@ export function AppShell() {
           <div className="scan-feedback">
             <div
               role={feedback.tone === 'success' ? 'status' : undefined}
-              aria-live={feedback.tone === 'success' ? 'polite' : 'assertive'}
+              aria-live={feedback.tone === 'success' ? 'polite' : undefined}
             >
               <Callout tone={feedback.tone} title={feedback.tone === 'danger' ? 'Scan gagal' : undefined}>
                 {feedback.message}{' '}

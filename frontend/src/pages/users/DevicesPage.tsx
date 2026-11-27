@@ -363,7 +363,7 @@ export function DevicesPage() {
         <div className="section-head">
           <div>
             <h2 className="section-title">{t('Daftar perangkat', 'Devices')}</h2>
-            <p className="section-sub">{t('Status, koneksi, dan penugasan device', 'Device status, connection, and assignment')}</p>
+            <p className="section-sub">{t('Status aktivasi, tipe koneksi, dan penugasan device', 'Activation status, connection type, and device assignment')}</p>
           </div>
           <Badge tone="sky">{onlineCount} {t('aktif', 'active')}</Badge>
         </div>

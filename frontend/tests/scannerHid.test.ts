@@ -204,3 +204,46 @@ test('prefix completion restores snapshot before payload is buffered', () => {
   scanner.handleKeyDown(key('Enter'))
   assert.deepEqual(events, ['start', 'restore', 'scan'])
 })
+
+test('repeated Enter after a valid scan is suppressed', () => {
+  preventCount = 0
+  stopCount = 0
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of 'SCN-D5885F64|PN-') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Enter'))
+  const stopAfterFirstEnter = stopCount
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, ['SCN-D5885F64|PN-'])
+  assert.equal(stopCount, stopAfterFirstEnter + 1)
+  assert.ok(preventCount >= 2)
+})
+
+test('held Enter with repeat flag stays suppressed after the short window', () => {
+  preventCount = 0
+  stopCount = 0
+  let now = 1000
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => now,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of 'SCN-D5885F64|PN-') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Enter'))
+  now = 2000
+  const stopAfterFirstEnter = stopCount
+  scanner.handleKeyDown(key('Enter', { repeat: true }))
+
+  assert.deepEqual(scans, ['SCN-D5885F64|PN-'])
+  assert.equal(stopCount, stopAfterFirstEnter + 1)
+})
