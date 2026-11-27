@@ -324,6 +324,7 @@ git commit -m "feat: add strict scan authentication"
 
 **Files:**
 - Create: `backend/src/lib/scanProcess.ts`
+- Create: `backend/src/lib/scanEvents.ts` (minimal bus and `publishScanEvent` only)
 - Create: `backend/tests/scanProcess.test.ts`
 - Modify: `backend/src/lib/scan.ts`
 - Modify: `backend/src/routes/scan.ts`
@@ -339,6 +340,7 @@ git commit -m "feat: add strict scan authentication"
   - `type ScanOutcome = { ok: true; status: 201; destination: ScanEvent['destination']; device: string; request: unknown } | { ok: false; status: number; message: string }`
   - `interface ScanProcessDeps { updateLastSeen(deviceId: string, at: Date): Promise<void>; resolveCode(code: string): Promise<{ code: string; partType: string | null }>; authorize(principal: ScanPrincipal, partType: string | null): { ok: boolean; status?: number; message?: string }; createProduction(code: string, actor: ScanActor): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>; findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>; createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>; audit(actor: ScanActor, detail: string): Promise<void>; publish(event: ScanEvent): void }`
   - `processScanRequest(input: ProcessScanInput, deps?: ScanProcessDeps): Promise<ScanOutcome>`
+  - Minimal `backend/src/lib/scanEvents.ts` in this task: shared `scanEventBus` with `subscribe(listener)` and `publish(event)`, plus `publishScanEvent(event)`. SSE encoding and HTTP route come in Task 5.
 
 - [ ] **Step 1: Write failing tests**
 
@@ -454,7 +456,7 @@ Run the Task 3 test command. Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add backend/src/lib/scanProcess.ts backend/src/lib/scan.ts backend/src/routes/scan.ts backend/src/routes/production.ts backend/tests/scanProcess.test.ts
+git add backend/src/lib/scanProcess.ts backend/src/lib/scanEvents.ts backend/src/lib/scan.ts backend/src/routes/scan.ts backend/src/routes/production.ts backend/tests/scanProcess.test.ts
 git commit -m "feat: unify scan processing and commit gated events"
 ```
 
@@ -550,7 +552,7 @@ git commit -m "feat: add authoritative scan pending counts"
 ### Task 5: Event bus and SSE route
 
 **Files:**
-- Create: `backend/src/lib/scanEvents.ts`
+- Modify: `backend/src/lib/scanEvents.ts` (add SSE frame encoder; keep bus from Task 3)
 - Modify: `backend/src/routes/scan.ts`
 - Test: `backend/tests/scanEvents.test.ts`
 
@@ -602,11 +604,12 @@ $env:DATABASE_URL='postgresql://postgres:123456@localhost:5432/wpc?schema=public
 npx --no-install tsx --test tests/scanEvents.test.ts tests/scanRoute.test.ts
 ```
 
-Expected: FAIL because `backend/src/lib/scanEvents.ts` and the route do not exist.
+Expected: FAIL because `encodeSseFrame` and `/events` route do not exist yet.
 
 - [ ] **Step 3: Implement event bus and route**
 
 Behavior:
+- Extend the Task 3 bus file; do not recreate `scanEventBus` or `publishScanEvent`.
 - Bus uses Node `EventEmitter` with a generous listener limit and returns an unsubscribe function.
 - `publishScanEvent` delegates to the shared bus.
 - `GET /events` chain: `authenticate` only; no device credential. Set SSE headers, subscribe first into a buffer, take `await getScanSnapshot()`, write `event: snapshot`, then flush buffered `event: scan` frames. Send `: heartbeat` every 25 seconds. Unsubscribe and clear timer on `req.close`.
