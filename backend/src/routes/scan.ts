@@ -5,6 +5,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import {
   createProductionScanRequest,
   createSupplierQueueRequest,
+  deriveHidIdempotencyKey,
   resolveKanbanScanCode,
   scopedIdempotencyKey,
   splitScanCode,
@@ -104,9 +105,13 @@ router.post(
       return res.status(400).json({ message: 'Idempotency-Key harus 8-128 karakter.' })
     }
     const providedKey = body.idempotencyKey ?? headerKey
-    const idempotencyKey = providedKey
-      ? scopedIdempotencyKey(req.user!, scanned.code, providedKey)
-      : undefined
+    const supplierKey = providedKey ?? deriveHidIdempotencyKey({
+      actorId: req.user!.id,
+      pairingCode: device.pairingCode,
+      code: scanned.code,
+      now: Date.now(),
+    })
+    const idempotencyKey = scopedIdempotencyKey(req.user!, scanned.code, supplierKey)
     const result = await createSupplierQueueRequest(scanned.code, actor, undefined, idempotencyKey)
     if (!result.ok) return res.status(result.status).json({ message: result.message })
     res.status(201).json({ destination: 'supplier', device: device.name, request: result.value })
