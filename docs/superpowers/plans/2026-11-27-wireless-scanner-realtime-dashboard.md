@@ -498,6 +498,21 @@ test('snapshot returns null latest when no request rows exist', async () => {
   assert.deepEqual(snapshot.pending, { assy: 0, subAssy: 0, supplier: 0 })
   assert.equal(snapshot.latest, null)
 })
+
+test('latest snapshot reads all three queue sources including queueItem', async () => {
+  const client = createFakeClient({
+    latestRows: [
+      { table: 'productionRequest', code: 'SCAN-ASSY-1', partNumber: 'ASSY-1', type: 'Assy', createdAt: t1 },
+      { table: 'materialRequest', code: 'SQ-SUP-1', partNumber: '5220BA42', createdAt: t2 },
+      { table: 'queueItem', kanban: 'SCAN-SUB-1', partNumber: 'SUB-1', type: 'Sub_Assy', createdAt: t3 },
+    ],
+  })
+  const latest = await getLatestScanEvent(client as never)
+  assert.equal(latest?.requestCode, 'SCAN-SUB-1')
+  assert.equal(latest?.destination, 'sub-assy')
+  assert.equal(latest?.partNumber, 'SUB-1')
+  assert.equal(latest?.source, 'snapshot')
+})
 ```
 
 - [ ] **Step 2: Run the test**
@@ -517,7 +532,7 @@ Exact query rules:
 - `assy`: `productionRequest.count({ where: { type: 'Assy', status: 'pending' } })`.
 - `subAssy`: `queueItem.count({ where: { type: 'Sub_Assy', status: { in: ['waiting', 'running'] }, kanban: { not: { startsWith: 'AUTO-' } } } })`.
 - `supplier`: `materialRequest.count({ where: { kind: 'receiving', destination: 'Supplier', status: 'waiting' } })`.
-- `latest`: query recent `productionRequest` and `materialRequest`, map to `ScanEvent`, choose newest by `createdAt`. `source` is not stored in these tables; set `source: 'snapshot'` as a marker, not as an operator identity. Do not read pairing or audit credential text.
+- `latest`: query recent rows from `productionRequest`, `materialRequest`, and `queueItem` where `type: 'Sub_Assy'` and `kanban` does not start with `AUTO-`. Map `productionRequest.type: 'Assy'` to `destination: 'assy'`, `queueItem.type: 'Sub_Assy'` to `destination: 'sub-assy'`, and material rows to `destination: 'supplier'`. Use `code` or `kanban` as `requestCode`, choose newest by `createdAt`, and set `source: 'snapshot'` as a marker, not an operator identity. Do not read pairing or audit credential text.
 
 - [ ] **Step 4: Run the test**
 
@@ -991,7 +1006,7 @@ Run:
 
 Expected: PASS with existing `fed34f8` constants and behavior unchanged.
 
-- [ ] **Step 4: Smoke API against live service**
+- [ ] **Step 4: Local smoke against `127.0.0.1:4000`**
 
 Use the real `public` schema and running backend on `127.0.0.1:4000`:
 - POST `{ "pairingCode": "SCN-D5885F64", "code": "5220BA42", "source": "wireless" }` with no Authorization header. Expect 201, `destination` derived by backend, and matching `lastSeen` change.
@@ -1000,11 +1015,19 @@ Use the real `public` schema and running backend on `127.0.0.1:4000`:
 - POST with `Authorization: Bearer invalid` plus a valid pairing. Expect 401 and no device lookup.
 - POST conflicting prefix/body pairing. Expect 400 conflict message.
 - GET `/api/scan/pending` and confirm counts follow Task 4 rules.
-- Open `/api/scan/events` with a valid user token; confirm `snapshot` frame, then POST a valid scan and confirm `scan` frame after response.
-- Sender scenario: no WPC browser session on the sending side; POST from a separate HTTP client that represents the device. Confirm the request row exists in `public` and the open dashboard stream on another client receives the frame. This is an HTTP simulation only, not a physical HP test.
+- Open `/api/scan/events` with a valid user token, confirm `snapshot` frame, then POST a valid scan from a separate client and wait for the `scan` frame. Do not assert the frame arrives after the POST response; SSE publish and HTTP response order is not guaranteed. The commit-gated proof is Task 3's deferred-promise test plus the DB row existing when the frame is handled.
 - Reconnect the stream once and confirm snapshot replaces state without adding a second row or duplicate `latest` entry.
 
-- [ ] **Step 5: Verify working tree**
+- [ ] **Step 5: LAN and HP simulator acceptance**
+
+Run backend with `HOST=0.0.0.0`, not `127.0.0.1`. Set `CORS_ORIGIN` to the explicit LAN frontend origin and start Vite with `--host 0.0.0.0`. On the HP, use `VITE_API_URL=http://<IP-PC-LAN>:4000/api` and open `http://<IP-PC-LAN>:5173/tools/scanner-simulator` over the same Wi-Fi.
+- No WPC browser or account session is open on the sending computer.
+- Enter an existing online pairing code and a QR code in the hidden simulator page, then submit.
+- Confirm the request row exists in `public`, `Device.lastSeen` advanced, and the dashboard on another client received the SSE update without refresh.
+- Confirm the simulator page shows `destination` and `request.code`.
+- This is an HP browser simulator acceptance test, not a claim that a physical scanner was tested.
+
+- [ ] **Step 6: Verify working tree**
 
 ```bash
 git diff --check
@@ -1013,7 +1036,7 @@ git status --porcelain
 
 Expected: no output from either command.
 
-- [ ] **Step 6: Commit only if regression fixes were needed**
+- [ ] **Step 7: Commit only if regression fixes were needed**
 
 ```bash
 git add <exact files changed by failing tests>
@@ -1029,4 +1052,6 @@ git commit -m "fix: resolve verification regressions"
 - **Type consistency:** `ScanEvent`, `ScanEventSource`, `ScanActor`, `ScanPrincipal`, `ScanProcessDeps`, `ScanPendingCounts`, and `ScanSnapshot` use the same names in backend and frontend reducer tasks.
 - **Review Focus:** all seven failure modes have owning tests in Tasks 1, 2, 3, 4, 6, 8, and 9. Pairing-required and `lastSeen` coverage also live in Tasks 1-3.
 - **Race fix:** SSE subscribes before snapshot, flushes buffered events, and the reducer rejects older `at` values. This prevents lost or replayed state between snapshot and subscription.
+- **Verification split:** local smoke uses `127.0.0.1`; HP simulator acceptance uses `HOST=0.0.0.0`. SSE checks commit gating without assuming HTTP response/event ordering.
+- **Latest coverage:** snapshot `latest` reads `productionRequest`, `materialRequest`, and Sub Assy `queueItem`, excluding `AUTO-` rows.
 - **Proportion:** the plan documents decisions and interfaces; bodies are left to the implementer except exact query rules and exact protected strings required by the spec.
