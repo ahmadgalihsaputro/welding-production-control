@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit'
+process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
 process.env.JWT_SECRET ??= 'device-registration-test'
 
 const { deviceSchema } = await import('../src/routes/users')
