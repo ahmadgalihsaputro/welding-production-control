@@ -18,13 +18,14 @@ import {
   Target,
   TriangleAlert,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AreaChart } from '../../components/charts/AreaChart'
 import { BarChart } from '../../components/charts/BarChart'
 import { DonutChart } from '../../components/charts/DonutChart'
 import { RadialGauge } from '../../components/charts/RadialGauge'
 import { WeldingIcon } from '../../components/brand/Logo'
+import { ScanQueueStatus } from '../../components/dashboard/ScanQueueStatus'
 import { Badge } from '../../components/ui/Badge'
 import { Callout } from '../../components/ui/Callout'
 import { ProgressBar } from '../../components/ui/ProgressBar'
@@ -38,6 +39,16 @@ import { quickActions } from '../../data/mock'
 import { getShiftNumberAt, getShiftProgressAt } from '../../data/productionPlanning'
 import { describeApiError } from '../../lib/api'
 import { getDashboard, type DashboardData } from '../../lib/dashboardApi'
+import {
+  applyScanEvent,
+  applyScanSnapshot,
+  type DashboardScanState,
+  type ScanEvent,
+  type ScanPendingCounts,
+  type ScanSnapshot,
+} from '../../lib/dashboardScanState'
+import { getScanPending } from '../../lib/inventoryApi'
+import { openScanStream } from '../../lib/scanStream'
 import { cn, formatNumber, formatPercent, greeting } from '../../lib/utils'
 
 const quickIcons = {
@@ -87,6 +98,24 @@ function cumulative(values: number[]) {
   return values.map((value) => (sum += value))
 }
 
+type ScanAction =
+  | { type: 'snapshot'; snapshot: ScanSnapshot }
+  | { type: 'event'; event: ScanEvent }
+  | { type: 'pending'; pending: ScanPendingCounts }
+
+function scanReducer(state: DashboardScanState, action: ScanAction): DashboardScanState {
+  switch (action.type) {
+    case 'snapshot':
+      return applyScanSnapshot(state, action.snapshot)
+    case 'event':
+      return applyScanEvent(state, action.event)
+    case 'pending':
+      return { ...state, pending: action.pending }
+  }
+}
+
+const initialScanState: DashboardScanState = { pending: null, latest: null, seenRequestCodes: [] }
+
 export function DashboardPage() {
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t, locale, formatDate, formatTime } = usePreferences()
@@ -97,6 +126,9 @@ export function DashboardPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [now, setNow] = useState(() => new Date())
+  const [scanState, dispatchScan] = useReducer(scanReducer, initialScanState)
+  const scanStateRef = useRef(scanState)
+  scanStateRef.current = scanState
 
   const dashboardLine = activeWorkArea?.line ?? activeLine
   const loadDashboard = useCallback(async () => {
@@ -114,6 +146,36 @@ export function DashboardPage() {
   useEffect(() => {
     void loadDashboard()
   }, [loadDashboard])
+
+  useEffect(() => {
+    const closeScanStream = openScanStream({
+      onFrame(frame) {
+        if (frame.name === 'snapshot') {
+          const snapshot = frame.data as ScanSnapshot
+          const next = applyScanSnapshot(scanStateRef.current, snapshot)
+          scanStateRef.current = next
+          dispatchScan({ type: 'snapshot', snapshot })
+          return
+        }
+        if (frame.name !== 'scan') return
+        const event = frame.data as ScanEvent
+        const current = scanStateRef.current
+        const next = applyScanEvent(current, event)
+        if (next === current) return
+        scanStateRef.current = next
+        dispatchScan({ type: 'event', event })
+        void getScanPending()
+          .then((pending) => {
+            scanStateRef.current = { ...scanStateRef.current, pending }
+            dispatchScan({ type: 'pending', pending })
+          })
+          .catch(() => {})
+      },
+      onUnauthorized: () => {},
+      onError: () => {},
+    })
+    return closeScanStream
+  }, [])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000)
@@ -259,6 +321,8 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+
+      <ScanQueueStatus pending={scanState.pending} latest={scanState.latest} />
 
       <div className="kpi-grid">
         <StatCard

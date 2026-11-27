@@ -1,4 +1,5 @@
 import { api } from './api'
+import type { ScanPendingCounts } from './dashboardScanState'
 import type { StockPolicyRecord } from './masterApi'
 
 export type StockItemRecord = StockPolicyRecord
@@ -139,5 +140,5 @@ export function scanKanban(input: { code: string; pairingCode?: string; idempote
 }
 
 export function getScanPending() {
-  return api.get<{ assy: number; subAssy: number; supplier: number }>('/scan/pending')
+  return api.get<ScanPendingCounts>('/scan/pending')
 }
