@@ -26,9 +26,22 @@ class ScanEventBus extends EventEmitter {
   }
 }
 
-export const scanEventBus = new ScanEventBus()
-scanEventBus.setMaxListeners(1000)
+export function createScanEventBus(): ScanEventBus {
+  const bus = new ScanEventBus()
+  bus.setMaxListeners(1000)
+  return bus
+}
+
+export const scanEventBus = createScanEventBus()
 
 export function publishScanEvent(event: ScanEvent): void {
-  scanEventBus.publish(event)
+  try {
+    scanEventBus.publish(event)
+  } catch {
+    // A throwing listener must not turn a committed scan into HTTP 500.
+  }
+}
+
+export function encodeSseFrame(name: string, data: unknown): string {
+  return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
 }

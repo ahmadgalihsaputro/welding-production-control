@@ -5,6 +5,8 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { authenticateScan, type ScanRequest } from '../middleware/scanAuth.js'
 import { processScanRequest } from '../lib/scanProcess.js'
 import { scanLimiter } from '../middleware/rateLimit.js'
+import { encodeSseFrame, scanEventBus, type ScanEvent } from '../lib/scanEvents.js'
+import { getScanPendingCounts, getScanSnapshot } from '../lib/scanPending.js'
 
 const router = Router()
 
@@ -28,16 +30,48 @@ router.get('/devices', authenticate, requireRole('leader', 'admin'), async (_req
   }
 })
 
+router.get('/events', authenticate, async (req, res, next) => {
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache')
+  res.setHeader('Connection', 'keep-alive')
+  res.flushHeaders()
+
+  const buffered: ScanEvent[] = []
+  let snapshotSent = false
+  // Subscribe into the buffer before awaiting the snapshot so no event is missed.
+  const unsubscribe = scanEventBus.subscribe((event) => {
+    if (snapshotSent) {
+      res.write(encodeSseFrame('scan', event))
+    } else {
+      buffered.push(event)
+    }
+  })
+
+  const heartbeat = setInterval(() => {
+    res.write(': heartbeat\n\n')
+  }, 25_000)
+
+  req.on('close', () => {
+    clearInterval(heartbeat)
+    unsubscribe()
+  })
+
+  try {
+    const snapshot = await getScanSnapshot()
+    res.write(encodeSseFrame('snapshot', snapshot))
+    for (const event of buffered) {
+      res.write(encodeSseFrame('scan', event))
+    }
+    buffered.length = 0
+    snapshotSent = true
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.get('/pending', async (_req, res, next) => {
   try {
-    const [assy, subAssy, supplier] = await Promise.all([
-      prisma.productionRequest.count({ where: { type: 'Assy', status: 'pending' } }),
-      prisma.productionRequest.count({ where: { type: 'Sub_Assy', status: 'pending' } }),
-      prisma.materialRequest.count({
-        where: { kind: 'receiving', destination: 'Supplier', status: 'waiting' },
-      }),
-    ])
-    res.json({ assy, subAssy, supplier })
+    res.json(await getScanPendingCounts())
   } catch (error) {
     next(error)
   }

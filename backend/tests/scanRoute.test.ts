@@ -35,3 +35,32 @@ test('only POST / uses authenticateScan; /devices is leader admin only', () => {
 test('scan route error text does not echo pairing code', () => {
   assert.ok(!source.includes('Scanner ${pairingCode}'), 'scan error text must not echo pairing code')
 })
+
+test('/events uses authenticate only and sets SSE headers', () => {
+  const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
+  assert.ok(eventsBlock.includes("router.get('/events', authenticate,"), '/events must use authenticate only')
+  assert.ok(!eventsBlock.includes('authenticateScan'), '/events must not use device credential')
+  assert.ok(!eventsBlock.includes('jwt.verify'), '/events must not add a JWT fallback')
+  assert.ok(eventsBlock.includes('text/event-stream'), '/events must set the SSE content type')
+  assert.ok(eventsBlock.includes("'Content-Type'"), '/events must set Content-Type header')
+  assert.ok(!eventsBlock.includes('pairingCode'), '/events must not accept pairingCode')
+})
+
+test('/events subscribes before snapshot and flushes buffered scans after it', () => {
+  const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
+  const subscribeAt = eventsBlock.indexOf('scanEventBus.subscribe')
+  const snapshotAt = eventsBlock.indexOf("encodeSseFrame('snapshot'")
+  const flushAt = eventsBlock.indexOf('for (const event of buffered)')
+  assert.ok(subscribeAt > -1, '/events must subscribe to the bus')
+  assert.ok(snapshotAt > subscribeAt, '/events must subscribe before writing the snapshot')
+  assert.ok(flushAt > snapshotAt, '/events must flush buffered scan events after the snapshot')
+  assert.ok(eventsBlock.includes("encodeSseFrame('scan', event)"), '/events must stream buffered scan frames')
+  assert.ok(eventsBlock.includes('25_000'), '/events must send a heartbeat every 25 seconds')
+  assert.ok(eventsBlock.includes('clearInterval'), '/events must clear the heartbeat timer')
+  assert.ok(eventsBlock.includes("req.on('close'"), '/events must clean up on req close')
+})
+
+test('/pending uses authoritative scan pending counts', () => {
+  const pendingBlock = source.slice(source.indexOf("router.get('/pending'"), source.indexOf('router.post('))
+  assert.ok(pendingBlock.includes('getScanPendingCounts'), '/pending must use getScanPendingCounts')
+})
