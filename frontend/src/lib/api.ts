@@ -1,4 +1,4 @@
-const BASE_URL = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
+export const BASE_URL = (import.meta.env?.VITE_API_URL ?? '/api').replace(/\/$/, '')
 const TOKEN_KEY = 'wpc.api-token.v1'
 
 export class ApiError extends Error {
