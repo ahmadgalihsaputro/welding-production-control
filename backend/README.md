@@ -32,6 +32,39 @@ Node.js + Express + Prisma + PostgreSQL API untuk aplikasi WPC (Welding Producti
 
 Server berjalan di `http://localhost:4000` (health check: `GET /health`).
 
+### LAN wireless scanner (scanner nirkabel di jaringan lokal)
+
+Secara default backend hanya mendengar di `127.0.0.1`. Untuk scanner nirkabel di LAN, aktifkan secara eksplisit:
+
+```powershell
+# Windows PowerShell
+$env:HOST='0.0.0.0'
+$env:CORS_ORIGIN='http://<IP-PC-LAN>:5173,http://localhost:5173'
+npm run dev
+```
+
+```bash
+HOST=0.0.0.0 CORS_ORIGIN=http://<IP-PC-LAN>:5173,http://localhost:5173 npm run dev
+```
+
+- `HOST=0.0.0.0`: terima koneksi dari perangkat lain di jaringan LAN; default `127.0.0.1`.
+- `CORS_ORIGIN`: allowlist eksplisit, pisahkan dengan koma; `*` (wildcard) ditolak; tidak ada akses publik tanpa daftar origin.
+- Frontend di perangkat lain di LAN: `VITE_API_URL=http://<IP-PC-LAN>:4000/api` dan jalankan Vite dengan `--host 0.0.0.0`. Ganti `<IP-PC-LAN>` dengan alamat IP LAN PC backend. Origin frontend (`http://<IP-PC-LAN>:5173`) harus ada di `CORS_ORIGIN`.
+- Halaman simulator tersembunyi: `/tools/scanner-simulator` (tidak ada di menu navigasi), mis. `http://<IP-PC-LAN>:5173/tools/scanner-simulator`.
+- **No public internet exposure**: mode ini hanya untuk jaringan LAN tepercaya; jangan ekspos backend ke internet publik.
+
+**Pairing-only wireless payload.** Scanner nirkabel mengirim hanya `POST /api/scan` dengan body
+`{ "code": "SCN-XXXXXXXX|<barcode>" }`; tanpa token pengguna, kode pairing `SCN-XXXXXXXX` adalah
+satu-satunya kredensial device. Device harus bertipe `Scanner`, `online`, dan kode pairing unik di
+Device Management. Kredensial device hanya boleh untuk scan; **tidak** memberi akses membaca data
+maupun SSE. Peran dan otorisasi scan tidak berubah.
+
+**SSE behavior.** `GET /api/scan/events` memakai `Content-Type: text/event-stream`, butuh
+`Authorization: Bearer <token pengguna>` (bukan kode pairing device). Setelah terhubung, server
+mengirim frame `snapshot`, lalu frame `scan` untuk tiap scan baru, plus heartbeat `: heartbeat`
+tiap 25 detik; koneksi dibersihkan saat klien disconnect. Frontend memakai `fetch` stream dengan
+header `Authorization`, bukan `EventSource`. Origin SSE harus diizinkan lewat `CORS_ORIGIN`.
+
 ### Database lokal di dalam repo
 
 Repo ini menyertakan cluster PostgreSQL lokal di `.pgdata` pada port `5433`:

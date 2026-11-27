@@ -2,8 +2,8 @@ import { env } from './config/env.js'
 import app from './app.js'
 import { prisma } from './lib/prisma.js'
 
-const server = app.listen(env.port, '127.0.0.1', () => {
-  console.log(`WPC backend listening on http://127.0.0.1:${env.port}`)
+const server = app.listen(env.port, env.host, () => {
+  console.log(`WPC backend listening on http://${env.host}:${env.port}`)
 })
 
 async function shutdown() {

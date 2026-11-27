@@ -88,6 +88,45 @@ dan isi:
 VITE_API_URL=http://alamat-backend:4000/api
 ```
 
+### LAN wireless scanner (scanner nirkabel di jaringan lokal)
+
+Agar perangkat lain di LAN bisa membuka frontend dan backend, aktifkan bind LAN secara eksplisit:
+
+```bash
+# Backend (di PC WPC), jalankan di terminal lain
+cd ../backend
+HOST=0.0.0.0 CORS_ORIGIN=http://<IP-PC-LAN>:5173,http://localhost:5173 npm run dev
+
+# Frontend, bind semua interface
+VITE_API_URL=http://<IP-PC-LAN>:4000/api npm run dev -- --host 0.0.0.0
+```
+
+Windows PowerShell:
+
+```powershell
+$env:VITE_API_URL='http://<IP-PC-LAN>:4000/api'
+npm run dev -- --host 0.0.0.0
+```
+
+- `HOST=0.0.0.0`: backend mendengar di semua interface LAN; default `127.0.0.1`. Lihat `../backend/README.md`.
+- `CORS_ORIGIN`: allowlist eksplisit, pisahkan dengan koma; `*` (wildcard) ditolak; tidak ada akses publik tanpa daftar origin. Origin frontend `http://<IP-PC-LAN>:5173` harus diizinkan.
+- `VITE_API_URL=http://<IP-PC-LAN>:4000/api`: tanpa proxy `/api`, perangkat lain memanggil backend langsung; ganti `<IP-PC-LAN>` dengan IP LAN PC backend. Origin ini harus ada di `CORS_ORIGIN`.
+- Vite `--host 0.0.0.0`: buka `http://<IP-PC-LAN>:5173` dari perangkat lain di jaringan yang sama.
+- Halaman simulator tersembunyi: `/tools/scanner-simulator`, mis. `http://<IP-PC-LAN>:5173/tools/scanner-simulator`; tidak ada di `navigation.ts`, sidebar, module tabs, atau menu utama.
+- **No public internet exposure**: mode ini hanya untuk jaringan LAN tepercaya; jangan ekspos frontend maupun backend ke internet publik.
+
+**Pairing-only wireless payload.** Scanner nirkabel mengirim hanya `POST /api/scan` ke backend dengan
+body `{ "code": "SCN-XXXXXXXX|<barcode>" }`; kode pairing `SCN-XXXXXXXX` adalah satu-satunya
+kredensial device (device `Scanner` + `online` di Device Management, kode unik). Tanpa token pengguna,
+kredensial device hanya boleh untuk scan; **tidak** memberi akses membaca data maupun SSE. Scan
+tetap memakai aturan peran, pairing, idempotency, dan routing backend yang sudah ada.
+
+**SSE behavior.** Dashboard realtime memakai `GET /api/scan/events` dengan
+`Content-Type: text/event-stream`, `Authorization: Bearer <token pengguna>`, dan
+`Accept: text/event-stream`; kode pairing device tidak diterima. Server mengirim frame `snapshot`,
+lalu frame `scan`, plus heartbeat `: heartbeat` tiap 25 detik; memakai `fetch` stream, bukan
+`EventSource`. `CORS_ORIGIN` harus menyertakan origin frontend.
+
 ### Integrasi backend saat ini
 
 Sudah tersambung penuh:
