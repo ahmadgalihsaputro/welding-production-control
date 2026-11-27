@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import rateLimit from 'express-rate-limit'
 import { env } from '../config/env.js'
+import { splitScanCode } from '../lib/scan.js'
 import { loginRateLimitKey, printRateLimitKey, rateLimitConfig } from '../lib/securityConfig.js'
 
 const options = {
@@ -24,8 +26,18 @@ export const printLimiter = rateLimit({
   keyGenerator: printRateLimitKey,
 })
 
+// Hash scan credentials so raw pairing codes / auth headers never land in limiter keys or logs.
+export function hashRateLimitCredential(value: string | undefined): string {
+  return createHash('sha256').update(String(value ?? '')).digest('hex')
+}
+
 export const scanLimiter = rateLimit({
   ...options,
   message: { message: 'Terlalu banyak scan. Tunggu sebentar sebelum mencoba lagi.' },
-  keyGenerator: (req) => `${req.ip}:${req.headers.authorization ?? ''}`,
+  keyGenerator: (req) => {
+    const authHeader = req.headers.authorization
+    const prefixPairing = splitScanCode(req.body?.code).deviceCode
+    const bodyPairing = req.body?.pairingCode
+    return `${req.ip}:${hashRateLimitCredential(authHeader ?? prefixPairing ?? bodyPairing)}`
+  },
 })

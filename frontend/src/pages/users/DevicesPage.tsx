@@ -27,6 +27,14 @@ const connectionTypeLabel: Record<'wireless' | 'bluetooth' | 'wired', string> = 
   wired: 'Wired',
 }
 
+// Mask a stored pairing code for display; the admin edit form keeps the full value.
+export function maskPairingCode(code: string | null | undefined): string {
+  if (!code) return '—'
+  const trimmed = code.trim()
+  if (trimmed.length <= 8) return '••••••••'
+  return `${trimmed.slice(0, 4)}••••••••${trimmed.slice(-4)}`
+}
+
 const emptyForm: DeviceInput = {
   name: '',
   type: 'Scanner',
@@ -268,7 +276,7 @@ export function DevicesPage() {
           onClick={() => void copyPairingCode(device.pairingCode!)}
           title={t('Salin kode pairing', 'Copy pairing code')}
         >
-          <span className="mono">{device.pairingCode}</span>
+          <span className="mono">{maskPairingCode(device.pairingCode)}</span>
           <Copy size={12} aria-hidden="true" />
         </button>
       ) : (

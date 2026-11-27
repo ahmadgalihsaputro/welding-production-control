@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import { z } from 'zod'
+import { z, ZodError } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { normalizePairingCode } from '../lib/scanPrincipal.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import {
   isOperatorRole,
@@ -336,6 +337,15 @@ router.get('/devices', requireRole('admin', 'leader', 'management'), async (_req
   }
 })
 
+const storedPairingCodePattern = /^SCN-[A-Z0-9]{8}$/
+const invalidPairingCodeMessage = 'Kode pairing scanner harus berformat SCN-XXXXXXXX dengan 8 karakter huruf/angka.'
+
+// Strict format for persisting a pairing code. Existing rows that do not match stay readable; saving requires a valid code.
+export function normalizeStoredPairingCode(value: string | null | undefined): string | null {
+  const normalized = normalizePairingCode(value)
+  return normalized && storedPairingCodePattern.test(normalized) ? normalized : null
+}
+
 export const deviceSchema = z.object({
   name: z.string().min(1),
   type: z.enum(['Tablet', 'PC', 'Scanner', 'Printer']),
@@ -360,7 +370,16 @@ async function saveDevice(id: string | null, body: z.infer<typeof deviceSchema>)
         data: { isDefault: false },
       })
     }
-    const pairingCode = body.pairingCode ?? (id ? undefined : type === 'Scanner' ? `SCN-${randomUUID().slice(0, 8).toUpperCase()}` : null)
+    const requestedPairingCode = body.pairingCode
+    let pairingInput: string | null | undefined = requestedPairingCode
+    if (typeof requestedPairingCode === 'string') {
+      const normalizedPairing = normalizeStoredPairingCode(requestedPairingCode)
+      if (!normalizedPairing) {
+        throw new ZodError([{ code: 'custom', path: ['pairingCode'], message: invalidPairingCodeMessage }])
+      }
+      pairingInput = normalizedPairing
+    }
+    const pairingCode = pairingInput ?? (id ? undefined : type === 'Scanner' ? `SCN-${randomUUID().slice(0, 8).toUpperCase()}` : null)
     const data = {
       ...body,
       ...(pairingCode !== undefined ? { pairingCode } : {}),

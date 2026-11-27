@@ -27,6 +27,17 @@ test('all device status copy uses activation language', () => {
   assert.ok(!devicesPage.includes('Status, koneksi, dan penugasan device'))
 })
 
+test('pairing table cell masks the code with a mask helper', () => {
+  assert.ok(devicesPage.includes('maskPairingCode'))
+  assert.ok(devicesPage.includes('maskPairingCode(device.pairingCode'))
+})
+
+test('admin edit form keeps the full pairing input', () => {
+  assert.ok(devicesPage.includes('id="device-pairing"'))
+  assert.ok(devicesPage.includes('value={form.pairingCode}'))
+  assert.ok(!devicesPage.includes('value={maskPairingCode(form.pairingCode'))
+})
+
 test('documentation does not claim login-free scanning', () => {
   assert.ok(!devicesPage.includes('tanpa login'))
   assert.ok(!backendReadme.includes('tanpa login'))

@@ -72,8 +72,8 @@ export function deriveHidIdempotencyKey(input: {
 // Scanner HID mengirim kode pairing sebagai prefix tiap hasil scan: SCN-XXXXXXXX|<barcode>
 const scanPrefixPattern = /^(SCN-[A-Z0-9-]+)\s*\|/
 
-export function splitScanCode(rawCode: string): { deviceCode?: string; code: string } {
-  const trimmed = rawCode.trim()
+export function splitScanCode(rawCode: string | undefined): { deviceCode?: string; code: string } {
+  const trimmed = (typeof rawCode === 'string' ? rawCode : '').trim()
   const match = trimmed.match(scanPrefixPattern)
   return match
     ? { deviceCode: match[1], code: trimmed.slice(match[0].length).trim() }
