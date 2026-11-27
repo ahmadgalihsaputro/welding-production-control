@@ -92,8 +92,8 @@ curl -X POST http://localhost:4000/api/auth/login \
   -d '{"identifier":"AD001","password":"wpc123"}'
 ```
 
-Endpoint publik: `/health`, `/api/auth/login`, `POST /api/scan`, dan `GET /api/scan/pending`.
-Endpoint lain memerlukan header:
+Endpoint publik: `/health`, `/api/auth/login`, dan `GET /api/scan/pending`.
+Endpoint lain, termasuk `POST /api/scan`, memerlukan header:
 
 ```
 Authorization: Bearer <token>
@@ -101,7 +101,8 @@ Authorization: Bearer <token>
 
 Scanner HID memakai kode pairing sebagai kredensial. Prefix tiap hasil scan wajib
 `SCN-XXXXXXXX|<barcode>`, dan device harus `online` di Device Management. Kode pairing
-harus dibuat unik per scanner; scanner tidak memakai akun login.
+harus unik per scanner. `POST /api/scan` memakai token pengguna aktif dan peran yang
+diizinkan; backend yang menentukan tujuan QR.
 
 ## API
 
@@ -162,16 +163,19 @@ Tipe produksi menerima `Assy`, `Sub_Assy`, maupun `Sub Assy` (dinormalisasi ke `
 Status `completed`/`received` pada `request`/`pickup` mengurangi store, sedangkan
 `return`/`receiving`/`external` menambah store dan menulis ledger.
 
-### Scan (publik, kecuali daftar device)
+### Scan (butuh token, kecuali daftar antrian)
 
 | Method | Path                 | Keterangan                                                       |
 | ------ | -------------------- | ---------------------------------------------------------------- |
-| POST   | `/api/scan`          | Scan kanban supplier/produksi; butuh kode pairing scanner         |
+| POST   | `/api/scan`          | Scan kanban; butuh token, peran, dan kode pairing scanner         |
 | GET    | `/api/scan/pending`  | Jumlah antrian assy, sub assy, dan supplier                       |
 | GET    | `/api/scan/devices`  | Daftar scanner online untuk input manual (wajib login)           |
 
 `POST /api/scan` menerima `{ "code": "SCN-XXXXXXXX|<barcode>" }` atau
 `{ "code": "<barcode>", "pairingCode": "SCN-XXXXXXXX" }` untuk input manual.
+Backend memisahkan prefix, memvalidasi device, memperbarui `lastSeen`, lalu memilih
+antrian Supplier, Assy, atau Sub Assy dari isi QR. Scan HID tanpa `Idempotency-Key`
+memakai kunci turunan berbasis waktu untuk mencegah request supplier ganda.
 
 ### Inventory
 

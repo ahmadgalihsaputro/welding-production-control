@@ -292,7 +292,13 @@ export function DevicesPage() {
             loading={busyId === device.id}
             onClick={() => void toggleStatus(device)}
           >
-            {device.status === 'online' ? t('Disconnect', 'Disconnect') : t('Connect', 'Connect')}
+            {device.type === 'Scanner'
+              ? device.status === 'online'
+                ? t('Nonaktifkan', 'Deactivate')
+                : t('Aktifkan', 'Activate')
+              : device.status === 'online'
+                ? t('Disconnect', 'Disconnect')
+                : t('Connect', 'Connect')}
           </Button>
           <Button
             size="sm"
@@ -316,7 +322,7 @@ export function DevicesPage() {
       <PageHeader
         eyebrow={t('User Management', 'User Management')}
         title={t('Device Management', 'Device Management')}
-        subtitle={t('Daftarkan tablet, scanner, printer, dan PC. Scanner mendapat kode pairing untuk scan kanban tanpa login.', 'Register tablets, scanners, printers, and PCs. Scanners get a pairing code for login-free kanban scanning.')}
+        subtitle={t('Daftarkan tablet, scanner, printer, dan PC. Scanner kirim scan dari halaman mana pun saat aplikasi aktif; backend yang menentukan tujuan QR.', 'Register tablets, scanners, printers, and PCs. Scanners send scans from any active page; the backend decides the QR destination.')}
         meta={
           <>
             <span className="page-meta__item"><Wifi size={12} /> {onlineCount} {t('online', 'online')}</span>
@@ -342,15 +348,15 @@ export function DevicesPage() {
 
       <div className="kpi-grid">
         <StatCard label={t('Total device', 'Total devices')} value={String(devices.length)} suffix="unit" icon={Signal} tone="orange" note={t('Terdaftar di WPC', 'Registered in WPC')} />
-        <StatCard label={t('Online', 'Online')} value={String(onlineCount)} suffix="unit" icon={Wifi} tone="green" note={t('Terhubung', 'Connected')} />
+        <StatCard label={t('Online', 'Online')} value={String(onlineCount)} suffix="unit" icon={Wifi} tone="green" note={t('status administratif', 'Administrative status')} />
         <StatCard label={t('Maintenance', 'Maintenance')} value={String(maintenanceCount)} suffix="unit" icon={Printer} tone="amber" note={t('Perlu perhatian', 'Needs attention')} />
-        <StatCard label={t('Offline', 'Offline')} value={String(offlineCount)} suffix="unit" icon={WifiOff} tone="red" note={t('Tidak terhubung', 'Not connected')} />
+        <StatCard label={t('Offline', 'Offline')} value={String(offlineCount)} suffix="unit" icon={WifiOff} tone="red" note={t('Tidak diaktifkan', 'Not activated')} />
       </div>
 
       <Callout tone="info" title={t('Cara pairing scanner', 'Scanner pairing')}>
         {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
         <span className="mono">SCN-XXXXXXXX|</span>
-        {t('). Scan berikutnya dikenali otomatis tanpa login. Hubungkan scanner lewat WiFi, Bluetooth, atau kabel.', '). Subsequent scans are identified automatically without login. Connect the scanner via WiFi, Bluetooth, or cable.')}
+        {t('). Status online hanya membuka penerimaan. `Terakhir aktif` adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. `Last seen` is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
       </Callout>
 
       <section className="card">
@@ -507,7 +513,7 @@ export function DevicesPage() {
                 label={t('Kode pairing scanner', 'Scanner pairing code')}
                 htmlFor="device-pairing"
                 className="span-2"
-                hint={t('Set sebagai prefix di scanner: kode ini diikuti tanda | lalu barcode. Scan langsung dikenali tanpa login.', 'Set as the scanner prefix: this code followed by | then the barcode. Scans are identified without login.')}
+                hint={t('Set sebagai prefix di scanner: kode ini diikuti tanda | lalu barcode. Backend memvalidasi pairing dan menentukan tujuan scan.', 'Set as the scanner prefix: this code followed by | then the barcode. Backend validates pairing and decides the scan destination.')}
               >
                 <div className="row">
                   <input id="device-pairing" className="input mono" value={form.pairingCode} readOnly />
