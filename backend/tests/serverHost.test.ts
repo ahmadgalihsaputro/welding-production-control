@@ -36,5 +36,7 @@ for (const [name, readme] of [
     assert.ok(/pairing/i.test(readme), 'must document pairing-only wireless payload')
     assert.ok(readme.includes('/api/scan/events'), 'must document SSE endpoint /api/scan/events')
     assert.ok(readme.includes('text/event-stream'), 'must document SSE content type')
+    assert.ok(!/token pengguna aktif/i.test(readme), 'wireless scan must not require an active user token')
+    assert.ok(!/butuh token, kecuali daftar antrian/i.test(readme), 'scan section must not claim token required')
   })
 }

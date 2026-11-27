@@ -176,7 +176,7 @@ Password semua akun: **`wpc123`**
 Login memakai **username** atau **Employee ID** dan divalidasi backend. Contoh: `OA001` / `wpc123`.
 Setelah kredensial operator benar, operator memilih area kerja yang ditugaskan Admin (misalnya
 Robot G · Assy atau Robot G · SS.H). Area aktif dapat diganti melalui top bar; role tetap membatasi
-jenis pekerjaan yang bisa dibuka. Scanner yang sudah dipasangkan mengirim hasil scan ke `/api/scan` memakai kode pairing pada prefix dan token pengguna aktif; backend yang menentukan tujuan QR.
+jenis pekerjaan yang bisa dibuka. Scanner nirkabel yang sudah dipasangkan mengirim hasil scan ke `/api/scan` memakai kode pairing pada prefix tanpa token pengguna; HID dan form manual memakai token. Backend yang menentukan tujuan QR.
 
 Penugasan area tersimpan di database dan diatur lewat **User Management → User List**. Akun demo
 OA001 mendapat seluruh area Assy Robot G; OS001 mendapat seluruh area Sub Assy Robot G.

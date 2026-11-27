@@ -125,17 +125,18 @@ curl -X POST http://localhost:4000/api/auth/login \
   -d '{"identifier":"AD001","password":"wpc123"}'
 ```
 
-Endpoint publik: `/health`, `/api/auth/login`, dan `GET /api/scan/pending`.
-Endpoint lain, termasuk `POST /api/scan`, memerlukan header:
+Endpoint publik: `/health`, `/api/auth/login`, `GET /api/scan/pending`, dan
+`POST /api/scan` dalam mode pairing-only. Endpoint lain memerlukan header:
 
 ```
 Authorization: Bearer <token>
 ```
 
-Scanner HID memakai kode pairing sebagai kredensial. Prefix tiap hasil scan wajib
+`POST /api/scan` menerima dua mode. Scanner nirkabel memakai kode pairing sebagai
+satu-satunya kredensial, tanpa token pengguna. Prefix tiap hasil scan wajib
 `SCN-XXXXXXXX|<barcode>`, dan device harus `online` di Device Management. Kode pairing
-harus unik per scanner. `POST /api/scan` memakai token pengguna aktif dan peran yang
-diizinkan; backend yang menentukan tujuan QR.
+harus unik per scanner. HID dan form manual memakai token pengguna. Backend yang
+menentukan tujuan QR.
 
 ## API
 
@@ -196,16 +197,17 @@ Tipe produksi menerima `Assy`, `Sub_Assy`, maupun `Sub Assy` (dinormalisasi ke `
 Status `completed`/`received` pada `request`/`pickup` mengurangi store, sedangkan
 `return`/`receiving`/`external` menambah store dan menulis ledger.
 
-### Scan (butuh token, kecuali daftar antrian)
+### Scan (pairing device atau token pengguna)
 
 | Method | Path                 | Keterangan                                                       |
 | ------ | -------------------- | ---------------------------------------------------------------- |
-| POST   | `/api/scan`          | Scan kanban; butuh token, peran, dan kode pairing scanner         |
+| POST   | `/api/scan`          | Scan kanban; pairing device tanpa token, atau token + pairing manual |
 | GET    | `/api/scan/pending`  | Jumlah antrian assy, sub assy, dan supplier                       |
 | GET    | `/api/scan/devices`  | Daftar scanner online untuk input manual (wajib login)           |
 
-`POST /api/scan` menerima `{ "code": "SCN-XXXXXXXX|<barcode>" }` atau
-`{ "code": "<barcode>", "pairingCode": "SCN-XXXXXXXX" }` untuk input manual.
+`POST /api/scan` menerima `{ "code": "SCN-XXXXXXXX|<barcode>" }` untuk scanner nirkabel,
+tanpa token. Form manual memakai
+`{ "code": "<barcode>", "pairingCode": "SCN-XXXXXXXX" }` dengan token pengguna.
 Backend memisahkan prefix, memvalidasi device, memperbarui `lastSeen`, lalu memilih
 antrian Supplier, Assy, atau Sub Assy dari isi QR. Scan HID tanpa `Idempotency-Key`
 memakai kunci turunan berbasis waktu untuk mencegah request supplier ganda.
