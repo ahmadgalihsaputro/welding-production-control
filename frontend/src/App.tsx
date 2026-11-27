@@ -29,6 +29,7 @@ import { ShiftsPage } from './pages/master/ShiftsPage'
 import { StockPolicyPage } from './pages/master/StockPolicyPage'
 import { WorkAreasPage } from './pages/master/WorkAreasPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ScannerSimulatorPage } from './pages/tools/ScannerSimulatorPage'
 import { AssyProductionPage } from './pages/production/AssyProductionPage'
 import { ProductionResultsPage } from './pages/production/ProductionResultsPage'
 import { SchedulePage } from './pages/production/SchedulePage'
@@ -59,6 +60,7 @@ export default function App() {
             <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/tools/scanner-simulator" element={<ScannerSimulatorPage />} />
 
               <Route
                 element={
