@@ -83,11 +83,13 @@ Pilihan user: pendekatan 1.
 ### Backend: autentikasi dan otorisasi device
 
 - `scanSchema` menerima `code`, `pairingCode?`, `idempotencyKey?`, dan `source?` dengan enum `wireless | hid | manual`. Field lain ditolak atau diabaikan sesuai pola Zod existing.
-- `source` hanya informasi audit dan event. Backend tidak memakainya untuk routing.
+- `source` dari client diterima sebagai bentuk payload, tetapi tidak dipercaya. Backend menurunkan nilai final: tanpa JWT menjadi `wireless`; JWT + prefix menjadi `hid`; JWT + pairing body tanpa prefix menjadi `manual`. Nilai final dipakai audit dan event. Client tidak memakainya untuk routing.
 - Middleware baru `authenticateScan` menghasilkan `ScanPrincipal`:
-  - Jika header `Authorization: Bearer` ada, pakai `authenticate` + `requireRole(...scanRoles)` seperti sekarang. `kind: 'user'`.
+  - Jika header `Authorization: Bearer` ada, pakai `authenticate` + `requireRole(...scanRoles)` seperti sekarang. `kind: 'user'`. Header lebih menang atas pairing code untuk mode autentikasi.
   - Jika tidak ada header, wajib ada `pairingCode` di body. Pairing dinormalisasi, lalu dicocokkan ke `Device` dengan `type: 'Scanner'`, `pairingCode`, `status: 'online'`. `kind: 'device'`.
   - Jika keduanya tidak ada, 403 dengan pesan yang tidak mengulang credential.
+  - Di dalam mode device, prefix `SCN-...|` lebih menang daripada `pairingCode` body. Di dalam mode user, prefix tetap dipakai untuk validasi pairing, bukan untuk menjadi credential auth.
+- Pairing code dinormalisasi di dua sisi: input di-`trim()` + `toUpperCase()`, dan perbandingan database memakai `mode: 'insensitive'`. Saat admin menyimpan pairing baru atau mengubahnya, nilai disimpan uppercase. Tidak ada migrasi; kode lama tetap dikenali.
 - Principal device hanya punya `canScan: true`. Tidak ada `role` user, tidak ada akses ke endpoint lain, dan tidak boleh memanggil `requireRole`.
 - `authorizeScanRole` diperluas menjadi `authorizeScanAccess(principal, partType)`:
   - principal user memakai aturan role existing.
@@ -112,27 +114,30 @@ Pilihan user: pendekatan 1.
   7. Tulis AuditLog dengan `scannerDeviceId` dan `source` di `detail`.
   8. Setelah semua await selesai dan transaksi ter-commit, panggil `publishScanEvent()`.
 - HID, wireless API, dan form manual memanggil fungsi yang sama. Tidak ada routing duplikat frontend maupun backend.
-- `POST /api/production/requests/scan` legacy tetap berdiri, tetapi hanya dipakai jalur lama. Jika masih dipakai, emit event memakai `publishScanEvent()` yang sama setelah commit.
+- `POST /api/production/requests/scan` legacy tetap berdiri, memakai validasi lamanya, dan tidak perlu dipaksa lewat `processScanRequest()`. Setelah commit sukses, jalur ini tetap memanggil `publishScanEvent()` yang sama supaya dashboard tidak stale. Ini keputusan builder untuk memenuhi “semua scan berhasil” tanpa mengubah aturan legacy.
 
 ### Backend: rate limit dan masking
 
-- `scanLimiter` memakai kunci `${req.ip}:${sha256(authHeader ?? pairingCode ?? '')}`. Tidak menyimpan Bearer token atau pairing code mentah di memory.
+- `scanLimiter` memakai kunci `${req.ip}:${sha256(authHeader ?? pairingCodeFromPrefix ?? pairingCodeFromBody ?? '')}`. Prefix HID ikut diekstrak sebelum hashing, sehingga scanner berbeda tidak jatuh ke kunci `${ip}:` yang sama. Tidak menyimpan Bearer token atau pairing code mentah di memory.
 - Walkthrough dan error rate limit tidak mengulang kredensial.
 - Morgan tidak diubah untuk mencetak body. Jika ada logging tambahan, kredensial wajib di-mask.
-- Device Management boleh menampilkan kode penuh hanya di form edit/registrasi admin dengan aksi salin. Di tempat lain, tampilkan bentuk mask.
+- Device Management boleh menampilkan kode penuh hanya di form edit/registrasi admin dengan aksi salin. Di tabel daftar dan tempat lain, tampilkan bentuk mask.
+- `GET /api/scan/devices` tetap mengembalikan kode penuh, tetapi dibatasi ke `scanRoles`. Endpoint ini dipakai form manual Supplier Queue yang memang perlu memilih scanner. Role management/dashboard tidak memanggilnya. Ini keputusan builder: menyembunyikan kode di endpoint ini akan merusak scan manual.
 
 ### Backend: audit
 
-- `AuditLog.detail` bertipe `String`. Tambahkan data ke JSON string yang sudah ada, bukan kolom baru:
-  - `scannerDeviceId`: id Device saat principal device.
-  - `source`: `wireless | hid | manual`.
-  - `actorKind`: `device | user`.
-  - `pairingCodeMasked`: hanya jika perlu, dengan format yang menyembunyikan sebagian besar kode.
+- `AuditLog.detail` bertipe `String` dan saat ini tampil apa adanya di dashboard serta daftar aktivitas. Jangan mengubahnya menjadi JSON mentah.
+- Tambahkan suffix ringkas yang masih bisa dibaca manusia, bukan kolom baru, misalnya ` | scannerDeviceId=<id>; source=wireless; actorKind=device`.
+- `scannerDeviceId`: id Device saat principal device.
+- `source`: nilai final yang diturunkan backend, bukan klaim client.
+- `actorKind`: `device | user`.
+- `pairingCodeMasked`: hanya jika perlu, dengan format yang menyembunyikan sebagian besar kode.
 - Untuk principal user, `userId` tetap seperti sekarang. Jangan mengisi `scannerDeviceId` dengan id user.
 
 ### Backend: `/api/scan/pending`
 
 - Endpoint tetap public seperti sekarang, karena hanya memberi angka agregat.
+- Angka scan pending dan `snapshot.latest` bersifat global, tidak difilter `line`. `getDashboard(line)` tetap line-scoped untuk KPI produksi yang sudah ada. Ini keputusan builder karena kebutuhan user adalah monitoring produksi, bukan monitoring satu line.
 - Hitungan authoritative:
   - `assy`: `ProductionRequest` dengan `type: 'Assy'` dan `status: 'pending'`.
   - `subAssy`: `QueueItem` dengan `type: 'Sub_Assy'`, `status` `waiting` atau `running`, dan `kanban` bukan prefix `AUTO-`. Ini menghitung item antrean utama dari scan Sub Assy, bukan BOM otomatis.
@@ -156,6 +161,7 @@ Pilihan user: pendekatan 1.
 - Tidak mengirim `pairingCode`, `idempotencyKey`, token, atau seluruh isi antrean.
 - Tidak mengirim event untuk scan ditolak, duplikat 409, atau replay idempoten yang tidak membuat baris baru.
 - Heartbeat interval menjaga koneksi tetap hidup. Client reconnect otomatis dan langsung memakai `snapshot`.
+- Jika stream balas `401`, client memanggil `clearToken()`, dispatch `wpc:unauthorized`, dan berhenti reconnect sampai user login lagi. Ini memakai pola `api.ts` dan `AuthContext` yang ada.
 - Event bus hanya untuk satu proses backend. Jika backend kelak dijalankan multi-instance, perlu bus eksternal; itu di luar desain ini.
 
 ### Frontend: Dashboard
