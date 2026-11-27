@@ -85,10 +85,12 @@ Pilihan user: pendekatan 1.
 - `scanSchema` menerima `code`, `pairingCode?`, `idempotencyKey?`, dan `source?` dengan enum `wireless | hid | manual`. Field lain ditolak atau diabaikan sesuai pola Zod existing.
 - `source` dari client diterima sebagai bentuk payload, tetapi tidak dipercaya. Backend menurunkan nilai final: tanpa JWT menjadi `wireless`; JWT + prefix menjadi `hid`; JWT + pairing body tanpa prefix menjadi `manual`. Nilai final dipakai audit dan event. Client tidak memakainya untuk routing.
 - Middleware baru `authenticateScan` menghasilkan `ScanPrincipal`:
-  - Jika header `Authorization: Bearer` ada, pakai `authenticate` + `requireRole(...scanRoles)` seperti sekarang. `kind: 'user'`. Header lebih menang atas pairing code untuk mode autentikasi.
-  - Jika tidak ada header, wajib ada `pairingCode` di body. Pairing dinormalisasi, lalu dicocokkan ke `Device` dengan `type: 'Scanner'`, `pairingCode`, `status: 'online'`. `kind: 'device'`.
-  - Jika keduanya tidak ada, 403 dengan pesan yang tidak mengulang credential.
-  - Di dalam mode device, prefix `SCN-...|` lebih menang daripada `pairingCode` body. Di dalam mode user, prefix tetap dipakai untuk validasi pairing, bukan untuk menjadi credential auth.
+  - Jika header `Authorization` ada, JWT wajib divalidasi oleh `authenticate`. JWT invalid, expired, atau user nonaktif langsung 401. Tidak ada fallback ke pairing wireless.
+  - Jika JWT valid, pakai `requireRole(...scanRoles)` seperti sekarang. `kind: 'user'`.
+  - Jika tidak ada header `Authorization` sama sekali, baru masuk mode device. Wajib ada `pairingCode` di body. Pairing dinormalisasi, lalu dicocokkan ke `Device` dengan `type: 'Scanner'`, `pairingCode`, `status: 'online'`. `kind: 'device'`.
+  - Jika tidak ada header dan tidak ada pairing, 403 dengan pesan yang tidak mengulang credential.
+  - Setelah mode device dipilih, jika prefix `SCN-...|` dan `pairingCode` body sama-sama ada tetapi berbeda setelah normalisasi, tolak 400 dengan pesan `Pairing code pada prefix berbeda dengan pairing code di body.` Tidak memilih salah satunya diam-diam.
+  - Di mode device tanpa konflik, prefix atau body yang tersedia dipakai sebagai credential. Di mode user, prefix tetap dipakai untuk validasi pairing, bukan untuk menjadi credential auth.
 - Pairing code dinormalisasi di dua sisi: input di-`trim()` + `toUpperCase()`, dan perbandingan database memakai `mode: 'insensitive'`. Saat admin menyimpan pairing baru atau mengubahnya, nilai disimpan uppercase. Tidak ada migrasi; kode lama tetap dikenali.
 - Principal device hanya punya `canScan: true`. Tidak ada `role` user, tidak ada akses ke endpoint lain, dan tidak boleh memanggil `requireRole`.
 - `authorizeScanRole` diperluas menjadi `authorizeScanAccess(principal, partType)`:
@@ -106,7 +108,7 @@ Pilihan user: pendekatan 1.
 - Input berisi `principal`, `rawCode`, `source`, `idempotencyKey?`, dan `now`.
 - Fungsi melakukan, berurutan:
   1. `splitScanCode(rawCode)`; prefix lebih prioritas daripada body `pairingCode`.
-  2. Validasi pairing / user principal.
+  2. Validasi mode auth, konflik prefix/body, dan pairing / user principal.
   3. Perbarui `lastSeen` untuk device.
   4. `resolveKanbanScanCode(scanned.code)`.
   5. `authorizeScanAccess(principal, partType)`.
@@ -122,7 +124,7 @@ Pilihan user: pendekatan 1.
 - Walkthrough dan error rate limit tidak mengulang kredensial.
 - Morgan tidak diubah untuk mencetak body. Jika ada logging tambahan, kredensial wajib di-mask.
 - Device Management boleh menampilkan kode penuh hanya di form edit/registrasi admin dengan aksi salin. Di tabel daftar dan tempat lain, tampilkan bentuk mask.
-- `GET /api/scan/devices` tetap mengembalikan kode penuh, tetapi dibatasi ke `scanRoles`. Endpoint ini dipakai form manual Supplier Queue yang memang perlu memilih scanner. Role management/dashboard tidak memanggilnya. Ini keputusan builder: menyembunyikan kode di endpoint ini akan merusak scan manual.
+- `GET /api/scan/devices` tetap mengembalikan kode penuh, tetapi dibatasi ketat ke `leader` dan `admin`, yaitu role yang benar-benar membuka `/material/supplier-queue` dan memakai form manual. Operator scan tidak mendapat endpoint ini. Role management/dashboard juga tidak memanggilnya. Ini keputusan builder: menyembunyikan kode di endpoint ini akan merusak scan manual, tetapi memberikannya ke semua `scanRoles` terlalu luas.
 
 ### Backend: audit
 
@@ -160,6 +162,9 @@ Pilihan user: pendekatan 1.
   - `at`
 - Tidak mengirim `pairingCode`, `idempotencyKey`, token, atau seluruh isi antrean.
 - Tidak mengirim event untuk scan ditolak, duplikat 409, atau replay idempoten yang tidak membuat baris baru.
+- `snapshot` bersifat authoritative dan mengganti state dashboard, bukan ditambahkan ke daftar. `event scan` adalah pemberitahuan kecil, bukan sumber data historis.
+- Client menyimpan `requestCode` yang sudah dipakai dan mengabaikan event dengan kode sama. Snapshot mengganti state sehingga tidak ada penggandaan setelah reconnect.
+- Jika koneksi terputus, client reconnect dan memakai `snapshot` terbaru. Event yang terlewat tidak di-replay satu per satu; snapshot mencakup kondisi akhir yang benar.
 - Heartbeat interval menjaga koneksi tetap hidup. Client reconnect otomatis dan langsung memakai `snapshot`.
 - Jika stream balas `401`, client memanggil `clearToken()`, dispatch `wpc:unauthorized`, dan berhenti reconnect sampai user login lagi. Ini memakai pola `api.ts` dan `AuthContext` yang ada.
 - Event bus hanya untuk satu proses backend. Jika backend kelak dijalankan multi-instance, perlu bus eksternal; itu di luar desain ini.
