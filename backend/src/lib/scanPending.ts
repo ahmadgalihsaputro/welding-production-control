@@ -1,0 +1,114 @@
+import { prisma } from './prisma.js'
+import type { ScanEvent } from './scanEvents.js'
+
+export interface ScanPendingCounts {
+  assy: number
+  subAssy: number
+  supplier: number
+}
+
+export interface ScanSnapshot {
+  pending: ScanPendingCounts
+  latest: ScanEvent | null
+}
+
+interface CountDelegate {
+  count(args: any): Promise<number>
+}
+
+interface FindDelegate {
+  findMany(args: any): Promise<Array<Record<string, any>>>
+}
+
+export interface ScanPendingClient {
+  productionRequest: CountDelegate & FindDelegate
+  queueItem: CountDelegate & FindDelegate
+  materialRequest: CountDelegate & FindDelegate
+}
+
+const latestLimit = 5
+
+interface LatestCandidate {
+  event: ScanEvent
+  timestamp: number
+}
+
+function toCandidate(
+  row: Record<string, any>,
+  destination: ScanEvent['destination'],
+  requestCode: unknown,
+): LatestCandidate {
+  const createdAt = new Date(row.createdAt)
+  return {
+    event: {
+      destination,
+      partNumber: row.partNumber,
+      requestCode: String(requestCode),
+      source: 'snapshot',
+      at: createdAt.toISOString(),
+    },
+    timestamp: createdAt.getTime(),
+  }
+}
+
+export async function getScanPendingCounts(client: ScanPendingClient = prisma): Promise<ScanPendingCounts> {
+  const [assy, subAssy, supplier] = await Promise.all([
+    client.productionRequest.count({ where: { type: 'Assy', status: 'pending' } }),
+    client.queueItem.count({
+      where: {
+        type: 'Sub_Assy',
+        status: { in: ['waiting', 'running'] },
+        kanban: { not: { startsWith: 'AUTO-' } },
+      },
+    }),
+    client.materialRequest.count({
+      where: { kind: 'receiving', destination: 'Supplier', status: 'waiting' },
+    }),
+  ])
+  return { assy, subAssy, supplier }
+}
+
+export async function getLatestScanEvent(client: ScanPendingClient = prisma): Promise<ScanEvent | null> {
+  const [production, material, queue] = await Promise.all([
+    client.productionRequest.findMany({
+      select: { code: true, partNumber: true, type: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: latestLimit,
+    }),
+    client.materialRequest.findMany({
+      select: { code: true, partNumber: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: latestLimit,
+    }),
+    client.queueItem.findMany({
+      where: { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
+      select: { kanban: true, partNumber: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: latestLimit,
+    }),
+  ])
+
+  const candidates: LatestCandidate[] = [
+    ...production.map((row) =>
+      toCandidate(row, row.type === 'Sub_Assy' ? 'sub-assy' : 'assy', row.code),
+    ),
+    ...material.map((row) => toCandidate(row, 'supplier', row.code)),
+    ...queue.map((row) => toCandidate(row, 'sub-assy', row.kanban)),
+  ]
+
+  let latest: LatestCandidate | null = null
+  for (const candidate of candidates) {
+    if (!latest || candidate.timestamp > latest.timestamp) {
+      latest = candidate
+    }
+  }
+  return latest?.event ?? null
+}
+
+export async function getScanSnapshot(client: ScanPendingClient = prisma): Promise<ScanSnapshot> {
+  const [pending, latest] = await Promise.all([
+    getScanPendingCounts(client),
+    getLatestScanEvent(client),
+  ])
+  return { pending, latest }
+}
