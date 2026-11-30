@@ -289,6 +289,79 @@ export interface ScheduleInput {
   line: string
 }
 
+export interface ApiCollectPlan {
+  id: string
+  collectDate: string
+  deliveryDate: string | null
+  period: number | null
+  collectShift: number
+  line: string
+  partNumber: string
+  model: string
+  planPcs: number
+  planKanban: number
+  qtyPerKanbanAtPlan: number
+  plannedPcs: number
+  plannedKanban: number
+  scannedPcs: number
+  scannedKanban: number
+  remainingPcs: number
+  remainingKanban: number
+  overPcs: number
+  overKanban: number
+  status: string
+  note: string | null
+  createdBy: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CollectPlanInput {
+  collectDate: string
+  deliveryDate?: string | null
+  period?: number | null
+  collectShift: 1 | 2
+  line: string
+  partNumber: string
+  planPcs: number
+  note?: string | null
+}
+
+export interface CollectPlanUpdateInput extends Partial<CollectPlanInput> {
+  status?: string
+  recalculateKanban?: boolean
+}
+
+export async function listCollectPlans(params?: {
+  collectDate?: string
+  collectShift?: number
+  line?: string
+  partNumber?: string
+}): Promise<ApiCollectPlan[]> {
+  const query = new URLSearchParams()
+  if (params?.collectDate) query.set('collectDate', params.collectDate)
+  if (params?.collectShift) query.set('collectShift', String(params.collectShift))
+  if (params?.line) query.set('line', params.line)
+  if (params?.partNumber) query.set('partNumber', params.partNumber)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return api.get<ApiCollectPlan[]>(`/production/collect-plans${suffix}`)
+}
+
+export async function createCollectPlan(input: CollectPlanInput): Promise<ApiCollectPlan> {
+  return api.post<ApiCollectPlan>('/production/collect-plans', input)
+}
+
+export async function updateCollectPlan(
+  id: string,
+  input: CollectPlanUpdateInput,
+): Promise<ApiCollectPlan> {
+  return api.patch<ApiCollectPlan>(`/production/collect-plans/${id}`, input)
+}
+
+export async function deleteCollectPlan(id: string): Promise<void> {
+  await api.delete(`/production/collect-plans/${id}`)
+}
+
 export async function listSchedules(params?: { line?: string; shift?: number }): Promise<ScheduleItem[]> {
   const query = new URLSearchParams()
   if (params?.line && params.line !== 'all') query.set('line', params.line)

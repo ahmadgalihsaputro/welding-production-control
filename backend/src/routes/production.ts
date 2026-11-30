@@ -16,6 +16,14 @@ import {
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
+import {
+  buildCollectPlanCreateData,
+  buildCollectPlanUpdateData,
+  collectPlanCreateSchema,
+  collectPlanUpdateSchema,
+  toCollectPlanSummary,
+  toDateOnly,
+} from '../lib/collectPlan.js'
 
 const router = Router()
 
@@ -744,6 +752,87 @@ router.delete(
   async (req, res, next) => {
     try {
       await prisma.scheduleItem.delete({ where: { id: String(req.params.id) } })
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+/* Collect plans */
+
+router.get(
+  '/collect-plans',
+  authenticate,
+  requireRole('admin', 'leader', 'management'),
+  async (req, res, next) => {
+    try {
+      const rawDate = typeof req.query.collectDate === 'string' ? req.query.collectDate : undefined
+      const collectDate = rawDate ? toDateOnly(rawDate) : null
+      if (rawDate && !collectDate) {
+        return res.status(422).json({ message: 'collectDate must be YYYY-MM-DD.' })
+      }
+      const rawShift = typeof req.query.collectShift === 'string' ? Number(req.query.collectShift) : undefined
+      const line = typeof req.query.line === 'string' ? req.query.line.trim() : undefined
+      const partNumber =
+        typeof req.query.partNumber === 'string' ? req.query.partNumber.trim().toUpperCase() : undefined
+      const plans = await prisma.collectPlan.findMany({
+        where: {
+          ...(collectDate ? { collectDate } : {}),
+          ...(rawShift === 1 || rawShift === 2 ? { collectShift: rawShift } : {}),
+          ...(line ? { line } : {}),
+          ...(partNumber ? { partNumber } : {}),
+        },
+        orderBy: [{ collectDate: 'desc' }, { collectShift: 'asc' }, { line: 'asc' }, { partNumber: 'asc' }],
+      })
+      res.json(plans.map(toCollectPlanSummary))
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.post(
+  '/collect-plans',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const body = collectPlanCreateSchema.parse(req.body)
+      const data = await buildCollectPlanCreateData(body, req.user!.id)
+      const plan = await prisma.collectPlan.create({ data })
+      res.status(201).json(toCollectPlanSummary(plan))
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.patch(
+  '/collect-plans/:id',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req, res, next) => {
+    try {
+      const body = collectPlanUpdateSchema.parse(req.body)
+      const current = await prisma.collectPlan.findUnique({ where: { id: String(req.params.id) } })
+      if (!current) return res.status(404).json({ message: 'Collect plan tidak ditemukan.' })
+      const data = await buildCollectPlanUpdateData(current, body)
+      const plan = await prisma.collectPlan.update({ where: { id: current.id }, data })
+      res.json(toCollectPlanSummary(plan))
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.delete(
+  '/collect-plans/:id',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req, res, next) => {
+    try {
+      await prisma.collectPlan.delete({ where: { id: String(req.params.id) } })
       res.json({ ok: true })
     } catch (error) {
       next(error)
