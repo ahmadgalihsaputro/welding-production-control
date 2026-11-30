@@ -79,7 +79,7 @@ export function resolveShiftSlots<T extends { name: string }>(
   })
 }
 
-function toMinutes(value: string): number {
+export function toMinutes(value: string): number {
   const [hours, minutes] = value.split(':').map(Number)
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return 0
   return hours * 60 + minutes
