@@ -9,6 +9,7 @@ import {
   productionScanRouting,
 } from './queue.js'
 import { resolveSupplierLine } from './materialScan.js'
+import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
@@ -222,9 +223,20 @@ export async function createProductionScanRequest(
     !config ||
     config.storeLocation !== barcode.storeLocation ||
     config.kanbanType !== barcode.kanbanType ||
-    config.nextProcess !== barcode.nextProcess ||
-    barcode.qty > config.quantity
+    config.nextProcess !== barcode.nextProcess
   ) {
+    return { ok: false, status: 400, message: 'Konfigurasi barcode sudah berubah atau tidak sesuai Master Kanban.' }
+  }
+  const stock = await prisma.stockItem.findUnique({ where: { partNumber }, select: { packaging: true } })
+  const qtySources = {
+    kanbanConfigQty: config.quantity,
+    partPackaging: part.packaging,
+    stockPackaging: stock?.packaging,
+  }
+  const resolvedQty = resolveQtyPerKanban(qtySources)
+  const mismatch = reportQtyMismatches(partNumber, qtySources, resolvedQty)
+  if (mismatch) console.warn(mismatch)
+  if (barcode.qty > resolvedQty.value) {
     return { ok: false, status: 400, message: 'Konfigurasi barcode sudah berubah atau tidak sesuai Master Kanban.' }
   }
   const location = await prisma.inventoryLocation.findUnique({ where: { code: barcode.storeLocation } })
