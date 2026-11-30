@@ -22,11 +22,18 @@ const jakartaTime = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 })
 
-function parseMinute(value: string | null | undefined): number | null {
-  if (!value || !/^\d{2}:\d{2}$/.test(value)) return null
-  const [hours, minutes] = value.split(':').map(Number)
-  if (hours > 23 || minutes > 59) return null
-  return toMinutes(value)
+function parseMinute(
+  value: string | null | undefined,
+  { endOfDay = false }: { endOfDay?: boolean } = {},
+): number | null {
+  if (!value) return null
+  const match = value.trim().match(/^(\d{1,2}):(\d{1,2})$/)
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (minutes > 59) return null
+  if (hours > 24 || (hours === 24 && (!endOfDay || minutes !== 0))) return null
+  return toMinutes(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`)
 }
 
 function jakartaMinute(now: Date): number {
@@ -41,8 +48,12 @@ function overtimeMinutes(shift: CollectShiftConfig): number {
 
 function inWindow(minute: number, shift: CollectShiftConfig): boolean {
   const start = parseMinute(shift.start)
-  const end = parseMinute(shift.end)
+  // 24:00 is valid only as the exclusive end-of-day boundary.
+  const end = parseMinute(shift.end, { endOfDay: true })
+  const breakStart = parseMinute(shift.breakStart)
+  const breakEnd = parseMinute(shift.breakEnd)
   if (start === null || end === null) return false
+  if ((shift.breakStart || shift.breakEnd) && (breakStart === null || breakEnd === null)) return false
   const duration = end > start ? end - start : end + 1440 - start
   const length = duration + overtimeMinutes(shift)
   const offset = (minute - start + 1440) % 1440

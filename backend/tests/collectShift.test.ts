@@ -68,3 +68,38 @@ test('unmapped or inactive shift configs cannot resolve a source', () => {
   )
   assert.equal(result.status, 400)
 })
+
+test('accepts unpadded clock strings from master data', () => {
+  const unpadded = [
+    { ...shifts[0], start: '7:0', end: '15:0', breakStart: '12:0', breakEnd: '13:0' },
+    shifts[1],
+  ]
+  const result = resolveCollectTargetShift(new Date('2026-11-30T02:00:00.000Z'), unpadded) // 09:00 Jakarta
+  assert.deepEqual(result, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-11-30' })
+})
+
+test('treats 24:00 as an end-of-day boundary', () => {
+  const result = resolveCollectTargetShift(
+    new Date('2026-11-30T16:30:00.000Z'),
+    [{ ...shifts[0], end: '24:00' }], // 23:30 Jakarta
+  )
+  assert.deepEqual(result, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-11-30' })
+})
+
+test('rejects invalid clock strings and 24:00 as a start', () => {
+  const invalidClock = resolveCollectTargetShift(
+    new Date('2026-11-30T02:00:00.000Z'),
+    [{ ...shifts[0], start: '25:00' }],
+  )
+  const invalidMinute = resolveCollectTargetShift(
+    new Date('2026-11-30T02:00:00.000Z'),
+    [{ ...shifts[0], breakStart: '7:60' }],
+  )
+  const invalidStart = resolveCollectTargetShift(
+    new Date('2026-11-30T02:00:00.000Z'),
+    [{ ...shifts[0], start: '24:00' }],
+  )
+  assert.equal(rejected(invalidClock).status, 400)
+  assert.equal(rejected(invalidMinute).status, 400)
+  assert.equal(rejected(invalidStart).status, 400)
+})
