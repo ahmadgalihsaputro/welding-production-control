@@ -46,7 +46,24 @@ test('collect plan table renders API counters and status', () => {
   ]) {
     assert.ok(page.includes(field), `${field} column is missing`)
   }
-  assert.ok(page.includes('unplanned'))
+  assert.ok(page.includes('plan.planStatus'), 'API planStatus must be rendered')
+  assert.ok(!page.includes('unplanned / non-active'), 'do not synthesize unplanned from status')
+  assert.ok(page.includes('non-active'), 'fallback label must stay neutral')
+})
+
+test('recalculateKanban is sent only when plan qty input changes', () => {
+  assert.ok(!page.includes('{ ...input, recalculateKanban: true }'), 'avoid unconditional qty snapshot rewrite')
+  assert.ok(page.includes('...(qtyChanged ? { recalculateKanban: true } : {})'), 'flag stays conditional')
+  assert.ok(page.includes('editingPlan.partNumber !== input.partNumber'))
+  assert.ok(page.includes('editingPlan.planPcs !== input.planPcs'))
+})
+
+test('part number is locked for plans with scan history', () => {
+  assert.ok(page.includes('hasScanHistory'))
+  assert.ok(page.includes('disabled={hasScanHistory}'))
+  assert.ok(page.includes('scannedPcs > 0'))
+  assert.ok(page.includes('overPcs > 0'))
+  assert.ok(page.includes('tidak dapat mengubah part number'))
 })
 
 test('collect plan page wires save, edit, close, cancel, delete', () => {

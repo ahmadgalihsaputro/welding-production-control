@@ -63,11 +63,20 @@ export function CollectPlanPage() {
   }))
   const [preview, setPreview] = useState<CollectPlanPreview | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingPlan, setEditingPlan] = useState<ApiCollectPlan | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const hasScanHistory = Boolean(
+    editingPlan &&
+      (editingPlan.scannedPcs > 0 ||
+        editingPlan.scannedKanban > 0 ||
+        editingPlan.overPcs > 0 ||
+        editingPlan.overKanban > 0),
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -120,6 +129,7 @@ export function CollectPlanPage() {
       note: '',
     })
     setEditingId(null)
+    setEditingPlan(null)
     setPreview(null)
   }
 
@@ -139,12 +149,23 @@ export function CollectPlanPage() {
       setError('Lengkapi tanggal collect, part number, dan plan pcs.')
       return
     }
+    if (hasScanHistory && editingPlan && editingPlan.partNumber !== input.partNumber) {
+      setError('Plan dengan scan tidak dapat mengubah part number.')
+      return
+    }
+    const qtyChanged = Boolean(
+      editingPlan &&
+        (editingPlan.partNumber !== input.partNumber || editingPlan.planPcs !== input.planPcs),
+    )
     setSaving(true)
     setError('')
     setNotice('')
     try {
       if (editingId) {
-        await updateCollectPlan(editingId, { ...input, recalculateKanban: true })
+        await updateCollectPlan(editingId, {
+          ...input,
+          ...(qtyChanged ? { recalculateKanban: true } : {}),
+        })
         setNotice('Rencana collect diperbarui.')
       } else {
         await createCollectPlan(input)
@@ -162,6 +183,7 @@ export function CollectPlanPage() {
 
   const startEdit = (plan: ApiCollectPlan) => {
     setEditingId(plan.id)
+    setEditingPlan(plan)
     setForm({
       collectDate: plan.collectDate.slice(0, 10),
       deliveryDate: plan.deliveryDate ? plan.deliveryDate.slice(0, 10) : '',
@@ -276,7 +298,8 @@ export function CollectPlanPage() {
       render: (plan) => (
         <div className="row row--wrap" style={{ gap: 4 }}>
           <StatusBadge status={plan.status} />
-          {plan.status !== 'active' && <Badge tone="warning">unplanned / non-active</Badge>}
+          {plan.planStatus && <Badge tone="neutral">{plan.planStatus}</Badge>}
+          {!plan.planStatus && plan.status !== 'active' && <Badge tone="warning">non-active</Badge>}
         </div>
       ),
     },
@@ -395,11 +418,16 @@ export function CollectPlanPage() {
                   {lines.map((line) => <option key={line} value={line} />)}
                 </datalist>
               </Field>
-              <Field label="Part number" htmlFor="collect-plan-part">
+              <Field
+                label="Part number"
+                htmlFor="collect-plan-part"
+                hint={hasScanHistory ? 'Part number terkunci karena plan sudah punya scan.' : undefined}
+              >
                 <input
                   id="collect-plan-part"
                   className="input"
                   list="collect-plan-parts"
+                  disabled={hasScanHistory}
                   value={form.partNumber}
                   onChange={(event) => setForm({ ...form, partNumber: event.target.value })}
                   required

@@ -310,6 +310,7 @@ export interface ApiCollectPlan {
   overPcs: number
   overKanban: number
   status: string
+  planStatus?: string
   note: string | null
   createdBy: string | null
   createdAt: string
