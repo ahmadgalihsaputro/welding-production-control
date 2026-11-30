@@ -134,6 +134,7 @@ model ProductionPart {
   ngRecords   NgShiftRecord[]
   userSkills  UserPartSkill[]
   kanbanConfigs KanbanPartConfig[]
+  collectPlans CollectPlan[]
   stockItem   StockItem?  @relation(fields: [partNumber], references: [partNumber], onDelete: Restrict)
   bomParents  BomComponent[] @relation("BomComponentParent")
   schedules   ScheduleItem[]
@@ -191,6 +192,7 @@ model ProductionRequest {
   process     String?
   qty         Int
   sourceShift Int?
+  kanbanId    String?
   barcodePayload String?
   scannedAt   DateTime      @default(now())
   status      RequestStatus @default(pending)
@@ -199,6 +201,62 @@ model ProductionRequest {
   updatedAt   DateTime      @updatedAt
 
   part        ProductionPart @relation(fields: [partNumber], references: [partNumber])
+}
+
+model CollectPlan {
+  id                 String    @id @default(cuid())
+  collectDate        DateTime  @db.Date
+  deliveryDate       DateTime? @db.Date
+  period             Int?
+  collectShift       Int
+  line               String
+  partNumber         String
+  model              String
+  planPcs            Int
+  planKanban         Int
+  qtyPerKanbanAtPlan Int
+  scannedPcs         Int       @default(0)
+  scannedKanban      Int       @default(0)
+  overPcs            Int       @default(0)
+  overKanban         Int       @default(0)
+  status             String    @default("active")
+  note               String?
+  createdBy          String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  part               ProductionPart @relation(fields: [partNumber], references: [partNumber], onDelete: Restrict)
+
+  @@unique([collectDate, collectShift, line, partNumber])
+  @@index([collectDate, collectShift, line])
+}
+
+model KanbanScanEvent {
+  id              String    @id @default(cuid())
+  kanbanId        String
+  partNumber      String
+  model           String
+  line            String
+  qtyPcs          Int
+  scanAt          DateTime  @default(now())
+  sourceShift     Int
+  targetShift     Int
+  targetDate      DateTime  @db.Date
+  actorId         String?
+  actorName       String
+  actorKind       String
+  scannerDeviceId String?
+  source          String
+  collectPlanId   String?
+  queueItemId     String?
+  outcome         String
+  reason          String?
+  createdAt       DateTime  @default(now())
+
+  @@index([kanbanId])
+  @@index([scanAt])
+  @@index([collectPlanId])
+  @@index([outcome, kanbanId])
 }
 
 model QueueItem {
@@ -218,6 +276,11 @@ model QueueItem {
   printedKanbans Int         @default(0)
   stock          Int         @default(0)
   sourceBarcodePayload String?
+  kanbanId       String?
+  collectPlanId  String?
+  collectDate    DateTime?   @db.Date
+  planStatus     String?
+  scanEventId    String?
   time           String
   priority       String      @default("normal")
   status         QueueStatus @default(waiting)
@@ -236,6 +299,7 @@ model CompletedBox {
   line             String?
   qty              Int
   kanban           String
+  kanbanId         String?
   sourceBarcodePayload String?
   completedAt      DateTime @default(now())
   completedAtEpoch BigInt?
