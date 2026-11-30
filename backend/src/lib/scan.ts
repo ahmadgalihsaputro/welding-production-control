@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from './prisma.js'
 import type { ScanSource } from './scanPrincipal.js'
 import {
+  createCollectQueueItem,
   createQueueItemsForRequest,
   hasCompletedSource,
   hasLegacyCompletedSource,
@@ -10,6 +11,7 @@ import {
 } from './queue.js'
 import { resolveSupplierLine } from './materialScan.js'
 import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
+import { resolveCollectTargetShift } from './collectShift.js'
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
@@ -206,10 +208,191 @@ export async function resolveKanbanScanCode(rawCode: string): Promise<ResolvedSc
   }
 }
 
+export type CollectPlanStatus = 'normal' | 'over_plan' | 'unplanned'
+
+export interface ProductionScanValue {
+  id: string
+  code: string
+  requestCode?: string
+  partNumber: string
+  type: string
+  queueItemId?: string
+  planStatus?: CollectPlanStatus
+  targetShift?: number | null
+  collectDate?: string
+}
+
+interface AssyCollectInput {
+  barcode: z.infer<typeof kanbanBarcodeSchema>
+  canonicalPayload: string
+  partNumber: string
+  model: string
+  line: string
+  actor: ScanActor
+  now: Date
+}
+
+async function createAssyCollectScan(input: AssyCollectInput): Promise<ScanResult<ProductionScanValue>> {
+  const { barcode, canonicalPayload, partNumber, model, line, actor, now } = input
+  const kanbanId = barcode.kanbanId.trim()
+  const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
+
+  const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
+  const target = resolveCollectTargetShift(now, shifts)
+  if (!target.ok) return { ok: false, status: target.status, message: target.message }
+  const targetDate = new Date(`${target.targetDate}T00:00:00.000Z`)
+
+  try {
+    const queueItem = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${kanbanId})::bigint)`
+      const [existingQueue, existingRequest, existingEvent, completedBoxes] = await Promise.all([
+        tx.queueItem.findFirst({
+          where: {
+            OR: [{ kanbanId }, { barcodePayload: canonicalPayload, status: { not: 'complete' } }],
+          },
+          select: { id: true },
+        }),
+        tx.productionRequest.findFirst({
+          where: { barcodePayload: canonicalPayload, status: 'pending' },
+          select: { id: true },
+        }),
+        tx.kanbanScanEvent.findFirst({
+          where: { kanbanId, outcome: { in: ['accepted', 'over_plan', 'unplanned'] } },
+          select: { id: true },
+        }),
+        tx.completedBox.findMany({
+          where: {
+            OR: [
+              { kanbanId },
+              { sourceBarcodePayload: canonicalPayload },
+              { partNumber, sourceBarcodePayload: null },
+            ],
+          },
+          select: { kanbanId: true, sourceBarcodePayload: true, kanban: true },
+        }),
+      ])
+      if (
+        existingQueue ||
+        existingRequest ||
+        existingEvent ||
+        completedBoxes.some((box) => box.kanbanId === kanbanId) ||
+        hasCompletedSource(completedBoxes) ||
+        hasLegacyCompletedSource(completedBoxes, canonicalPayload)
+      ) {
+        throw new DuplicateKanbanError()
+      }
+
+      await tx.$queryRaw`SELECT "id" FROM "CollectPlan" WHERE "collectDate" = ${targetDate} AND "collectShift" = ${target.targetShift} AND "line" = ${line} AND "partNumber" = ${partNumber} FOR UPDATE`
+      const plan = await tx.collectPlan.findUnique({
+        where: {
+          collectDate_collectShift_line_partNumber: {
+            collectDate: targetDate,
+            collectShift: target.targetShift,
+            line,
+            partNumber,
+          },
+        },
+      })
+      const activePlan = plan && plan.status === 'active' ? plan : null
+      const overPlan = Boolean(activePlan && activePlan.scannedKanban >= activePlan.planKanban)
+      const planStatus: CollectPlanStatus = !activePlan ? 'unplanned' : overPlan ? 'over_plan' : 'normal'
+      if (activePlan) {
+        await tx.collectPlan.update({
+          where: { id: activePlan.id },
+          data: {
+            scannedPcs: { increment: barcode.qty },
+            scannedKanban: { increment: 1 },
+            ...(overPlan
+              ? { overPcs: { increment: barcode.qty }, overKanban: { increment: 1 } }
+              : {}),
+          },
+        })
+      }
+
+      const scanCode = `SCAN-${randomUUID()}`
+      const event = await tx.kanbanScanEvent.create({
+        data: {
+          kanbanId,
+          partNumber,
+          model,
+          line,
+          qtyPcs: barcode.qty,
+          scanAt: now,
+          sourceShift: target.sourceShift,
+          targetShift: target.targetShift,
+          targetDate,
+          actorId: actor.id,
+          actorName: actor.name,
+          actorKind: actor.kind,
+          scannerDeviceId: actor.scannerDeviceId ?? null,
+          source: actor.source ?? 'manual',
+          collectPlanId: activePlan?.id ?? null,
+          outcome: planStatus === 'normal' ? 'accepted' : planStatus,
+        },
+      })
+      const created = await createCollectQueueItem(tx, {
+        request: {
+          partNumber,
+          model,
+          type: 'Assy',
+          process: null,
+          sourceShift: target.sourceShift,
+          qty: barcode.qty,
+          scannedAt: now,
+          code: scanCode,
+          barcodePayload: canonicalPayload,
+          kanbanId,
+          collectPlanId: activePlan?.id ?? null,
+          collectDate: targetDate,
+          planStatus,
+          scanEventId: event.id,
+        },
+        part: { line, process: barcode.process },
+        targetShift: target.targetShift,
+        sourceBarcodePayload: canonicalPayload,
+      })
+      await tx.kanbanScanEvent.update({
+        where: { id: event.id },
+        data: { queueItemId: created.id },
+      })
+      await tx.auditLog.create({
+        data: {
+          title: `Scan collect Assy · ${partNumber}`,
+          detail: `${partNumber} · ${barcode.qty} pcs · scan shift ${target.sourceShift} · target shift ${target.targetShift} · plan ${planStatus} oleh ${actor.name}${auditDetailSuffix(actor)}`,
+          type: 'Assy',
+          line,
+          process: null,
+        },
+      })
+      return { created, scanCode }
+    })
+    return {
+      ok: true,
+      value: {
+        id: queueItem.created.id,
+        code: queueItem.scanCode,
+        requestCode: queueItem.scanCode,
+        partNumber,
+        type: 'Assy',
+        queueItemId: queueItem.created.id,
+        planStatus: queueItem.created.planStatus as CollectPlanStatus,
+        targetShift: target.targetShift,
+        collectDate: target.targetDate,
+      },
+    }
+  } catch (error) {
+    if (error instanceof DuplicateKanbanError || isUniqueViolation(error)) {
+      return { ok: false, status: 409, message: duplicateMessage }
+    }
+    throw error
+  }
+}
+
 export async function createProductionScanRequest(
   code: string,
   actor: ScanActor,
-): Promise<ScanResult<{ id: string; code: string; partNumber: string; type: string }>> {
+  now: Date = new Date(),
+): Promise<ScanResult<ProductionScanValue>> {
   let decoded: unknown
   try {
     decoded = JSON.parse(code.trim())
@@ -277,6 +460,17 @@ export async function createProductionScanRequest(
   }
   const canonicalBarcode = canonicalKanbanPayload(barcode, part, config)
   const partType = part.type as 'Assy' | 'Sub_Assy'
+  if (partType === 'Assy') {
+    return createAssyCollectScan({
+      barcode,
+      canonicalPayload: canonicalBarcode,
+      partNumber,
+      model,
+      line: part.line,
+      actor,
+      now,
+    })
+  }
   const routing = productionScanRouting(partType)
   const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
   const request = await prisma

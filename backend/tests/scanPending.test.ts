@@ -68,11 +68,13 @@ function createFakeClient(options: FakeOptions = {}) {
       },
     },
     queueItem: {
-      countArgs: undefined as CountArgs | undefined,
+      countArgs: [] as CountArgs[],
       findManyArgs: undefined as FindManyArgs | undefined,
       count: async (args: CountArgs) => {
-        client.queueItem.countArgs = args
-        return options.subAssy ?? 0
+        client.queueItem.countArgs.push(args)
+        return (args.where as { type?: string }).type === 'Assy'
+          ? options.assy ?? 0
+          : options.subAssy ?? 0
       },
       findMany: async (args: FindManyArgs) => {
         client.queueItem.findManyArgs = args
@@ -101,10 +103,14 @@ test('pending counts use authoritative status rules', async () => {
   const calls = createFakeClient({ assy: 2, subAssy: 3, supplier: 4 })
   const result = await getScanPendingCounts(calls as never)
   assert.deepEqual(result, { assy: 2, subAssy: 3, supplier: 4 })
-  assert.deepEqual(calls.productionRequest.countArgs.where, { type: 'Assy', status: 'pending' })
-  assert.deepEqual(calls.queueItem.countArgs.where.type, 'Sub_Assy')
-  assert.deepEqual(calls.queueItem.countArgs.where.status, { in: ['waiting', 'running'] })
-  assert.equal((calls.queueItem.countArgs.where.kanban as { not: { startsWith: string } }).not.startsWith, 'AUTO-')
+  assert.equal(calls.productionRequest.countArgs, undefined)
+  assert.equal(calls.queueItem.countArgs.length, 2)
+  assert.deepEqual(calls.queueItem.countArgs[0].where, {
+    type: 'Assy', status: { in: ['waiting', 'running'] },
+  })
+  assert.deepEqual(calls.queueItem.countArgs[1].where.type, 'Sub_Assy')
+  assert.deepEqual(calls.queueItem.countArgs[1].where.status, { in: ['waiting', 'running'] })
+  assert.equal((calls.queueItem.countArgs[1].where.kanban as { not: { startsWith: string } }).not.startsWith, 'AUTO-')
   assert.deepEqual(calls.materialRequest.countArgs.where, {
     kind: 'receiving', destination: 'Supplier', status: 'waiting',
   })

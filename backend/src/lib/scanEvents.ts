@@ -9,6 +9,10 @@ export interface ScanEvent {
   requestCode: string
   source: ScanEventSource
   at: string
+  queueItemId?: string
+  planStatus?: string
+  targetShift?: number
+  collectDate?: string
 }
 
 type ScanEventListener = (event: ScanEvent) => void

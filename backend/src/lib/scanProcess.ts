@@ -43,7 +43,21 @@ export interface ScanProcessDeps {
   updateLastSeen(deviceId: string, at: Date): Promise<void>
   resolveCode(code: string): Promise<{ code: string; partType: string | null; status?: number; error?: string }>
   authorize(principal: ScanPrincipal, partType: string | null): { ok: boolean; status?: number; message?: string }
-  createProduction(code: string, actor: ScanActor): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
+  createProduction(
+    code: string,
+    actor: ScanActor,
+    now: Date,
+  ): Promise<{
+    ok: true
+    value: {
+      code: string
+      partNumber: string
+      queueItemId?: string
+      planStatus?: string
+      targetShift?: number | null
+      collectDate?: string
+    }
+  } | { ok: false; status: number; message: string }>
   findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>
   createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string; replayed?: boolean } } | { ok: false; status: number; message: string }>
   audit(actor: ScanActor, detail: string): Promise<void>
@@ -63,7 +77,7 @@ export const defaultScanProcessDeps: ScanProcessDeps = {
   },
   resolveCode: (code) => resolveKanbanScanCode(code),
   authorize: (principal, partType) => authorizeScanPrincipal(principal, partType),
-  createProduction: (code, actor) => createProductionScanRequest(code, actor),
+  createProduction: (code, actor, now) => createProductionScanRequest(code, actor, now),
   findSupplierByKey: async (key) => {
     const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey: key } })
     return existing ? { code: existing.code, partNumber: existing.partNumber } : null
@@ -109,7 +123,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   }
 
   if (resolved.partType) {
-    const result = await deps.createProduction(resolved.code, actor)
+    const result = await deps.createProduction(resolved.code, actor, new Date(input.now))
     if (!result.ok) {
       return { ok: false, status: result.status, message: result.message }
     }
@@ -119,6 +133,10 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       requestCode: result.value.code,
       source: principal.source,
       at: new Date(input.now).toISOString(),
+      ...(result.value.queueItemId ? { queueItemId: result.value.queueItemId } : {}),
+      ...(result.value.planStatus ? { planStatus: result.value.planStatus } : {}),
+      ...(result.value.targetShift ? { targetShift: result.value.targetShift } : {}),
+      ...(result.value.collectDate ? { collectDate: result.value.collectDate } : {}),
     }
     await deps.audit(
       actor,

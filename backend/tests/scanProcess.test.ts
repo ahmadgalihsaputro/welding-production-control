@@ -58,6 +58,33 @@ test('publishes production event only after create resolves', async () => {
   assert.equal(published[0].requestCode, createdProduction.value.code)
 })
 
+test('collect scan passes scan time and publishes trace after success', async () => {
+  const published: ScanEvent[] = []
+  let receivedAt: Date | null = null
+  const value = {
+    ...createdProduction.value,
+    queueItemId: 'QUEUE-1',
+    planStatus: 'normal',
+    targetShift: 2,
+    collectDate: '2026-11-30',
+  }
+  const outcome = await processScanRequest(baseInput, {
+    ...fakeDeps,
+    createProduction: async (_code, _actor, at) => {
+      receivedAt = at
+      return { ok: true as const, value }
+    },
+    publish: (event) => published.push(event),
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(receivedAt?.getTime(), baseInput.now)
+  assert.equal(published.length, 1)
+  assert.equal(published[0].queueItemId, 'QUEUE-1')
+  assert.equal(published[0].planStatus, 'normal')
+  assert.equal(published[0].targetShift, 2)
+  assert.equal(published[0].collectDate, '2026-11-30')
+})
+
 test('legacy resolution keeps its 422 status and exact message', async () => {
   const legacyMessage = 'Kanban lama tanpa kanbanId. Cetak ulang kanban.'
   let published = 0

@@ -1,0 +1,296 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+
+process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
+
+const { prisma } = await import('../src/lib/prisma.js')
+const { createProductionScanRequest } = await import('../src/lib/scan.js')
+const { resolveCollectTargetShift } = await import('../src/lib/collectShift.js')
+type ScanActor = import('../src/lib/scan.js').ScanActor
+
+const QTY_PER_KANBAN = 20
+const SCAN_TIME = new Date('2026-11-30T03:00:00.000Z') // 10:00 Jakarta, Shift 1.
+
+const actor: ScanActor = {
+  id: 'scan-collect-test-user',
+  name: 'Scan Collect Test',
+  kind: 'user',
+  source: 'manual',
+}
+
+interface Fixture {
+  partNumber: string
+  line: string
+  model: string
+  storeLocation: string
+  targetDate: string
+  targetShift: number
+  sourceShift: number
+  payload(kanbanId: string): string
+}
+
+function dateKey(date: string): Date {
+  return new Date(`${date}T00:00:00.000Z`)
+}
+
+async function createFixture(planPcs?: number): Promise<Fixture> {
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+  const partNumber = `T5${suffix}`
+  const line = `T5-LINE-${suffix}`
+  const model = `T5-M-${suffix}`
+  const storeLocation = `T5-STORE-${suffix}`
+
+  const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
+  const target = resolveCollectTargetShift(SCAN_TIME, shifts)
+  assert.ok(target.ok, `shift resolver failed: ${target.ok ? '' : target.message}`)
+
+  await prisma.inventoryLocation.create({
+    data: {
+      code: storeLocation,
+      name: `Test store ${suffix}`,
+      type: 'Store',
+      line,
+      status: 'active',
+    },
+  })
+  await prisma.stockItem.create({
+    data: {
+      partNumber,
+      description: `Test part ${suffix}`,
+      category: 'Assy',
+      store: 0,
+      packaging: QTY_PER_KANBAN,
+      location: storeLocation,
+    },
+  })
+  await prisma.productionPart.create({
+    data: {
+      partNumber,
+      line,
+      type: 'Assy',
+      process: 'WELD',
+      models: [model],
+      packaging: QTY_PER_KANBAN,
+      status: 'active',
+    },
+  })
+  await prisma.kanbanPartConfig.create({
+    data: {
+      partNumber,
+      model,
+      quantity: QTY_PER_KANBAN,
+      storeLocation,
+      kanbanType: 'KD',
+      nextProcess: 'PAINT',
+    },
+  })
+  if (planPcs !== undefined) {
+    await prisma.collectPlan.create({
+      data: {
+        collectDate: dateKey(target.targetDate),
+        collectShift: target.targetShift,
+        line,
+        partNumber,
+        model,
+        planPcs,
+        planKanban: Math.ceil(planPcs / QTY_PER_KANBAN),
+        qtyPerKanbanAtPlan: QTY_PER_KANBAN,
+        status: 'active',
+      },
+    })
+  }
+
+  return {
+    partNumber,
+    line,
+    model,
+    storeLocation,
+    targetDate: target.targetDate,
+    targetShift: target.targetShift,
+    sourceShift: target.sourceShift,
+    payload: (kanbanId: string) =>
+      JSON.stringify({
+        version: 1,
+        kanbanId,
+        partNumber,
+        line,
+        model,
+        qty: QTY_PER_KANBAN,
+        operator: 'T5 Operator',
+        shift: target.sourceShift,
+        storeLocation,
+        kanbanType: 'KD',
+        partType: 'Assy',
+        process: 'WELD',
+        nextProcess: 'PAINT',
+      }),
+  }
+}
+
+async function cleanupFixture(fixture: Fixture): Promise<void> {
+  await prisma.kanbanScanEvent.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.queueItem.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.productionRequest.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.collectPlan.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.auditLog.deleteMany({ where: { title: { contains: fixture.partNumber } } })
+  await prisma.kanbanPartConfig.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.productionPart.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.stockItem.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.inventoryLocation.deleteMany({ where: { code: fixture.storeLocation } })
+}
+
+async function withFixture<T>(planPcs: number | undefined, run: (fixture: Fixture) => Promise<T>): Promise<T> {
+  const fixture = await createFixture(planPcs)
+  try {
+    return await run(fixture)
+  } finally {
+    await cleanupFixture(fixture)
+  }
+}
+
+test('valid assy collect scan creates QueueItem directly and no pending ProductionRequest', async () => {
+  await withFixture(40, async (fixture) => {
+    const kanbanId = `${fixture.partNumber}-K1`
+    const result = await createProductionScanRequest(fixture.payload(kanbanId), actor, SCAN_TIME)
+
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.equal(result.value.planStatus, 'normal')
+    assert.ok(result.value.queueItemId)
+
+    const item = await prisma.queueItem.findUniqueOrThrow({ where: { id: result.value.queueItemId! } })
+    assert.equal(item.type, 'Assy')
+    assert.equal(item.kanbanId, kanbanId)
+    assert.equal(item.status, 'waiting')
+    assert.equal(item.sourceShift, fixture.sourceShift)
+    assert.equal(item.targetShift, fixture.targetShift)
+    assert.equal(item.collectDate?.toISOString().slice(0, 10), fixture.targetDate)
+    assert.equal(item.planStatus, 'normal')
+    assert.equal(item.taken, QTY_PER_KANBAN)
+    assert.match(item.barcodePayload ?? '', new RegExp(kanbanId))
+    assert.ok(item.scanEventId)
+    assert.ok(item.collectPlanId)
+
+    const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: item.scanEventId! } })
+    assert.equal(event.kanbanId, kanbanId)
+    assert.equal(event.queueItemId, item.id)
+    assert.equal(event.outcome, 'accepted')
+
+    const plan = await prisma.collectPlan.findUniqueOrThrow({ where: { id: item.collectPlanId! } })
+    assert.equal(plan.scannedKanban, 1)
+    assert.equal(plan.scannedPcs, QTY_PER_KANBAN)
+    assert.equal(plan.overKanban, 0)
+    assert.equal(plan.overPcs, 0)
+
+    assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+    const audits = await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } })
+    assert.equal(audits, 1)
+  })
+})
+
+test('same kanbanId second scan returns 409 and creates nothing extra', async () => {
+  await withFixture(40, async (fixture) => {
+    const code = fixture.payload(`${fixture.partNumber}-DUP`)
+    const first = await createProductionScanRequest(code, actor, SCAN_TIME)
+    assert.equal(first.ok, true)
+    if (!first.ok) return
+    const planBefore = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+
+    const second = await createProductionScanRequest(code, actor, SCAN_TIME)
+    assert.equal(second.ok, false)
+    if (second.ok) return
+    assert.equal(second.status, 409)
+
+    assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 1)
+    assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 1)
+    assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+    assert.equal(
+      await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } }),
+      1,
+    )
+    const planAfter = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+    assert.deepEqual(
+      {
+        scannedPcs: planAfter.scannedPcs,
+        scannedKanban: planAfter.scannedKanban,
+        overPcs: planAfter.overPcs,
+        overKanban: planAfter.overKanban,
+      },
+      {
+        scannedPcs: planBefore.scannedPcs,
+        scannedKanban: planBefore.scannedKanban,
+        overPcs: planBefore.overPcs,
+        overKanban: planBefore.overKanban,
+      },
+    )
+  })
+})
+
+test('different kanbanId same part creates separate QueueItems', async () => {
+  await withFixture(60, async (fixture) => {
+    const first = await createProductionScanRequest(fixture.payload(`${fixture.partNumber}-A`), actor, SCAN_TIME)
+    const second = await createProductionScanRequest(fixture.payload(`${fixture.partNumber}-B`), actor, SCAN_TIME)
+    assert.equal(first.ok, true)
+    assert.equal(second.ok, true)
+
+    const items = await prisma.queueItem.findMany({
+      where: { partNumber: fixture.partNumber },
+      orderBy: { kanbanId: 'asc' },
+    })
+    assert.equal(items.length, 2)
+    assert.notEqual(items[0].id, items[1].id)
+    assert.notEqual(items[0].kanbanId, items[1].kanbanId)
+    assert.deepEqual(items.map((item) => item.planStatus), ['normal', 'normal'])
+
+    const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+    assert.equal(plan.scannedKanban, 2)
+    assert.equal(plan.scannedPcs, QTY_PER_KANBAN * 2)
+    assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+  })
+})
+
+test('over plan scan is accepted with planStatus over_plan', async () => {
+  await withFixture(20, async (fixture) => {
+    const first = await createProductionScanRequest(fixture.payload(`${fixture.partNumber}-N`), actor, SCAN_TIME)
+    const over = await createProductionScanRequest(fixture.payload(`${fixture.partNumber}-O`), actor, SCAN_TIME)
+    assert.equal(first.ok, true)
+    assert.equal(over.ok, true)
+    if (!over.ok) return
+
+    assert.equal(over.value.planStatus, 'over_plan')
+    const item = await prisma.queueItem.findUniqueOrThrow({ where: { id: over.value.queueItemId! } })
+    assert.equal(item.planStatus, 'over_plan')
+
+    const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: item.scanEventId! } })
+    assert.equal(event.outcome, 'over_plan')
+
+    const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+    assert.equal(plan.scannedKanban, 2)
+    assert.equal(plan.scannedPcs, QTY_PER_KANBAN * 2)
+    assert.equal(plan.overKanban, 1)
+    assert.equal(plan.overPcs, QTY_PER_KANBAN)
+    assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+  })
+})
+
+test('scan without matching plan is accepted with planStatus unplanned', async () => {
+  await withFixture(undefined, async (fixture) => {
+    const result = await createProductionScanRequest(fixture.payload(`${fixture.partNumber}-U`), actor, SCAN_TIME)
+    assert.equal(result.ok, true)
+    if (!result.ok) return
+    assert.equal(result.value.planStatus, 'unplanned')
+
+    const item = await prisma.queueItem.findUniqueOrThrow({ where: { id: result.value.queueItemId! } })
+    assert.equal(item.planStatus, 'unplanned')
+    assert.equal(item.collectPlanId, null)
+    assert.equal(item.targetShift, fixture.targetShift)
+
+    const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: item.scanEventId! } })
+    assert.equal(event.outcome, 'unplanned')
+    assert.equal(event.collectPlanId, null)
+
+    assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+    assert.equal(await prisma.collectPlan.count({ where: { partNumber: fixture.partNumber } }), 0)
+  })
+})

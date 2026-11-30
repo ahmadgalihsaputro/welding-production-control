@@ -53,7 +53,10 @@ function toCandidate(
 
 export async function getScanPendingCounts(client: ScanPendingClient = prisma): Promise<ScanPendingCounts> {
   const [assy, subAssy, supplier] = await Promise.all([
-    client.productionRequest.count({ where: { type: 'Assy', status: 'pending' } }),
+    // Collect scans queue Assy work directly; no pending ProductionRequest exists.
+    client.queueItem.count({
+      where: { type: 'Assy', status: { in: ['waiting', 'running'] } },
+    }),
     client.queueItem.count({
       where: {
         type: 'Sub_Assy',

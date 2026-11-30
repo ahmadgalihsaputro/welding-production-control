@@ -90,6 +90,54 @@ export interface CreateQueueItemsInput {
   sourceBarcodePayload?: string | null
 }
 
+export interface CreateCollectQueueItemInput {
+  request: QueueRequestInput & {
+    kanbanId: string
+    collectPlanId: string | null
+    collectDate: Date
+    planStatus: 'normal' | 'over_plan' | 'unplanned'
+    scanEventId: string
+  }
+  part: QueuePartInput
+  targetShift: number
+  sourceBarcodePayload: string
+}
+
+// One Assy collect kanban becomes exactly one queue item. BOM explosion stays
+// in the legacy Sub_Assy path so collect scans never add implicit child items.
+export async function createCollectQueueItem(
+  tx: Prisma.TransactionClient,
+  input: CreateCollectQueueItemInput,
+): Promise<QueueItem> {
+  const { request, part, targetShift, sourceBarcodePayload } = input
+  const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
+  return tx.queueItem.create({
+    data: {
+      no: (aggregate._max.no ?? 0) + 1,
+      partNumber: request.partNumber,
+      model: request.model,
+      type: 'Assy',
+      line: part.line,
+      process: null,
+      sourceShift: request.sourceShift,
+      targetShift,
+      kanban: request.code,
+      barcodePayload: request.barcodePayload,
+      sourceBarcodePayload,
+      kanbanId: request.kanbanId,
+      collectPlanId: request.collectPlanId,
+      collectDate: request.collectDate,
+      planStatus: request.planStatus,
+      scanEventId: request.scanEventId,
+      taken: request.qty,
+      stock: 0,
+      time: request.scannedAt.toISOString(),
+      priority: 'normal',
+      status: 'waiting',
+    },
+  })
+}
+
 export async function createQueueItemsForRequest(
   tx: Prisma.TransactionClient,
   input: CreateQueueItemsInput,

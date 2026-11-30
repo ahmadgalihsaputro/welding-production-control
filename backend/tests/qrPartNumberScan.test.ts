@@ -164,7 +164,7 @@ test('plain part number scan of an old box returns legacy 422', async () => {
 
 test('scan processor uses the resolved code and resolves before authorization', () => {
   const process = readFileSync(new URL('../src/lib/scanProcess.ts', import.meta.url), 'utf8')
-  assert.ok(process.includes('deps.createProduction(resolved.code, actor)'))
+  assert.ok(process.includes('deps.createProduction(resolved.code, actor, new Date(input.now))'))
   assert.ok(process.indexOf('deps.resolveCode(') < process.indexOf('deps.authorize('))
 })
 
