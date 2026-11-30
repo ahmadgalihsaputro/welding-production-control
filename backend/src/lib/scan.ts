@@ -13,6 +13,7 @@ import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
+  kanbanId: z.string().min(8).max(128),
   partNumber: z.string().min(1),
   line: z.string().min(1),
   qty: z.number().int().positive(),
@@ -25,6 +26,12 @@ const kanbanBarcodeSchema = z.object({
   process: z.string().min(1),
   nextProcess: z.string().min(1),
 })
+
+const previewKanbanSchema = z.object({ preview: z.literal(true) })
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
 
 const supplierCategories = new Set(['Press Part', 'Child Part', 'Nut', 'Bolt', 'Bolt/Nut'])
 
@@ -106,6 +113,7 @@ export function canonicalKanbanPayload(
   const model = barcode.model.trim().toUpperCase()
   return JSON.stringify({
     version: 1,
+    kanbanId: barcode.kanbanId.trim(),
     partNumber,
     line: part.line,
     qty: barcode.qty,
@@ -192,6 +200,15 @@ export async function createProductionScanRequest(
     decoded = JSON.parse(code.trim())
   } catch {
     return { ok: false, status: 400, message: 'Barcode Kanban tidak berisi payload JSON yang valid.' }
+  }
+  if (!isRecord(decoded)) {
+    return { ok: false, status: 400, message: 'Payload barcode Kanban tidak lengkap atau tidak valid.' }
+  }
+  if (!('kanbanId' in decoded)) {
+    return { ok: false, status: 422, message: 'Kanban lama tanpa kanbanId. Cetak ulang kanban.' }
+  }
+  if (previewKanbanSchema.safeParse(decoded).success) {
+    return { ok: false, status: 422, message: 'Kanban preview tidak dapat discan. Cetak ulang kanban.' }
   }
   const parsedBarcode = kanbanBarcodeSchema.safeParse(decoded)
   if (!parsedBarcode.success) {

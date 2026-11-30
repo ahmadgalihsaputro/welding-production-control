@@ -3,7 +3,9 @@ import { test } from 'node:test'
 
 process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/wpc?schema=public'
 
-const { splitScanCode, getKanbanPartType, scopedIdempotencyKey } = await import('../src/lib/scan.js')
+const { splitScanCode, getKanbanPartType, scopedIdempotencyKey, createProductionScanRequest } = await import('../src/lib/scan.js')
+
+const actor = { id: 'user-1', name: 'Andi', kind: 'user' as const }
 
 test('prefix pairing code dipisahkan dari barcode', () => {
   assert.deepEqual(splitScanCode('SCN-DEMO001|4650C745'), {
@@ -37,4 +39,20 @@ test('idempotency key is scoped to user id and scanned code', () => {
   assert.notEqual(key, scopedIdempotencyKey(otherAndi, 'P-1', 'retry-12345678'))
   assert.notEqual(key, scopedIdempotencyKey(andi, 'P-2', 'retry-12345678'))
   assert.ok(key.length <= 128)
+})
+
+test('kanban payload without kanbanId is rejected', async () => {
+  const payload = JSON.stringify({ version: 1, partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+  const result = await createProductionScanRequest(payload, actor)
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 422)
+  assert.match(result.message, /kanbanId/)
+})
+
+test('preview kanban is rejected by production scan', async () => {
+  const payload = JSON.stringify({ version: 1, preview: true, kanbanId: 'preview-kanban-0001', partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+  const result = await createProductionScanRequest(payload, actor)
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 422)
+  assert.match(result.message, /preview/i)
 })

@@ -10,6 +10,7 @@ import { KanbanLabelPreview, type KanbanLabelData } from '../../components/ui/Ka
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { describeApiError } from '../../lib/api'
+import { createPreviewKanbanId } from '../../lib/kanbanLabelImage'
 import {
   createKanbanPartConfig,
   deleteKanbanPartConfig,
@@ -99,6 +100,7 @@ export function KanbanConfigPage() {
     ? JSON.stringify({
         version: 1,
         preview: true,
+        kanbanId: createPreviewKanbanId(),
         partNumber: previewConfig.partNumber,
         line: previewPart.line,
         qty: previewConfig.quantity,
@@ -141,6 +143,7 @@ export function KanbanConfigPage() {
         payload: JSON.stringify({
           version: 1,
           preview: true,
+          kanbanId: createPreviewKanbanId(),
           partNumber: selectedPart.partNumber,
           line: selectedPart.line,
           qty: Number(form.quantity) || standardQuantity || 0,

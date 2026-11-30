@@ -21,13 +21,14 @@ test('shared preview renders the same PNG that is spooled', () => {
   assert.ok(source.includes('createKanbanLabelPng'))
   assert.ok(source.includes('QRCodeCanvas'))
   assert.ok(source.includes('getPrintingSettings'))
-  assert.ok(source.includes('value={kanbanQrValue(data)}'), 'QR must encode only the part number')
-  assert.ok(!source.includes('value={data.payload}'), 'QR must not encode the full JSON payload')
+  assert.ok(source.includes('value={kanbanQrValue(data)}'), 'QR must go through the shared payload helper')
+  assert.ok(!source.includes('value={data.payload}'), 'QR must not bypass the shared payload helper')
   assert.ok(source.includes('kanban-label-preview__image'))
+  assert.ok(source.includes('Kartu preview hanya untuk uji cetak'))
   assert.ok(!source.includes('QRCodeSVG'))
 })
 
-test('every label QR canvas encodes the part number, never the JSON payload', () => {
+test('every label QR canvas encodes the full payload through the shared helper', () => {
   for (const path of [
     '../src/components/ui/KanbanLabelPreview.tsx',
     '../src/pages/production/ProductionQueuePage.tsx',
@@ -37,11 +38,30 @@ test('every label QR canvas encodes the part number, never the JSON payload', ()
     assert.match(source, /<QRCodeCanvas ref=\{[^}]+\} value=\{kanbanQrValue\(/, `${path} must share the QR value helper`)
     assert.ok(
       !/<QRCodeCanvas[^>]*value=\{(?:data\.payload|kanbanLabelData\.payload|printedBox\.kanban)/.test(source),
-      `${path} must not encode the full JSON payload`,
+      `${path} must not bypass the QR value helper`,
     )
   }
   const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
-  assert.ok(helper.includes('return data.partNumber.trim().toUpperCase()'))
+  assert.ok(helper.includes('return data.payload'), 'QR value must be the JSON payload')
+})
+
+test('preview payloads carry a generated kanbanId and stay preview-only', () => {
+  const configPage = readFileSync(new URL('../src/pages/master/KanbanConfigPage.tsx', import.meta.url), 'utf8')
+  const printingPage = readFileSync(new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url), 'utf8')
+  const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
+  assert.ok(helper.includes('export function createPreviewKanbanId()'))
+  assert.ok((configPage.match(/kanbanId: createPreviewKanbanId\(\)/g) ?? []).length >= 2)
+  assert.ok((printingPage.match(/kanbanId: createPreviewKanbanId\(\)/g) ?? []).length >= 1)
+  assert.ok((configPage.match(/preview: true/g) ?? []).length >= 2)
+  assert.ok(printingPage.includes('preview: true'))
+})
+
+test('production label uses the server-issued payload without a client kanbanId', () => {
+  const source = readFileSync(new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url), 'utf8')
+  assert.ok(source.includes('payload: printedBox.kanban'))
+  assert.ok(!source.includes('kanbanId:'))
+  const guard = readFileSync(new URL('../src/lib/kanbanBarcode.ts', import.meta.url), 'utf8')
+  assert.ok(guard.includes("typeof value.kanbanId !== 'string'"))
 })
 
 test('preview follows the saved label size after settings change', () => {

@@ -8,8 +8,14 @@ const SAFE_TOP_PX = 160
 const BOTTOM_SAFE_PX = 40
 const CONTENT_BOTTOM_PX = 830
 
+export function createPreviewKanbanId(): string {
+  const uuid = globalThis.crypto?.randomUUID
+  if (typeof uuid === 'function') return uuid.call(globalThis.crypto)
+  return `PREVIEW-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
 export function kanbanQrValue(data: KanbanLabelData): string {
-  return data.partNumber.trim().toUpperCase()
+  return data.payload
 }
 
 function loadLogo(): Promise<HTMLImageElement> {

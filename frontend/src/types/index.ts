@@ -128,6 +128,7 @@ export interface ScannedKanban {
 
 export interface KanbanBarcodePayload {
   version: 1
+  kanbanId: string
   partNumber: string
   line: string
   qty: number

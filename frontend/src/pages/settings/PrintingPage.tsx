@@ -23,7 +23,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
-import { createA4SheetPng, createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
+import { createA4SheetPng, createKanbanLabelPng, createPreviewKanbanId, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { applyLayoutPatch, clampLabelLayout, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
 import { spoolKanbanLabel } from '../../lib/printingApi'
@@ -120,6 +120,7 @@ export function PrintingPage() {
     ? JSON.stringify({
         version: 1,
         preview: true,
+        kanbanId: createPreviewKanbanId(),
         partNumber: previewConfig.partNumber,
         line: previewConfig.line,
         qty: previewConfig.quantity,

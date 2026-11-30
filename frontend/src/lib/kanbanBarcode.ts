@@ -8,6 +8,10 @@ function isKanbanBarcodePayload(value: unknown): value is KanbanBarcodePayload {
   if (!isRecord(value)) return false
   if (
     value.version !== 1 ||
+    typeof value.kanbanId !== 'string' ||
+    value.kanbanId.length < 8 ||
+    value.kanbanId.length > 128 ||
+    value.preview === true ||
     typeof value.partNumber !== 'string' ||
     typeof value.line !== 'string' ||
     typeof value.qty !== 'number' ||

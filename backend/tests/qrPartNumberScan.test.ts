@@ -9,8 +9,10 @@ const { canonicalKanbanPayload, resolveKanbanScanCode, selectKanbanCode } = awai
 const part = { partNumber: 'P-1', line: 'A1', type: 'Assy', process: 'WELD' }
 const store = 'STORE'
 const config = { storeLocation: store, kanbanType: 'KD', nextProcess: 'PAINT' }
+const kanbanId = '4f2b8a1c-9d3e-4a7b-8c10-2e6f5a4d9b31'
 const canonical = JSON.stringify({
   version: 1,
+  kanbanId,
   partNumber: 'P-1',
   line: 'A1',
   qty: 40,
@@ -30,6 +32,7 @@ function box(overrides: Record<string, unknown> = {}) {
     id: 'b-1',
     kanban: JSON.stringify({
       version: 1,
+      kanbanId,
       partNumber: 'p-1',
       line: 'A1',
       qty: 40,
@@ -49,6 +52,7 @@ function box(overrides: Record<string, unknown> = {}) {
 test('canonical payload uses Master Part and config values', () => {
   const parsed = {
     version: 1 as const,
+    kanbanId,
     partNumber: 'p-1',
     line: 'A1',
     qty: 40,
@@ -129,4 +133,12 @@ test('scan route resolves the code before role authorization', () => {
   const lib = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('processScanRequest'))
   assert.ok(lib.includes('Tidak ada box Kanban untuk'))
+})
+
+test('print handler issues a server kanbanId and persists it on the box', () => {
+  const source = readFileSync(new URL('../src/routes/production.ts', import.meta.url), 'utf8')
+  assert.match(source, /import \{ randomUUID \} from 'node:crypto'/)
+  assert.match(source, /const kanbanId = randomUUID\(\)/)
+  assert.match(source, /version: 1,\s*\n\s*kanbanId,/)
+  assert.match(source, /completedBox\.create\(\{[\s\S]*?kanbanId,/)
 })

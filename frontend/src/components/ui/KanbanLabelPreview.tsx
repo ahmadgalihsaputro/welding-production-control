@@ -41,6 +41,12 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
   const effectiveLayout = layout ?? fetched?.labelLayout ?? DEFAULT_LABEL_LAYOUT
   const media: LabelMedia = effectiveSize ?? '100x150'
   const physical = LABEL_PHYSICAL_MM[media]
+  let previewOnly = false
+  try {
+    previewOnly = (JSON.parse(data.payload) as { preview?: boolean } | null)?.preview === true
+  } catch {
+    previewOnly = false
+  }
 
   useEffect(() => {
     if (labelSize && printMode) return
@@ -121,6 +127,9 @@ export function KanbanLabelPreview({ data, labelSize, printMode, layout, onQrDra
       <span className="muted small">
         Preview satu label ukuran akhir. Cetak uji masih A4 4-up bila mode A4.
       </span>
+      {previewOnly ? (
+        <span className="muted small">Kartu preview hanya untuk uji cetak dan ditolak saat scan produksi.</span>
+      ) : null}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
@@ -429,8 +430,10 @@ router.post(
       if (shift !== 1 && shift !== 2) {
         return res.status(400).json({ message: 'Antrean harus dialokasikan ke shift sebelum cetak.' })
       }
+      const kanbanId = randomUUID()
       const barcodePayload = JSON.stringify({
         version: 1,
+        kanbanId,
         partNumber: item.partNumber,
         line: item.line ?? part.line,
         qty: totalQty,
@@ -452,6 +455,7 @@ router.post(
             line: item.line,
             qty: totalQty,
             kanban: barcodePayload,
+            kanbanId,
             sourceBarcodePayload: item.sourceBarcodePayload ?? item.barcodePayload,
             completedAt,
             completedAtEpoch: BigInt(completedAt.getTime()),
