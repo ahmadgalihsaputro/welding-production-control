@@ -20,7 +20,14 @@ interface LatestRow {
   kanban?: string
   partNumber: string
   type?: string
+  kanbanId?: string | null
   createdAt: string
+}
+
+interface QueueWhere {
+  type?: string
+  kanban?: { not?: { startsWith?: string } }
+  kanbanId?: { not?: null }
 }
 
 interface FakeOptions {
@@ -41,13 +48,20 @@ interface FindManyArgs {
   select?: Record<string, unknown>
 }
 
+function matchesQueueClause(row: LatestRow, clause: QueueWhere): boolean {
+  if (clause.type !== undefined && row.type !== clause.type) return false
+  const notStartsWith = clause.kanban?.not?.startsWith
+  if (notStartsWith && (row.kanban ?? '').startsWith(notStartsWith)) return false
+  if (clause.kanbanId && (row.kanbanId === null || row.kanbanId === undefined)) return false
+  return true
+}
+
 function rowsFor(rows: LatestRow[], table: LatestRow['table'], args: FindManyArgs): LatestRow[] {
   const where = args.where ?? {}
-  const notStartsWith = (where.kanban as { not?: { startsWith?: string } } | undefined)?.not?.startsWith
+  const or = where.OR as QueueWhere[] | undefined
   return rows
     .filter((row) => row.table === table)
-    .filter((row) => where.type === undefined || row.type === where.type)
-    .filter((row) => !notStartsWith || !(row.kanban ?? '').startsWith(notStartsWith))
+    .filter((row) => (or ? or.some((clause) => matchesQueueClause(row, clause)) : matchesQueueClause(row, where as QueueWhere)))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, args.take)
 }
@@ -164,11 +178,24 @@ test('latest snapshot ignores AUTO- sub assy kanban rows', async () => {
   })
   const latest = await getLatestScanEvent(client as never)
   assert.equal(latest?.requestCode, 'SCAN-SUB-MANUAL')
-  const where = client.queueItem.findManyArgs?.where as
-    | { type?: string; kanban?: { not?: { startsWith?: string } } }
-    | undefined
-  assert.equal(where?.type, 'Sub_Assy')
-  assert.equal(where?.kanban?.not?.startsWith, 'AUTO-')
+  const where = client.queueItem.findManyArgs?.where as { OR?: QueueWhere[] } | undefined
+  assert.equal(where?.OR?.find((clause) => clause.type === 'Sub_Assy')?.kanban?.not?.startsWith, 'AUTO-')
+  assert.ok(where?.OR?.some((clause) => clause.type === 'Assy' && clause.kanbanId?.not === null))
+})
+
+test('latest snapshot includes collect-flow assy queue items', async () => {
+  const client = createFakeClient({
+    latestRows: [
+      { table: 'queueItem', kanban: 'SCAN-ASSY-LEGACY', partNumber: 'ASSY-OLD', type: 'Assy', kanbanId: null, createdAt: t1 },
+      { table: 'queueItem', kanban: 'SCAN-ASSY-COLLECT', partNumber: 'ASSY-NEW', type: 'Assy', kanbanId: 'K-COLLECT-1', createdAt: t2 },
+    ],
+  })
+  const latest = await getLatestScanEvent(client as never)
+  assert.equal(latest?.requestCode, 'SCAN-ASSY-COLLECT')
+  assert.equal(latest?.destination, 'assy')
+  assert.equal(latest?.partNumber, 'ASSY-NEW')
+  assert.equal(latest?.source, 'snapshot')
+  assert.equal(latest?.at, t2)
 })
 
 test('snapshot combines pending counts with latest event', async () => {

@@ -84,8 +84,13 @@ export async function getLatestScanEvent(client: ScanPendingClient = prisma): Pr
       take: latestLimit,
     }),
     client.queueItem.findMany({
-      where: { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
-      select: { kanban: true, partNumber: true, createdAt: true },
+      where: {
+        OR: [
+          { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
+          { type: 'Assy', kanbanId: { not: null } },
+        ],
+      },
+      select: { kanban: true, partNumber: true, type: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: latestLimit,
     }),
@@ -96,7 +101,7 @@ export async function getLatestScanEvent(client: ScanPendingClient = prisma): Pr
       toCandidate(row, row.type === 'Sub_Assy' ? 'sub-assy' : 'assy', row.code),
     ),
     ...material.map((row) => toCandidate(row, 'supplier', row.code)),
-    ...queue.map((row) => toCandidate(row, 'sub-assy', row.kanban)),
+    ...queue.map((row) => toCandidate(row, row.type === 'Assy' ? 'assy' : 'sub-assy', row.kanban)),
   ]
 
   let latest: LatestCandidate | null = null
