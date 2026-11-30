@@ -103,17 +103,19 @@ export async function buildCollectPlanUpdateData(
   if (input.status !== undefined) data.status = input.status.trim()
 
   let partNumber = current.partNumber
+  let changedMaster: Awaited<ReturnType<typeof resolvePlanMaster>> | null = null
   if (input.partNumber !== undefined) {
     const master = await resolvePlanMaster(input.partNumber)
     partNumber = master.partNumber
     data.partNumber = master.partNumber
     data.model = master.model
+    if (master.partNumber !== current.partNumber) changedMaster = master
   }
   if (input.planPcs !== undefined) data.planPcs = input.planPcs
 
-  // Historical qty snapshot stays unchanged unless caller asks for recalculation.
-  if (input.recalculateKanban === true) {
-    const master = await resolvePlanMaster(partNumber)
+  // Historical qty snapshot stays unchanged unless recalculation or master part change requires it.
+  if (input.recalculateKanban === true || changedMaster) {
+    const master = changedMaster ?? (await resolvePlanMaster(partNumber))
     data.planKanban = calcPlanKanban(input.planPcs ?? current.planPcs, master.qtyPerKanban)
     data.qtyPerKanbanAtPlan = master.qtyPerKanban
     if (input.partNumber === undefined) data.model = master.model

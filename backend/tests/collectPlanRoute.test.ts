@@ -151,6 +151,63 @@ async function createFixture(): Promise<Fixture> {
   }
 }
 
+async function createAlternatePart(fixture: Fixture, qtyPerKanban: number) {
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+  const partNumber = `T6A${suffix}`
+  const model = `T6-AM-${suffix}`
+  const storeLocation = `T6-ASTORE-${suffix}`
+
+  await prisma.inventoryLocation.create({
+    data: {
+      code: storeLocation,
+      name: `Task 6 alt store ${suffix}`,
+      type: 'Store',
+      line: fixture.line,
+      status: 'active',
+    },
+  })
+  await prisma.stockItem.create({
+    data: {
+      partNumber,
+      description: `Task 6 alt part ${suffix}`,
+      category: 'Assy',
+      store: 0,
+      packaging: qtyPerKanban,
+      location: storeLocation,
+    },
+  })
+  await prisma.productionPart.create({
+    data: {
+      partNumber,
+      line: fixture.line,
+      type: 'Assy',
+      process: 'WELD',
+      models: [model],
+      packaging: qtyPerKanban,
+      status: 'active',
+    },
+  })
+  await prisma.kanbanPartConfig.create({
+    data: {
+      partNumber,
+      model,
+      quantity: qtyPerKanban,
+      storeLocation,
+      kanbanType: 'KD',
+      nextProcess: 'PAINT',
+    },
+  })
+  return { partNumber, model, storeLocation, qtyPerKanban }
+}
+
+async function cleanupAlternatePart(partNumber: string, storeLocation: string): Promise<void> {
+  await prisma.collectPlan.deleteMany({ where: { partNumber } })
+  await prisma.kanbanPartConfig.deleteMany({ where: { partNumber } })
+  await prisma.productionPart.deleteMany({ where: { partNumber } })
+  await prisma.stockItem.deleteMany({ where: { partNumber } })
+  await prisma.inventoryLocation.deleteMany({ where: { code: storeLocation } })
+}
+
 async function cleanupFixture(fixture: Fixture): Promise<void> {
   await prisma.collectPlan.deleteMany({ where: { partNumber: fixture.partNumber } })
   await prisma.user.deleteMany({
@@ -273,6 +330,32 @@ test('PATCH /collect-plans/:id preserves qty snapshot when planPcs changes', asy
     const stored = await prisma.collectPlan.findUniqueOrThrow({ where: { id: created.body.id } })
     assert.equal(stored.planKanban, 1)
     assert.equal(stored.qtyPerKanbanAtPlan, QTY_PER_KANBAN)
+  })
+})
+
+test('PATCH /collect-plans/:id derives new master snapshot when partNumber changes', async () => {
+  await withFixture(async (fixture) => {
+    const alternate = await createAlternatePart(fixture, 10)
+    try {
+      const created = await requestCall('POST', '/collect-plans', fixture.users.admin.token, fixture.input({ planPcs: 20 }))
+      assert.equal(created.status, 201, JSON.stringify(created.body))
+
+      const patched = await requestCall('PATCH', `/collect-plans/${created.body.id}`, fixture.users.admin.token, {
+        partNumber: alternate.partNumber,
+      })
+      assert.equal(patched.status, 200, JSON.stringify(patched.body))
+      assert.equal(patched.body.partNumber, alternate.partNumber)
+      assert.equal(patched.body.model, alternate.model)
+      assert.equal(patched.body.qtyPerKanbanAtPlan, 10)
+      assert.equal(patched.body.planKanban, 2)
+
+      const stored = await prisma.collectPlan.findUniqueOrThrow({ where: { id: created.body.id } })
+      assert.equal(stored.partNumber, alternate.partNumber)
+      assert.equal(stored.qtyPerKanbanAtPlan, 10)
+      assert.equal(stored.planKanban, 2)
+    } finally {
+      await cleanupAlternatePart(alternate.partNumber, alternate.storeLocation)
+    }
   })
 })
 
