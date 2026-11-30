@@ -11,5 +11,16 @@ test('calcPlanKanban uses ceil and master qty', () => {
 
 test('resolveQtyPerKanban prefers KanbanPartConfig quantity', () => {
   const qty = resolveQtyPerKanban({ kanbanConfigQty: 39, stockPackaging: 20, partPackaging: 10 })
-  assert.deepEqual(qty, { value: 39, source: 'KanbanPartConfig.quantity', mismatches: [] })
+  assert.deepEqual(qty, {
+    value: 39,
+    source: 'KanbanPartConfig.quantity',
+    mismatches: ['stockPackaging', 'partPackaging'],
+  })
+})
+
+test('resolveQtyPerKanban rejects invalid KanbanPartConfig quantity instead of fallback', () => {
+  assert.throws(
+    () => resolveQtyPerKanban({ kanbanConfigQty: 0, stockPackaging: 20, partPackaging: 10 }),
+    /Qty per kanban master tidak ditemukan/,
+  )
 })

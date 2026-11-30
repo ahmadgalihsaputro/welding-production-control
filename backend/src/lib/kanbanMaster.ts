@@ -16,10 +16,12 @@ export function resolveQtyPerKanban(sources: QtySources): ResolvedQtyPerKanban {
     ['ProductionPart.packaging', sources.partPackaging],
     ['StockItem.packaging', sources.stockPackaging],
   ]
-  const selected = candidates.find(([, candidate]) => typeof candidate === 'number' && candidate >= 1)
-  if (!selected || typeof selected[1] !== 'number') throw new Error('Qty per kanban master tidak ditemukan.')
-  const [source, value] = selected as [ResolvedQtyPerKanban['source'], number]
-  return { value, source, mismatches: [] }
+  const selected = candidates.find(([, candidate]) => candidate !== null && candidate !== undefined)
+  if (!selected || typeof selected[1] !== 'number' || selected[1] < 1) {
+    throw new Error('Qty per kanban master tidak ditemukan.')
+  }
+  const [source, value] = selected
+  return { value, source, mismatches: getQtyMismatches(sources, value) }
 }
 
 export function calcPlanKanban(planPcs: number, qtyPerKanban: number): number {
