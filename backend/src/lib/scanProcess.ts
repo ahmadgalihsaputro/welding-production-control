@@ -41,7 +41,7 @@ export type ScanOutcome =
 
 export interface ScanProcessDeps {
   updateLastSeen(deviceId: string, at: Date): Promise<void>
-  resolveCode(code: string): Promise<{ code: string; partType: string | null; error?: string }>
+  resolveCode(code: string): Promise<{ code: string; partType: string | null; status?: number; error?: string }>
   authorize(principal: ScanPrincipal, partType: string | null): { ok: boolean; status?: number; message?: string }
   createProduction(code: string, actor: ScanActor): Promise<{ ok: true; value: { code: string; partNumber: string } } | { ok: false; status: number; message: string }>
   findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>
@@ -92,7 +92,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
 
   const resolved = await deps.resolveCode(split.code)
   if (resolved.error) {
-    return { ok: false, status: 409, message: resolved.error }
+    return { ok: false, status: resolved.status ?? 409, message: resolved.error }
   }
 
   const authorization = deps.authorize(principal, resolved.partType)

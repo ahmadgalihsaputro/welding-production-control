@@ -11,7 +11,7 @@ function isKanbanBarcodePayload(value: unknown): value is KanbanBarcodePayload {
     typeof value.kanbanId !== 'string' ||
     value.kanbanId.length < 8 ||
     value.kanbanId.length > 128 ||
-    value.preview === true ||
+    'preview' in value ||
     typeof value.partNumber !== 'string' ||
     typeof value.line !== 'string' ||
     typeof value.qty !== 'number' ||

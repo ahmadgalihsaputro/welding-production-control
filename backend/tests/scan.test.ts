@@ -56,3 +56,13 @@ test('preview kanban is rejected by production scan', async () => {
   assert.equal(result.status, 422)
   assert.match(result.message, /preview/i)
 })
+
+for (const preview of [false, 'true', null]) {
+  test(`preview flag present as ${JSON.stringify(preview)} is rejected`, async () => {
+    const payload = JSON.stringify({ version: 1, preview, kanbanId: 'preview-kanban-0001', partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+    const result = await createProductionScanRequest(payload, actor)
+    assert.equal(result.ok, false)
+    assert.equal(result.status, 422)
+    assert.match(result.message, /preview/i)
+  })
+}

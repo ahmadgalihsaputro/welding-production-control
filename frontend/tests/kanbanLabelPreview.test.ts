@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { parseKanbanBarcode } from '../src/lib/kanbanBarcode'
 
 test('both kanban previews render the shared label component', () => {
   for (const path of [
@@ -54,6 +55,28 @@ test('preview payloads carry a generated kanbanId and stay preview-only', () => 
   assert.ok((printingPage.match(/kanbanId: createPreviewKanbanId\(\)/g) ?? []).length >= 1)
   assert.ok((configPage.match(/preview: true/g) ?? []).length >= 2)
   assert.ok(printingPage.includes('preview: true'))
+})
+
+test('barcode guard rejects any preview key regardless of value', () => {
+  const valid = {
+    version: 1,
+    kanbanId: '4f2b8a1c-9d3e-4a7b-8c10-2e6f5a4d9b31',
+    partNumber: 'P-1',
+    line: 'A1',
+    qty: 40,
+    operator: 'Operator',
+    shift: 1,
+    model: 'M-1',
+    storeLocation: 'STORE',
+    kanbanType: 'KD',
+    partType: 'Assy',
+    process: 'WELD',
+    nextProcess: 'PAINT',
+  }
+  assert.ok(parseKanbanBarcode(JSON.stringify(valid)))
+  for (const preview of [true, false, 'true', null]) {
+    assert.equal(parseKanbanBarcode(JSON.stringify({ ...valid, preview })), null)
+  }
 })
 
 test('production label uses the server-issued payload without a client kanbanId', () => {

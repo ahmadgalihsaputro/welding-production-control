@@ -5,6 +5,7 @@ import { test } from 'node:test'
 process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?schema=public'
 
 const { canonicalKanbanPayload, resolveKanbanScanCode, selectKanbanCode } = await import('../src/lib/scan.js')
+const { prisma } = await import('../src/lib/prisma.js')
 
 const part = { partNumber: 'P-1', line: 'A1', type: 'Assy', process: 'WELD' }
 const store = 'STORE'
@@ -26,6 +27,26 @@ const canonical = JSON.stringify({
   nextProcess: 'PAINT',
 })
 const usedCanonical = canonical.replace('Scan Operator', 'Print Operator')
+
+function legacyBox() {
+  return {
+    id: 'b-legacy',
+    kanban: JSON.stringify({
+      version: 1,
+      partNumber: 'p-1',
+      line: 'A1',
+      qty: 40,
+      operator: 'Old Operator',
+      shift: 1,
+      model: 'm-1',
+      storeLocation: store,
+      kanbanType: 'KD',
+      partType: 'Assy',
+      process: 'WELD',
+      nextProcess: 'PAINT',
+    }),
+  }
+}
 
 function box(overrides: Record<string, unknown> = {}) {
   return {
@@ -115,6 +136,30 @@ test('plain part number that is not an active production part stays a supplier c
   assert.equal(result.partType, null)
   assert.equal(result.code, 'PART-TIDAK-ADA-123')
   assert.equal(result.error, undefined)
+})
+
+test('plain part number scan of an old box returns legacy 422', async () => {
+  const original = {
+    part: prisma.productionPart.findUnique,
+    boxes: prisma.completedBox.findMany,
+    configs: prisma.kanbanPartConfig.findMany,
+    requests: prisma.productionRequest.findMany,
+  }
+  prisma.productionPart.findUnique = (async () => ({ ...part, status: 'active', models: ['M-1'] })) as never
+  prisma.completedBox.findMany = (async () => [legacyBox()]) as never
+  prisma.kanbanPartConfig.findMany = (async () => [{ ...config, partNumber: 'P-1', model: 'M-1', quantity: 40 }]) as never
+  prisma.productionRequest.findMany = (async () => []) as never
+  try {
+    const result = await resolveKanbanScanCode(' p-1 ')
+    assert.equal(result.partType, 'Assy')
+    assert.equal(result.status, 422)
+    assert.equal(result.error, 'Kanban lama tanpa kanbanId. Cetak ulang kanban.')
+  } finally {
+    prisma.productionPart.findUnique = original.part
+    prisma.completedBox.findMany = original.boxes
+    prisma.kanbanPartConfig.findMany = original.configs
+    prisma.productionRequest.findMany = original.requests
+  }
 })
 
 test('scan processor uses the resolved code and resolves before authorization', () => {

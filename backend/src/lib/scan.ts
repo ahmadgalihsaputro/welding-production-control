@@ -27,10 +27,21 @@ const kanbanBarcodeSchema = z.object({
   nextProcess: z.string().min(1),
 })
 
-const previewKanbanSchema = z.object({ preview: z.literal(true) })
+const legacyKanbanMessage = 'Kanban lama tanpa kanbanId. Cetak ulang kanban.'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function hasLegacyKanbanBox(boxes: Array<{ kanban: string }>): boolean {
+  return boxes.some((box) => {
+    try {
+      const decoded: unknown = JSON.parse(box.kanban)
+      return isRecord(decoded) && decoded.version === 1 && !('kanbanId' in decoded)
+    } catch {
+      return false
+    }
+  })
 }
 
 const supplierCategories = new Set(['Press Part', 'Child Part', 'Nut', 'Bolt', 'Bolt/Nut'])
@@ -155,6 +166,7 @@ export function selectKanbanCode(
 export interface ResolvedScanCode {
   partType: 'Assy' | 'Sub_Assy' | null
   code: string
+  status?: number
   error?: string
 }
 
@@ -184,6 +196,9 @@ export async function resolveKanbanScanCode(rawCode: string): Promise<ResolvedSc
   )
   const selected = selectKanbanCode(boxes, usedPayloads, part, configsByModel)
   if (selected) return { partType: part.type, code: selected }
+  if (hasLegacyKanbanBox(boxes)) {
+    return { partType: part.type, code, status: 422, error: legacyKanbanMessage }
+  }
   return {
     partType: part.type,
     code,
@@ -205,9 +220,9 @@ export async function createProductionScanRequest(
     return { ok: false, status: 400, message: 'Payload barcode Kanban tidak lengkap atau tidak valid.' }
   }
   if (!('kanbanId' in decoded)) {
-    return { ok: false, status: 422, message: 'Kanban lama tanpa kanbanId. Cetak ulang kanban.' }
+    return { ok: false, status: 422, message: legacyKanbanMessage }
   }
-  if (previewKanbanSchema.safeParse(decoded).success) {
+  if ('preview' in decoded) {
     return { ok: false, status: 422, message: 'Kanban preview tidak dapat discan. Cetak ulang kanban.' }
   }
   const parsedBarcode = kanbanBarcodeSchema.safeParse(decoded)

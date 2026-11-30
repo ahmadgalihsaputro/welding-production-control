@@ -58,6 +58,20 @@ test('publishes production event only after create resolves', async () => {
   assert.equal(published[0].requestCode, createdProduction.value.code)
 })
 
+test('legacy resolution keeps its 422 status and exact message', async () => {
+  const legacyMessage = 'Kanban lama tanpa kanbanId. Cetak ulang kanban.'
+  let published = 0
+  const outcome = await processScanRequest(baseInput, {
+    ...fakeDeps,
+    resolveCode: async (code) => ({ code, partType: 'Assy', status: 422, error: legacyMessage }),
+    publish: () => { published += 1 },
+  })
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.status, 422)
+  assert.equal(outcome.message, legacyMessage)
+  assert.equal(published, 0)
+})
+
 test('duplicate production does not publish', async () => {
   const published: ScanEvent[] = []
   const outcome = await processScanRequest(baseInput, {
