@@ -268,6 +268,21 @@ test('POST /collect-plans derives model, planKanban, and qty snapshot from maste
   })
 })
 
+test('POST /collect-plans/preview derives planKanban from master qty', async () => {
+  await withFixture(async (fixture) => {
+    const response = await requestCall('POST', '/collect-plans/preview', fixture.users.leader.token, {
+      partNumber: fixture.partNumber,
+      planPcs: 41,
+    })
+    assert.equal(response.status, 200, JSON.stringify(response.body))
+    assert.equal(response.body.partNumber, fixture.partNumber)
+    assert.equal(response.body.model, fixture.model)
+    assert.equal(response.body.planPcs, 41)
+    assert.equal(response.body.qtyPerKanbanMaster, QTY_PER_KANBAN)
+    assert.equal(response.body.planKanban, 3)
+  })
+})
+
 test('POST /collect-plans returns 409 for duplicate unique key', async () => {
   await withFixture(async (fixture) => {
     const first = await requestCall('POST', '/collect-plans', fixture.users.admin.token, fixture.input())

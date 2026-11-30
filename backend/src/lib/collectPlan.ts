@@ -42,6 +42,24 @@ export const collectPlanUpdateSchema = z.object({
 export type CollectPlanCreateInput = z.infer<typeof collectPlanCreateSchema>
 export type CollectPlanUpdateInput = z.infer<typeof collectPlanUpdateSchema>
 
+export const collectPlanPreviewSchema = z.object({
+  partNumber: z.string().trim().min(1),
+  planPcs: z.number().int().positive(),
+})
+
+export async function buildCollectPlanPreview(
+  input: z.infer<typeof collectPlanPreviewSchema>,
+) {
+  const master = await resolvePlanMaster(input.partNumber)
+  return {
+    partNumber: master.partNumber,
+    model: master.model,
+    planPcs: input.planPcs,
+    qtyPerKanbanMaster: master.qtyPerKanban,
+    planKanban: calcPlanKanban(input.planPcs, master.qtyPerKanban),
+  }
+}
+
 async function resolvePlanMaster(partNumber: string) {
   const normalized = partNumber.trim().toUpperCase()
   const part = await prisma.productionPart.findUnique({ where: { partNumber: normalized } })

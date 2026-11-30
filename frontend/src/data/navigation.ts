@@ -89,6 +89,11 @@ export const navigation: NavGroup[] = [
         roles: ['admin'],
       },
       {
+        label: 'Rencana Collect',
+        path: '/production/collect-plans',
+        roles: ['admin', 'leader'],
+      },
+      {
         label: 'Produksi Sub Assy',
         path: '/production/sub-assy',
         roles: subAssyProductionRoles,
@@ -206,6 +211,7 @@ export const navigationEn: Record<string, string> = {
   'Produksi Assy': 'Assy Production',
   'Antrian Sub Assy': 'Sub Assy Queue',
   'Antrian Admin / Alokasi': 'Admin Queue / Allocation',
+  'Rencana Collect': 'Collect Plan',
   'Produksi Sub Assy': 'Sub Assy Production',
   'Hasil Produksi': 'Production Results',
   'Antrian Supplier': 'Supplier Queue',

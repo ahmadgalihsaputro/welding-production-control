@@ -332,6 +332,14 @@ export interface CollectPlanUpdateInput extends Partial<CollectPlanInput> {
   recalculateKanban?: boolean
 }
 
+export interface CollectPlanPreview {
+  partNumber: string
+  model: string
+  planPcs: number
+  qtyPerKanbanMaster: number
+  planKanban: number
+}
+
 export async function listCollectPlans(params?: {
   collectDate?: string
   collectShift?: number
@@ -345,6 +353,13 @@ export async function listCollectPlans(params?: {
   if (params?.partNumber) query.set('partNumber', params.partNumber)
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return api.get<ApiCollectPlan[]>(`/production/collect-plans${suffix}`)
+}
+
+export async function previewCollectPlan(input: {
+  partNumber: string
+  planPcs: number
+}): Promise<CollectPlanPreview> {
+  return api.post<CollectPlanPreview>('/production/collect-plans/preview', input)
 }
 
 export async function createCollectPlan(input: CollectPlanInput): Promise<ApiCollectPlan> {

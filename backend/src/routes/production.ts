@@ -18,8 +18,10 @@ import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 import {
   buildCollectPlanCreateData,
+  buildCollectPlanPreview,
   buildCollectPlanUpdateData,
   collectPlanCreateSchema,
+  collectPlanPreviewSchema,
   collectPlanUpdateSchema,
   toCollectPlanSummary,
   toDateOnly,
@@ -786,6 +788,20 @@ router.get(
         orderBy: [{ collectDate: 'desc' }, { collectShift: 'asc' }, { line: 'asc' }, { partNumber: 'asc' }],
       })
       res.json(plans.map(toCollectPlanSummary))
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+router.post(
+  '/collect-plans/preview',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req, res, next) => {
+    try {
+      const body = collectPlanPreviewSchema.parse(req.body)
+      res.json(await buildCollectPlanPreview(body))
     } catch (error) {
       next(error)
     }

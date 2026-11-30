@@ -10,6 +10,7 @@ import { ConfirmationProvider } from './contexts/ConfirmationContext'
 import { PreferencesProvider } from './contexts/PreferencesContext'
 import { LoginPage } from './pages/auth/LoginPage'
 import { AssyQueuePage } from './pages/production/AssyQueuePage'
+import { CollectPlanPage } from './pages/production/CollectPlanPage'
 import { ProductionAllocationPage } from './pages/production/ProductionAllocationPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { AssyStorePage } from './pages/inventory/AssyStorePage'
@@ -78,6 +79,7 @@ export default function App() {
                 <Route path="/production/assy-queue" element={<AssyQueuePage />} />
                 <Route path="/production/queue" element={<SubAssyQueuePage />} />
                 <Route path="/production/allocation" element={<ProductionAllocationPage />} />
+                <Route path="/production/collect-plans" element={<CollectPlanPage />} />
                 <Route path="/production/sub-assy" element={<SubAssyProductionPage />} />
                 <Route path="/production/results" element={<ProductionResultsPage />} />
 
