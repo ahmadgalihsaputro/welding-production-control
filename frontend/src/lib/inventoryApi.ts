@@ -135,7 +135,7 @@ export function listScanDevices() {
   return api.get<ScanDeviceRecord[]>('/scan/devices')
 }
 
-export function scanKanban(input: { code: string; pairingCode?: string; idempotencyKey?: string }) {
+export function scanKanban(input: { code: string; source?: 'hid'; pairingCode?: string; idempotencyKey?: string }) {
   return api.post<ScanResultRecord>('/scan', input)
 }
 

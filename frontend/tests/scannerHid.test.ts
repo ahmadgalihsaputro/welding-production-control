@@ -247,3 +247,47 @@ test('held Enter with repeat flag stays suppressed after the short window', () =
   assert.deepEqual(scans, ['SCN-D5885F64|PN-'])
   assert.equal(stopCount, stopAfterFirstEnter + 1)
 })
+
+test('fast JSON QR and Enter emits one scan', () => {
+  preventCount = 0
+  stopCount = 0
+  const scans: string[] = []
+  const ends: boolean[] = []
+  const payload = '{"version":1,"kanbanId":"KANBAN-12345","partNumber":"5220BA42"}'
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: (committed) => ends.push(committed),
+  })
+
+  for (const character of payload) scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, [payload])
+  assert.deepEqual(ends, [true])
+  assert.ok(preventCount > 0)
+  assert.ok(stopCount > 0)
+})
+
+test('slow JSON characters do not scan', () => {
+  preventCount = 0
+  stopCount = 0
+  let now = 1000
+  const scans: string[] = []
+  const payload = '{"version":1,"kanbanId":"KANBAN-12345"}'
+  const scanner = createHidScanner({
+    now: () => now,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of payload) {
+    scanner.handleKeyDown(key(character))
+    now += 60
+  }
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, [])
+})

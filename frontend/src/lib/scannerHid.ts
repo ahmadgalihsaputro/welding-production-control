@@ -29,11 +29,19 @@ export const HID_IDLE_RESET_MS = 150
 export const HID_MIN_CODE_LENGTH = 8
 export const HID_MAX_CODE_LENGTH = 2048
 
+const JSON_START = '{"'
+const JSON_PATTERN = /^\{[\s\S]*\}$/
 const prefixLead = /^SCN-[A-Z0-9-]*\s*$/
 const prefixWithPayload = /^SCN-[A-Z0-9-]+\s*\|/
 
 function isViable(buffer: string): boolean {
-  return 'SCN-'.startsWith(buffer) || prefixLead.test(buffer) || prefixWithPayload.test(buffer)
+  return (
+    'SCN-'.startsWith(buffer) ||
+    prefixLead.test(buffer) ||
+    prefixWithPayload.test(buffer) ||
+    JSON_START.startsWith(buffer) ||
+    buffer.startsWith(JSON_START)
+  )
 }
 
 export function createHidScanner(options: HidScannerOptions): HidScanner {
@@ -93,7 +101,8 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
         if (
           committed &&
           inTime &&
-          SCAN_PREFIX_PATTERN.test(buffer) &&
+          (SCAN_PREFIX_PATTERN.test(buffer) ||
+            (buffer.startsWith(JSON_START) && JSON_PATTERN.test(buffer))) &&
           buffer.length >= HID_MIN_CODE_LENGTH
         ) {
           event.preventDefault()
@@ -124,12 +133,12 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
 
       buffer = next
       lastAt = current
-      if (!provisional && !committed && next === 'S') {
+      if (!provisional && !committed && (next === 'S' || next === '{')) {
         suppressEnterUntil = null
         provisional = true
         options.onCandidateStart()
       }
-      if (!committed && next === 'SCN-') commitPrefix()
+      if (!committed && (next === 'SCN-' || next === JSON_START)) commitPrefix()
       if (committed) event.preventDefault()
       if (buffer.length > HID_MAX_CODE_LENGTH) abort()
     },

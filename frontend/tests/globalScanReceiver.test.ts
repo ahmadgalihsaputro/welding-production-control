@@ -45,7 +45,7 @@ test('AppShell mounts the receiver, renders feedback, and offers close control',
 })
 
 test('receiver posts raw code, snapshots input, and blocks duplicate submissions', () => {
-  assert.ok(hook.includes('scanKanban({ code: raw })'))
+  assert.ok(hook.includes("scanKanban({ code: raw, source: raw.startsWith('{\"') ? 'hid' : undefined })"))
   assert.ok(hook.includes('busyRef'))
   assert.ok(hook.includes('dedupe.shouldIgnore(raw)'))
   assert.ok(hook.includes('captureInputSnapshot(document.activeElement)'))

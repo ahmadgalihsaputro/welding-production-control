@@ -33,7 +33,7 @@ export function useGlobalScanReceiver(): {
     busyRef.current = true
     setFeedback(null)
     try {
-      const result = await scanKanban({ code: raw })
+      const result = await scanKanban({ code: raw, source: raw.startsWith('{"') ? 'hid' : undefined })
       const destination =
         result.destination === 'supplier'
           ? 'antrian supplier'
