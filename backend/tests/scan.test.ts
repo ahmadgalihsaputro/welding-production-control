@@ -24,10 +24,10 @@ test('barcode tanpa prefix tetap diterima', () => {
 })
 
 test('jenis part dibaca hanya dari payload kanban', () => {
-  assert.equal(getKanbanPartType(JSON.stringify({ partType: 'Assy' })), 'Assy')
-  assert.equal(getKanbanPartType(JSON.stringify({ partType: 'Sub_Assy' })), 'Sub_Assy')
+  for (const partType of ['Assy', 'Sub_Assy', 'Press_Part', 'Child_Part', 'Bolt', 'Nut']) {
+    assert.equal(getKanbanPartType(JSON.stringify({ partType })), partType)
+  }
   assert.equal(getKanbanPartType('4650C745'), null)
-  assert.equal(getKanbanPartType(JSON.stringify({ partType: 'Bolt' })), null)
 })
 
 test('idempotency key is scoped to user id and scanned code', () => {

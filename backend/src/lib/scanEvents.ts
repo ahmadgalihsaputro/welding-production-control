@@ -4,7 +4,7 @@ import type { ScanSource } from './scanPrincipal.js'
 export type ScanEventSource = ScanSource | 'snapshot'
 
 export interface ScanEvent {
-  destination: 'supplier' | 'assy' | 'sub-assy'
+  destination: 'supplier' | 'assy' | 'sub-assy' | 'part'
   partNumber: string
   requestCode: string
   source: ScanEventSource

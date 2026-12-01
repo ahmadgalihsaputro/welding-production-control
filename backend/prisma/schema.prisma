@@ -19,6 +19,10 @@ enum Role {
 enum QueueType {
   Assy
   Sub_Assy
+  Press_Part
+  Child_Part
+  Bolt
+  Nut
 }
 
 enum PartCategory {

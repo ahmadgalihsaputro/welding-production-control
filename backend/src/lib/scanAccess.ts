@@ -1,6 +1,8 @@
 import { getKanbanPartType } from './scan.js'
 
-export type ScanPartType = 'Assy' | 'Sub_Assy' | null
+export type ScanPartType = 'Assy' | 'Sub_Assy' | 'Press_Part' | 'Child_Part' | 'Bolt' | 'Nut' | null
+
+export type ProductionPartType = Exclude<ScanPartType, null>
 
 export type ScanAuthorization = { ok: true } | { ok: false; status: number; message: string }
 
@@ -23,10 +25,11 @@ export function authorizeScanRole(role: string, partType: ScanPartType): ScanAut
     return denied('Role ini tidak memiliki izin untuk melakukan scan.')
   }
   if (partType === null) return { ok: true }
-  if (role === 'operator_assy' && partType !== 'Assy') {
+  const isNewPartType = partType === 'Press_Part' || partType === 'Child_Part' || partType === 'Bolt' || partType === 'Nut'
+  if (role === 'operator_assy' && partType !== 'Assy' && !isNewPartType) {
     return denied('Operator Assy hanya dapat melakukan scan kanban Assy.')
   }
-  if (role === 'operator_sub_assy' && partType !== 'Sub_Assy') {
+  if (role === 'operator_sub_assy' && partType !== 'Sub_Assy' && !isNewPartType) {
     return denied('Operator Sub Assy hanya dapat melakukan scan kanban Sub Assy.')
   }
   return { ok: true }

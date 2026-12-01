@@ -4,14 +4,22 @@ import { prisma } from './prisma.js'
 import type { ScanSource } from './scanPrincipal.js'
 import {
   createCollectQueueItem,
-  createQueueItemsForRequest,
   hasCompletedSource,
   hasLegacyCompletedSource,
-  productionScanRouting,
 } from './queue.js'
 import { resolveSupplierLine } from './materialScan.js'
 import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 import { resolveCollectTargetShift } from './collectShift.js'
+import type { ProductionPartType, ScanPartType } from './scanAccess.js'
+
+export const productionPartTypes = [
+  'Assy',
+  'Sub_Assy',
+  'Press_Part',
+  'Child_Part',
+  'Bolt',
+  'Nut',
+] as const
 
 const kanbanBarcodeSchema = z.object({
   version: z.literal(1),
@@ -24,7 +32,7 @@ const kanbanBarcodeSchema = z.object({
   model: z.string().min(1),
   storeLocation: z.string().min(1),
   kanbanType: z.enum(['KD', 'Reguler']),
-  partType: z.enum(['Assy', 'Sub_Assy']),
+  partType: z.enum(productionPartTypes),
   process: z.string().min(1),
   nextProcess: z.string().min(1),
 })
@@ -101,12 +109,14 @@ export function splitScanCode(rawCode: string | undefined): { deviceCode?: strin
     : { code: trimmed }
 }
 
-export function getKanbanPartType(code: string): 'Assy' | 'Sub_Assy' | null {
+export function getKanbanPartType(code: string): ScanPartType {
   try {
     const payload: unknown = JSON.parse(code.trim())
     if (payload && typeof payload === 'object') {
       const partType = (payload as Record<string, unknown>).partType
-      if (partType === 'Assy' || partType === 'Sub_Assy') return partType
+      if ((productionPartTypes as readonly string[]).includes(partType as string)) {
+        return partType as ProductionPartType
+      }
     }
   } catch {
     // QR part number polos bukan payload kanban.
@@ -166,7 +176,7 @@ export function selectKanbanCode(
 }
 
 export interface ResolvedScanCode {
-  partType: 'Assy' | 'Sub_Assy' | null
+  partType: ScanPartType
   code: string
   status?: number
   error?: string
@@ -222,18 +232,19 @@ export interface ProductionScanValue {
   collectDate?: string
 }
 
-interface AssyCollectInput {
+interface CollectScanInput {
   barcode: z.infer<typeof kanbanBarcodeSchema>
   canonicalPayload: string
   partNumber: string
   model: string
   line: string
+  partType: ProductionPartType
   actor: ScanActor
   now: Date
 }
 
-async function createAssyCollectScan(input: AssyCollectInput): Promise<ScanResult<ProductionScanValue>> {
-  const { barcode, canonicalPayload, partNumber, model, line, actor, now } = input
+async function createCollectScan(input: CollectScanInput): Promise<ScanResult<ProductionScanValue>> {
+  const { barcode, canonicalPayload, partNumber, model, line, partType, actor, now } = input
   const kanbanId = barcode.kanbanId.trim()
   const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
 
@@ -334,7 +345,7 @@ async function createAssyCollectScan(input: AssyCollectInput): Promise<ScanResul
         request: {
           partNumber,
           model,
-          type: 'Assy',
+          type: partType,
           process: null,
           sourceShift: target.sourceShift,
           qty: barcode.qty,
@@ -357,9 +368,9 @@ async function createAssyCollectScan(input: AssyCollectInput): Promise<ScanResul
       })
       await tx.auditLog.create({
         data: {
-          title: `Scan collect Assy · ${partNumber}`,
+          title: `Scan collect ${partType} · ${partNumber}`,
           detail: `${partNumber} · ${barcode.qty} pcs · scan shift ${target.sourceShift} · target shift ${target.targetShift} · plan ${planStatus} oleh ${actor.name}${auditDetailSuffix(actor)}`,
-          type: 'Assy',
+          type: partType,
           line,
           process: null,
         },
@@ -373,7 +384,7 @@ async function createAssyCollectScan(input: AssyCollectInput): Promise<ScanResul
         code: queueItem.scanCode,
         requestCode: queueItem.scanCode,
         partNumber,
-        type: 'Assy',
+        type: partType,
         queueItemId: queueItem.created.id,
         planStatus: queueItem.created.planStatus as CollectPlanStatus,
         targetShift: target.targetShift,
@@ -419,7 +430,7 @@ export async function createProductionScanRequest(
   if (
     !part ||
     part.status !== 'active' ||
-    (part.type !== 'Assy' && part.type !== 'Sub_Assy') ||
+    !productionPartTypes.includes(part.type) ||
     part.type !== barcode.partType
   ) {
     return { ok: false, status: 400, message: 'Part number atau jenis part pada barcode tidak sesuai Master Part.' }
@@ -459,101 +470,17 @@ export async function createProductionScanRequest(
     return { ok: false, status: 400, message: 'Store Location pada barcode tidak aktif atau tidak terdaftar.' }
   }
   const canonicalBarcode = canonicalKanbanPayload(barcode, part, config)
-  const partType = part.type as 'Assy' | 'Sub_Assy'
-  if (partType === 'Assy') {
-    return createAssyCollectScan({
-      barcode,
-      canonicalPayload: canonicalBarcode,
-      partNumber,
-      model,
-      line: part.line,
-      actor,
-      now,
-    })
-  }
-  const routing = productionScanRouting(partType)
-  const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
-  const request = await prisma
-    .$transaction(async (tx) => {
-      // Serialize scans of the same kanban so the duplicate check and insert cannot race.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${canonicalBarcode})::bigint)`
-      const [existingItem, existingRequest, completedBoxes] = await Promise.all([
-        tx.queueItem.findFirst({
-          where: { barcodePayload: canonicalBarcode, status: { not: 'complete' } },
-        }),
-        tx.productionRequest.findFirst({
-          where: { barcodePayload: canonicalBarcode, status: 'pending' },
-        }),
-        tx.completedBox.findMany({
-          where: {
-            OR: [
-              { sourceBarcodePayload: canonicalBarcode },
-              { partNumber, sourceBarcodePayload: null },
-            ],
-          },
-          select: { sourceBarcodePayload: true, kanban: true },
-        }),
-      ])
-      if (
-        existingItem ||
-        existingRequest ||
-        hasCompletedSource(completedBoxes) ||
-        hasLegacyCompletedSource(completedBoxes, canonicalBarcode)
-      ) {
-        throw new DuplicateKanbanError()
-      }
-      const created = await tx.productionRequest.create({
-        data: {
-          code: `SCAN-${randomUUID()}`,
-          barcodePayload: canonicalBarcode,
-          partNumber,
-          model,
-          type: partType,
-          line: part.line,
-          process: partType === 'Sub_Assy' ? part.process : null,
-          qty: barcode.qty,
-          sourceShift: barcode.shift,
-          targetShift: routing.directQueue ? barcode.shift : null,
-          status: routing.status,
-        },
-      })
-      if (routing.directQueue) {
-        await createQueueItemsForRequest(tx, {
-          request: {
-            partNumber,
-            model,
-            type: partType,
-            process: partType === 'Sub_Assy' ? part.process : null,
-            sourceShift: barcode.shift,
-            qty: barcode.qty,
-            scannedAt: new Date(),
-            code: created.code,
-            barcodePayload: canonicalBarcode,
-          },
-          part: { line: part.line, process: part.process },
-          targetShift: barcode.shift,
-          sourceBarcodePayload: canonicalBarcode,
-        })
-      }
-      await tx.auditLog.create({
-        data: {
-          title: `${routing.auditTitle} · ${partNumber}`,
-          detail: `${partNumber} · ${barcode.qty} pcs · Shift ${barcode.shift} · scan ${partType} oleh ${actor.name}${auditDetailSuffix(actor)}`,
-          type: partType,
-          line: part.line,
-          process: partType === 'Sub_Assy' ? part.process : null,
-        },
-      })
-      return created
-    })
-    .catch((error) => {
-      if (error instanceof DuplicateKanbanError) return null
-      throw error
-    })
-  if (!request) {
-    return { ok: false, status: 409, message: duplicateMessage }
-  }
-  return { ok: true, value: request }
+  const partType = part.type as ProductionPartType
+  return createCollectScan({
+    barcode,
+    canonicalPayload: canonicalBarcode,
+    partNumber,
+    model,
+    line: part.line,
+    partType,
+    actor,
+    now,
+  })
 }
 
 function isUniqueViolation(error: unknown): boolean {

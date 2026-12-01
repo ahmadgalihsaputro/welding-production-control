@@ -131,7 +131,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       return { ok: false, status: result.status, message: result.message }
     }
     const event: ScanEvent = {
-      destination: resolved.partType === 'Assy' ? 'assy' : 'sub-assy',
+      destination: resolved.partType === 'Assy' ? 'assy' : resolved.partType === 'Sub_Assy' ? 'sub-assy' : 'part',
       partNumber: result.value.partNumber,
       requestCode: result.value.code,
       source: principal.source,

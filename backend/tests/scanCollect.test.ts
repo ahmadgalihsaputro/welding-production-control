@@ -8,6 +8,7 @@ const { prisma } = await import('../src/lib/prisma.js')
 const { createProductionScanRequest } = await import('../src/lib/scan.js')
 const { resolveCollectTargetShift } = await import('../src/lib/collectShift.js')
 type ScanActor = import('../src/lib/scan.js').ScanActor
+type ScanPartType = import('../src/lib/scanAccess.js').ScanPartType
 
 const QTY_PER_KANBAN = 20
 const SCAN_TIME = new Date('2026-11-30T03:00:00.000Z') // 10:00 Jakarta, Shift 1.
@@ -21,6 +22,7 @@ const actor: ScanActor = {
 
 interface Fixture {
   partNumber: string
+  partType: ScanPartType
   line: string
   model: string
   storeLocation: string
@@ -34,7 +36,7 @@ function dateKey(date: string): Date {
   return new Date(`${date}T00:00:00.000Z`)
 }
 
-async function createFixture(planPcs?: number): Promise<Fixture> {
+async function createFixture(planPcs?: number, partType: ScanPartType = 'Assy'): Promise<Fixture> {
   const suffix = randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
   const partNumber = `T5${suffix}`
   const line = `T5-LINE-${suffix}`
@@ -58,7 +60,7 @@ async function createFixture(planPcs?: number): Promise<Fixture> {
     data: {
       partNumber,
       description: `Test part ${suffix}`,
-      category: 'Assy',
+      category: partType,
       store: 0,
       packaging: QTY_PER_KANBAN,
       location: storeLocation,
@@ -68,7 +70,7 @@ async function createFixture(planPcs?: number): Promise<Fixture> {
     data: {
       partNumber,
       line,
-      type: 'Assy',
+      type: partType,
       process: 'WELD',
       models: [model],
       packaging: QTY_PER_KANBAN,
@@ -103,6 +105,7 @@ async function createFixture(planPcs?: number): Promise<Fixture> {
 
   return {
     partNumber,
+    partType,
     line,
     model,
     storeLocation,
@@ -121,7 +124,7 @@ async function createFixture(planPcs?: number): Promise<Fixture> {
         shift: target.sourceShift,
         storeLocation,
         kanbanType: 'KD',
-        partType: 'Assy',
+        partType,
         process: 'WELD',
         nextProcess: 'PAINT',
       }),
@@ -140,8 +143,12 @@ async function cleanupFixture(fixture: Fixture): Promise<void> {
   await prisma.inventoryLocation.deleteMany({ where: { code: fixture.storeLocation } })
 }
 
-async function withFixture<T>(planPcs: number | undefined, run: (fixture: Fixture) => Promise<T>): Promise<T> {
-  const fixture = await createFixture(planPcs)
+async function withFixture<T>(
+  planPcs: number | undefined,
+  run: (fixture: Fixture) => Promise<T>,
+  partType: ScanPartType = 'Assy',
+): Promise<T> {
+  const fixture = await createFixture(planPcs, partType)
   try {
     return await run(fixture)
   } finally {
@@ -187,6 +194,48 @@ test('valid assy collect scan creates QueueItem directly and no pending Producti
     const audits = await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } })
     assert.equal(audits, 1)
   })
+})
+
+const scanPartTypes: ScanPartType[] = ['Assy', 'Sub_Assy', 'Press_Part', 'Child_Part', 'Bolt', 'Nut']
+
+for (const partType of scanPartTypes) {
+  test(`${partType} collect scan makes exactly one QueueItem`, async () => {
+    await withFixture(40, async (fixture) => {
+      const kanbanId = `${fixture.partNumber}-${partType}`
+      const result = await createProductionScanRequest(fixture.payload(kanbanId), actor, SCAN_TIME)
+      assert.equal(result.ok, true)
+      if (!result.ok) return
+
+      const items = await prisma.queueItem.findMany({ where: { partNumber: fixture.partNumber } })
+      assert.equal(items.length, 1)
+      assert.equal(items[0].type, partType)
+      assert.equal(items[0].kanbanId, kanbanId)
+
+      const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: items[0].scanEventId! } })
+      assert.equal(event.outcome, 'accepted')
+      assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { title: { contains: fixture.partNumber } } })
+      assert.match(audit.title, new RegExp(`Scan collect ${partType}`))
+      assert.equal(audit.type, partType)
+    }, partType)
+  })
+}
+
+test('Press_Part duplicate kanbanId returns 409 without extra QueueItem', async () => {
+  await withFixture(40, async (fixture) => {
+    const code = fixture.payload(`${fixture.partNumber}-DUP`)
+    const first = await createProductionScanRequest(code, actor, SCAN_TIME)
+    assert.equal(first.ok, true)
+
+    const second = await createProductionScanRequest(code, actor, SCAN_TIME)
+    assert.equal(second.ok, false)
+    if (second.ok) return
+    assert.equal(second.status, 409)
+
+    assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 1)
+    assert.equal(await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } }), 1)
+  }, 'Press_Part')
 })
 
 test('same kanbanId second scan returns 409 and creates nothing extra', async () => {

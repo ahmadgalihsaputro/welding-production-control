@@ -194,7 +194,7 @@ router.post(
 
       const queueItem = await prisma.$transaction(async (tx) => {
         const mainItem = await createQueueItemsForRequest(tx, {
-          request,
+          request: { ...request, type: request.type as 'Assy' | 'Sub_Assy' },
           part,
           targetShift: allocatedShift,
           sourceBarcodePayload: request.barcodePayload,

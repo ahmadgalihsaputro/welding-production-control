@@ -4,6 +4,7 @@ import type { ScanEvent } from './scanEvents.js'
 export interface ScanPendingCounts {
   assy: number
   subAssy: number
+  part: number
   supplier: number
 }
 
@@ -52,8 +53,7 @@ function toCandidate(
 }
 
 export async function getScanPendingCounts(client: ScanPendingClient = prisma): Promise<ScanPendingCounts> {
-  const [assy, subAssy, supplier] = await Promise.all([
-    // Collect scans queue Assy work directly; no pending ProductionRequest exists.
+  const [assy, subAssy, part, supplier] = await Promise.all([
     client.queueItem.count({
       where: { type: 'Assy', status: { in: ['waiting', 'running'] } },
     }),
@@ -64,11 +64,17 @@ export async function getScanPendingCounts(client: ScanPendingClient = prisma): 
         kanban: { not: { startsWith: 'AUTO-' } },
       },
     }),
+    client.queueItem.count({
+      where: {
+        type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] },
+        status: { in: ['waiting', 'running'] },
+      },
+    }),
     client.materialRequest.count({
       where: { kind: 'receiving', destination: 'Supplier', status: 'waiting' },
     }),
   ])
-  return { assy, subAssy, supplier }
+  return { assy, subAssy, part, supplier }
 }
 
 export async function getLatestScanEvent(client: ScanPendingClient = prisma): Promise<ScanEvent | null> {
@@ -88,6 +94,7 @@ export async function getLatestScanEvent(client: ScanPendingClient = prisma): Pr
         OR: [
           { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
           { type: 'Assy', kanbanId: { not: null } },
+          { type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] }, kanbanId: { not: null } },
         ],
       },
       select: { kanban: true, partNumber: true, type: true, createdAt: true },
@@ -96,12 +103,18 @@ export async function getLatestScanEvent(client: ScanPendingClient = prisma): Pr
     }),
   ])
 
+  function destinationFromType(type: string): ScanEvent['destination'] {
+    if (type === 'Assy') return 'assy'
+    if (type === 'Sub_Assy') return 'sub-assy'
+    return 'part'
+  }
+
   const candidates: LatestCandidate[] = [
     ...production.map((row) =>
-      toCandidate(row, row.type === 'Sub_Assy' ? 'sub-assy' : 'assy', row.code),
+      toCandidate(row, destinationFromType(row.type), row.code),
     ),
     ...material.map((row) => toCandidate(row, 'supplier', row.code)),
-    ...queue.map((row) => toCandidate(row, row.type === 'Assy' ? 'assy' : 'sub-assy', row.kanban)),
+    ...queue.map((row) => toCandidate(row, destinationFromType(row.type), row.kanban)),
   ]
 
   let latest: LatestCandidate | null = null

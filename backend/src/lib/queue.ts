@@ -1,4 +1,4 @@
-import type { Prisma, QueueItem } from '@prisma/client'
+import type { Prisma, QueueItem, QueueType } from '@prisma/client'
 
 export function hasCompletedSource(rows: Array<{ sourceBarcodePayload: string | null }>): boolean {
   return rows.some((row) => row.sourceBarcodePayload !== null)
@@ -91,7 +91,16 @@ export interface CreateQueueItemsInput {
 }
 
 export interface CreateCollectQueueItemInput {
-  request: QueueRequestInput & {
+  request: {
+    partNumber: string
+    model: string
+    type: QueueType
+    process: string | null
+    sourceShift: number | null
+    qty: number
+    scannedAt: Date
+    code: string
+    barcodePayload: string
     kanbanId: string
     collectPlanId: string | null
     collectDate: Date
@@ -103,7 +112,7 @@ export interface CreateCollectQueueItemInput {
   sourceBarcodePayload: string
 }
 
-// One Assy collect kanban becomes exactly one queue item. BOM explosion stays
+// One collect kanban becomes exactly one queue item. BOM explosion stays
 // in the legacy Sub_Assy path so collect scans never add implicit child items.
 export async function createCollectQueueItem(
   tx: Prisma.TransactionClient,
@@ -116,7 +125,7 @@ export async function createCollectQueueItem(
       no: (aggregate._max.no ?? 0) + 1,
       partNumber: request.partNumber,
       model: request.model,
-      type: 'Assy',
+      type: request.type,
       line: part.line,
       process: null,
       sourceShift: request.sourceShift,
