@@ -1,7 +1,19 @@
-import type { KanbanBarcodePayload, ScannedKanban } from '../types'
+import type { KanbanBarcodePayload, ScannedKanban, QueueType } from '../types'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function partTypeToUiType(partType: string): QueueType {
+  switch (partType) {
+    case 'Assy': return 'Assy'
+    case 'Sub_Assy': return 'Sub Assy'
+    case 'Press_Part': return 'Press Part'
+    case 'Child_Part': return 'Child Part'
+    case 'Bolt': return 'Bolt'
+    case 'Nut': return 'Nut'
+    default: return partType as QueueType
+  }
 }
 
 function isKanbanBarcodePayload(value: unknown): value is KanbanBarcodePayload {
@@ -22,7 +34,12 @@ function isKanbanBarcodePayload(value: unknown): value is KanbanBarcodePayload {
     typeof value.model !== 'string' ||
     typeof value.storeLocation !== 'string' ||
     (value.kanbanType !== 'KD' && value.kanbanType !== 'Reguler') ||
-    (value.partType !== 'Assy' && value.partType !== 'Sub_Assy') ||
+    (value.partType !== 'Assy' &&
+      value.partType !== 'Sub_Assy' &&
+      value.partType !== 'Press_Part' &&
+      value.partType !== 'Child_Part' &&
+      value.partType !== 'Bolt' &&
+      value.partType !== 'Nut') ||
     typeof value.process !== 'string' ||
     typeof value.nextProcess !== 'string'
   ) {
@@ -57,7 +74,7 @@ export function scannedKanbanFromPayload(
     code,
     partNumber: payload.partNumber,
     model: payload.model,
-    type: payload.partType === 'Assy' ? 'Assy' : 'Sub Assy',
+    type: partTypeToUiType(payload.partType),
     line: payload.line,
     process: payload.process,
     qty: payload.qty,

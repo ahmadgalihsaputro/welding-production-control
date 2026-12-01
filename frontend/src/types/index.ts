@@ -6,7 +6,7 @@ export type Role =
   | 'admin'
   | 'management'
 
-export type QueueType = 'Assy' | 'Sub Assy'
+export type QueueType = 'Assy' | 'Sub Assy' | 'Press Part' | 'Child Part' | 'Bolt' | 'Nut'
 export type RobotLine = string
 export type ShiftNumber = 1 | 2
 export type QueuePriority = 'urgent' | 'normal' | 'low'
@@ -182,7 +182,7 @@ export interface ProductionShiftRecord {
 export interface ProductionResult {
   id: string
   partNumber: string
-  type: 'Assy' | 'Sub Assy'
+  type: QueueType
   ok: number
   ng: number
   shift: 1 | 2

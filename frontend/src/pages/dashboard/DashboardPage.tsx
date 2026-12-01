@@ -644,7 +644,7 @@ export function DashboardPage() {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            style={{ marginTop: 10, paddingLeft: 0 }}
+            style={{ paddingLeft: 0 }}
             onClick={() => navigate('/inventory/overview')}
           >
             {t('Lihat inventory', 'View inventory')} <ArrowRight size={13} />
@@ -674,7 +674,7 @@ export function DashboardPage() {
                 <div className="queue-mini__copy">
                   <strong>{item.partNumber}</strong>
                   <span>
-                    {item.taken} {t('pcs diambil', 'pcs taken')} · {item.time}
+                    {item.taken} {t('pcs diambil', 'pcs taken')} · {formatDate(item.time, true)}
                   </span>
                 </div>
                 <StatusBadge status={item.priority} />
@@ -690,7 +690,6 @@ export function DashboardPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm btn-block"
-            style={{ marginTop: 10 }}
             onClick={() => navigate(queuePath)}
           >
             {t('Buka antrian', 'Open queue')} <ArrowRight size={13} />

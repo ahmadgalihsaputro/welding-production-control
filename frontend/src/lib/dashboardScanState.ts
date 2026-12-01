@@ -1,7 +1,7 @@
 export type ScanEventSource = 'wireless' | 'hid' | 'manual' | 'snapshot'
 
 export interface ScanEvent {
-  destination: 'supplier' | 'assy' | 'sub-assy'
+  destination: 'supplier' | 'assy' | 'sub-assy' | 'part'
   partNumber: string
   requestCode: string
   source: ScanEventSource
@@ -11,6 +11,7 @@ export interface ScanEvent {
 export interface ScanPendingCounts {
   assy: number
   subAssy: number
+  part: number
   supplier: number
 }
 

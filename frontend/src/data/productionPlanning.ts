@@ -16,7 +16,7 @@ const defaultWorkdays = workingDays.slice(0, 6)
 export interface CycleTimeConfig {
   partNumber: string
   line: string
-  type: 'Assy' | 'Sub Assy'
+  type: 'Assy' | 'Sub Assy' | 'Press Part' | 'Child Part' | 'Bolt' | 'Nut'
   process: string
   models: string[]
   secondsPerPiece?: number

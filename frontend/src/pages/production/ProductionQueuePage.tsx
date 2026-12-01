@@ -63,6 +63,38 @@ const copy: Record<
     productionPath: '/production/sub-assy',
     device: 'Tablet Sub Assy 02',
   },
+  'Press Part': {
+    titleId: 'Antrian Produksi Press Part',
+    titleEn: 'Press Part Production Queue',
+    subtitleId: 'Daftar box Press Part yang siap dikerjakan. Print kanban berarti menyelesaikan produksi 1 pallet/box.',
+    subtitleEn: 'List of Press Part boxes ready for production. Printing a kanban completes the production of 1 pallet/box.',
+    productionPath: '/production/allocation',
+    device: 'Tablet Press Line',
+  },
+  'Child Part': {
+    titleId: 'Antrian Produksi Child Part',
+    titleEn: 'Child Part Production Queue',
+    subtitleId: 'Daftar box Child Part yang siap dikerjakan. Print kanban berarti menyelesaikan produksi 1 pallet/box.',
+    subtitleEn: 'List of Child Part boxes ready for production. Printing a kanban completes the production of 1 pallet/box.',
+    productionPath: '/production/allocation',
+    device: 'Tablet Child Part Line',
+  },
+  Bolt: {
+    titleId: 'Antrian Produksi Bolt',
+    titleEn: 'Bolt Production Queue',
+    subtitleId: 'Daftar box Bolt yang siap dikerjakan. Print kanban berarti menyelesaikan produksi 1 pallet/box.',
+    subtitleEn: 'List of Bolt boxes ready for production. Printing a kanban completes the production of 1 pallet/box.',
+    productionPath: '/production/allocation',
+    device: 'Tablet Bolt Line',
+  },
+  Nut: {
+    titleId: 'Antrian Produksi Nut',
+    titleEn: 'Nut Production Queue',
+    subtitleId: 'Daftar box Nut yang siap dikerjakan. Print kanban berarti menyelesaikan produksi 1 pallet/box.',
+    subtitleEn: 'List of Nut boxes ready for production. Printing a kanban completes the production of 1 pallet/box.',
+    productionPath: '/production/allocation',
+    device: 'Tablet Nut Line',
+  },
 }
 
 export function ProductionQueuePage({ type }: ProductionQueuePageProps) {

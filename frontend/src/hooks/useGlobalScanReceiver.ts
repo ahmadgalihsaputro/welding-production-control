@@ -39,7 +39,9 @@ export function useGlobalScanReceiver(): {
           ? 'antrian supplier'
           : result.destination === 'assy'
             ? 'Antrian Assy'
-            : 'Antrian Sub Assy'
+            : result.destination === 'sub-assy'
+              ? 'Antrian Sub Assy'
+              : 'Antrian Produksi'
       const label = result.request.line ? ` · ${result.request.line}` : ''
       setFeedback({
         tone: 'success',

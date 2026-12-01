@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from 'lucide-rea
 import { cn } from '../../lib/utils'
 import { Sparkline } from '../charts/Sparkline'
 
-type StatTone = 'orange' | 'sky' | 'green' | 'red' | 'amber'
+type StatTone = 'orange' | 'sky' | 'green' | 'red' | 'amber' | 'purple'
 
 interface Trend {
   label: string

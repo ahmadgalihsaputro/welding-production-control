@@ -216,7 +216,28 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 0.95fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+}
+
+.dash-bottom-grid > .card {
+  display: flex;
+  flex-direction: column;
+}
+
+.dash-bottom-grid > .card > .stack-sm,
+.dash-bottom-grid > .card > .queue-mini-list,
+.dash-bottom-grid > .card > .timeline {
+  flex: 1 1 auto;
+  align-content: start;
+}
+
+.dash-bottom-grid > .card > .btn {
+  margin-top: 12px;
+}
+
+.dash-bottom-grid > .card > .stack-sm:has(> .empty-state),
+.dash-bottom-grid > .card > .timeline:has(> .empty-state) {
+  align-content: center;
 }
 
 .chart-card {

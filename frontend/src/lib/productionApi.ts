@@ -15,12 +15,14 @@ import type {
   ShiftNumber,
 } from '../types'
 
+export type ApiQueueType = 'Assy' | 'Sub_Assy' | 'Press_Part' | 'Child_Part' | 'Bolt' | 'Nut'
+
 export interface ApiQueueItem {
   id: string
   no: number
   partNumber: string
   model: string
-  type: 'Assy' | 'Sub_Assy'
+  type: ApiQueueType
   line: string | null
   process: string | null
   sourceShift: number | null
@@ -41,7 +43,7 @@ export interface ApiProductionRequest {
   code: string
   partNumber: string
   model: string
-  type: 'Assy' | 'Sub_Assy'
+  type: ApiQueueType
   line: string
   process: string | null
   qty: number
@@ -54,7 +56,7 @@ export interface ApiProductionRequest {
 export interface ApiCompletedBox {
   id: string
   partNumber: string
-  type: 'Assy' | 'Sub_Assy'
+  type: ApiQueueType
   line: string | null
   qty: number
   kanban: string
@@ -79,7 +81,7 @@ export interface ApiProductionShiftRecord {
   id: string
   date: string
   partNumber: string
-  type: 'Assy' | 'Sub_Assy'
+  type: ApiQueueType
   process: string | null
   shift: number
   ok: number
@@ -94,7 +96,7 @@ export interface ApiNgShiftRecord {
   id: string
   date: string
   partNumber: string
-  type: 'Assy' | 'Sub_Assy'
+  type: ApiQueueType
   shift: number
   ng: number
   operator: string
@@ -112,12 +114,26 @@ export interface ApiPrintResult {
   printedQty: number
 }
 
-function toUiType(type: 'Assy' | 'Sub_Assy'): QueueType {
-  return type === 'Assy' ? 'Assy' : 'Sub Assy'
+export function toUiType(type: ApiQueueType): QueueType {
+  switch (type) {
+    case 'Assy': return 'Assy'
+    case 'Sub_Assy': return 'Sub Assy'
+    case 'Press_Part': return 'Press Part'
+    case 'Child_Part': return 'Child Part'
+    case 'Bolt': return 'Bolt'
+    case 'Nut': return 'Nut'
+  }
 }
 
-export function toApiType(type: QueueType): 'Assy' | 'Sub_Assy' {
-  return type === 'Assy' ? 'Assy' : 'Sub_Assy'
+export function toApiType(type: QueueType): ApiQueueType {
+  switch (type) {
+    case 'Assy': return 'Assy'
+    case 'Sub Assy': return 'Sub_Assy'
+    case 'Press Part': return 'Press_Part'
+    case 'Child Part': return 'Child_Part'
+    case 'Bolt': return 'Bolt'
+    case 'Nut': return 'Nut'
+  }
 }
 
 function toUiLine(line: string | null | undefined): RobotLine {
@@ -209,7 +225,7 @@ export function mapAudit(entry: ApiAuditLog): QueueAuditEntry {
     time: timeOf(entry.time),
     title: entry.title,
     detail: entry.detail,
-    type: toUiType(entry.type === 'Sub_Assy' ? 'Sub_Assy' : 'Assy'),
+    type: toUiType(entry.type as ApiQueueType),
     line: entry.line ? toUiLine(entry.line) : undefined,
     process: entry.process ?? undefined,
   }
