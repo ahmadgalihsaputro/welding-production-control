@@ -16,6 +16,14 @@ test('scan route keeps backend QR routing and supplier destination', () => {
   assert.ok(processor.includes("destination: 'supplier'"))
 })
 
+test('POST / accepts HID source from the authenticated principal', () => {
+  const postBlock = source.slice(source.indexOf("router.post("))
+  assert.ok(source.includes("source: z.enum(['hid']).optional()"))
+  assert.ok(postBlock.includes('source: req.scanPrincipal!.source'))
+  assert.ok(postBlock.includes('pairingCode: req.scanPairingCode'))
+  assert.ok(!postBlock.includes('req.scanPairingCode!'))
+})
+
 test('POST / uses strict authenticateScan after scan limiter', () => {
   const postBlock = source.slice(source.indexOf("router.post("))
   assert.ok(postBlock.includes('scanLimiter'), 'scanLimiter must stay first on POST /')

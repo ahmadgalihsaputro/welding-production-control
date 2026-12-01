@@ -27,7 +27,7 @@ export interface ScanActor {
 
 export interface ProcessScanInput {
   principal: ScanPrincipal
-  pairingCode: string
+  pairingCode?: string
   rawCode: string
   source: ScanSource
   idempotencyKey?: string
@@ -90,15 +90,18 @@ export const defaultScanProcessDeps: ScanProcessDeps = {
 
 export async function processScanRequest(input: ProcessScanInput, deps: ScanProcessDeps = defaultScanProcessDeps): Promise<ScanOutcome> {
   const split = splitScanCode(input.rawCode)
+  const principal = input.principal
   const selection = selectPairingCode(split.deviceCode ?? null, input.pairingCode ?? null)
   if (!selection.ok) {
     return { ok: false, status: selection.status, message: selection.message }
   }
-  if (!selection.code) {
+  if (
+    !selection.code &&
+    !(input.source === 'hid' && principal.kind === 'user' && principal.source === 'hid')
+  ) {
     return { ok: false, status: 403, message: missingPairingMessage }
   }
 
-  const principal = input.principal
   const scannerDeviceId = principal.scannerDeviceId
   if (scannerDeviceId) {
     await deps.updateLastSeen(scannerDeviceId, new Date(input.now))
@@ -152,7 +155,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   }
   const supplierKey = input.idempotencyKey ?? deriveHidIdempotencyKey({
     actorId: actor.id,
-    pairingCode: split.deviceCode ?? input.pairingCode,
+    pairingCode: split.deviceCode ?? input.pairingCode ?? null,
     code: split.code,
     now: input.now,
     bucketMs: 2000,

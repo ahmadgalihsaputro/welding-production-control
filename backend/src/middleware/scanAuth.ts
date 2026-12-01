@@ -76,6 +76,20 @@ export function createScanAuth(deps: ScanAuthDeps) {
         deps.requireScanRole(req, res, () => {})
         const user = req.user
         if (!user || !(scanRoles as readonly string[]).includes(user.role)) return
+        if (req.body?.source === 'hid' && !hasPrefix && !bodyCode) {
+          req.scanDeviceName = 'HID'
+          req.scanPrincipal = {
+            kind: 'user',
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            areas: user.areas ?? [],
+            source: 'hid',
+          }
+          req.scanPairingCode = undefined
+          next()
+          return
+        }
         const selection = selectPairingCode(prefixCode, bodyCode)
         if (!selection.ok) {
           respondWith(selection.status, selection.message)

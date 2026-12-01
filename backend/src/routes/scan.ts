@@ -12,6 +12,7 @@ const router = Router()
 
 const scanSchema = z.object({
   code: z.string().min(1),
+  source: z.enum(['hid']).optional(),
   pairingCode: z.string().min(1).optional(),
   idempotencyKey: z.string().min(8).max(128).optional(),
 })
@@ -93,7 +94,7 @@ router.post(
       const body = scanSchema.parse(req.body)
       const outcome = await processScanRequest({
         principal: req.scanPrincipal!,
-        pairingCode: req.scanPairingCode!,
+        pairingCode: req.scanPairingCode,
         rawCode: body.code,
         source: req.scanPrincipal!.source,
         idempotencyKey: body.idempotencyKey ?? req.header('Idempotency-Key'),

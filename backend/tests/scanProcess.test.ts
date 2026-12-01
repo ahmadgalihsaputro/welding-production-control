@@ -199,3 +199,52 @@ test('default audit does not write because scan helpers already write the audit 
   }
   assert.equal(writes, 0)
 })
+
+test('HID user scan without pairing runs with no device update', async () => {
+  let updates = 0
+  const seen: string[] = []
+  const hidInput = {
+    ...baseInput,
+    principal: {
+      kind: 'user',
+      id: 'user-1',
+      name: 'Operator',
+      role: 'operator_assy',
+      source: 'hid',
+    },
+    pairingCode: undefined,
+    rawCode: '{"version":1,"kanbanId":"KANBAN-12345"}',
+    source: 'hid',
+    deviceName: 'HID',
+  }
+  const outcome = await processScanRequest(hidInput, {
+    ...fakeDeps,
+    updateLastSeen: async () => { updates += 1 },
+    audit: async (_actor, detail) => { seen.push(detail) },
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(updates, 0)
+  assert.match(seen[0], /source=hid/)
+  assert.ok(!seen[0].includes('scannerDeviceId='))
+})
+
+test('HID source cannot bypass pairing for a non-HID principal', async () => {
+  const hidInput = {
+    ...baseInput,
+    principal: {
+      kind: 'user',
+      id: 'user-1',
+      name: 'Operator',
+      role: 'operator_assy',
+      source: 'manual',
+    },
+    pairingCode: undefined,
+    rawCode: '{"version":1,"kanbanId":"KANBAN-12345"}',
+    source: 'hid',
+    deviceName: 'HID',
+  }
+  const outcome = await processScanRequest(hidInput, fakeDeps)
+  assert.equal(outcome.ok, false)
+  if (outcome.ok) return
+  assert.equal(outcome.status, 403)
+})
