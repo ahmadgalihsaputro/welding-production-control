@@ -15,7 +15,7 @@ export function createPreviewKanbanId(): string {
 }
 
 export function kanbanQrValue(data: KanbanLabelData): string {
-  return data.payload
+  return data.partNumber
 }
 
 function loadLogo(): Promise<HTMLImageElement> {

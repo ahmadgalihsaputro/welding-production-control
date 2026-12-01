@@ -32,6 +32,7 @@ const fakeDeps = {
   resolveCode: async (code: string) => ({ code, partType: 'Assy' }),
   authorize: () => ({ ok: true }),
   createProduction: async () => createdProduction,
+  createProductionFromPartNumber: async () => createdProduction,
   findSupplierByKey: async () => null,
   createSupplier: async () => ({ ok: true, value: { code: 'SQ-1', partNumber: '5220BA42' } }),
   audit: async (_actor: unknown, _detail: string) => {},
@@ -44,7 +45,11 @@ test('publishes production event only after create resolves', async () => {
   const published: ScanEvent[] = []
   let resolveCreate!: (value: unknown) => void
   const createPromise = new Promise((resolve) => { resolveCreate = resolve })
-  const outcomePromise = processScanRequest(baseInput, {
+  const jsonInput = {
+    ...baseInput,
+    rawCode: 'SCN-D5885F64|{"version":1,"kanbanId":"KANBAN-12345","partType":"Assy"}',
+  }
+  const outcomePromise = processScanRequest(jsonInput, {
     ...fakeDeps,
     createProduction: () => createPromise as never,
     publish: (event) => published.push(event),
@@ -70,7 +75,7 @@ test('collect scan passes scan time and publishes trace after success', async ()
   }
   const outcome = await processScanRequest(baseInput, {
     ...fakeDeps,
-    createProduction: async (_code, _actor, at) => {
+    createProductionFromPartNumber: async (_partNumber, _actor, at) => {
       receivedAt = at
       return { ok: true as const, value }
     },
@@ -101,7 +106,11 @@ test('legacy resolution keeps its 422 status and exact message', async () => {
 
 test('duplicate production does not publish', async () => {
   const published: ScanEvent[] = []
-  const outcome = await processScanRequest(baseInput, {
+  const jsonInput = {
+    ...baseInput,
+    rawCode: 'SCN-D5885F64|{"version":1,"kanbanId":"KANBAN-12345","partType":"Assy"}',
+  }
+  const outcome = await processScanRequest(jsonInput, {
     ...fakeDeps,
     createProduction: () => ({ ok: false, status: 409, message: 'duplicate' }),
     publish: (event) => published.push(event),
@@ -125,7 +134,11 @@ test('supplier replay does not publish', async () => {
 
 test('production scan creates from the resolved kanban payload, not the raw input', async () => {
   let received = ''
-  const outcome = await processScanRequest(baseInput, {
+  const jsonInput = {
+    ...baseInput,
+    rawCode: 'SCN-D5885F64|{"version":1,"kanbanId":"KANBAN-12345","partType":"Assy"}',
+  }
+  const outcome = await processScanRequest(jsonInput, {
     ...fakeDeps,
     resolveCode: async () => ({ code: 'KANBAN-JSON', partType: 'Assy' }),
     createProduction: async (code) => {
@@ -213,7 +226,7 @@ test('HID user scan without pairing runs with no device update', async () => {
       source: 'hid',
     },
     pairingCode: undefined,
-    rawCode: '{"version":1,"kanbanId":"KANBAN-12345"}',
+    rawCode: '{"version":1,"kanbanId":"KANBAN-12345","partType":"Assy"}',
     source: 'hid',
     deviceName: 'HID',
   }

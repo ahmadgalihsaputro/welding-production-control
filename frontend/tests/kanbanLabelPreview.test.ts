@@ -43,7 +43,7 @@ test('every label QR canvas encodes the full payload through the shared helper',
     )
   }
   const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
-  assert.ok(helper.includes('return data.payload'), 'QR value must be the JSON payload')
+  assert.ok(helper.includes('return data.partNumber'), 'QR value must be the part number')
 })
 
 test('preview payloads carry a generated kanbanId and stay preview-only', () => {

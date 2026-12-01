@@ -193,29 +193,7 @@ export async function resolveKanbanScanCode(rawCode: string): Promise<ResolvedSc
     return { partType: null, code }
   }
 
-  const [boxes, configs, requests] = await Promise.all([
-    prisma.completedBox.findMany({ where: { partNumber }, orderBy: { completedAt: 'asc' } }),
-    prisma.kanbanPartConfig.findMany({ where: { partNumber } }),
-    prisma.productionRequest.findMany({ where: { partNumber }, select: { barcodePayload: true } }),
-  ])
-  const configsByModel = new Map<string, KanbanConfigRef>(
-    configs.map((config) => [config.model.toUpperCase(), config]),
-  )
-  const usedPayloads = new Set(
-    requests
-      .map((request) => request.barcodePayload)
-      .filter((payload): payload is string => Boolean(payload)),
-  )
-  const selected = selectKanbanCode(boxes, usedPayloads, part, configsByModel)
-  if (selected) return { partType: part.type, code: selected }
-  if (hasLegacyKanbanBox(boxes)) {
-    return { partType: part.type, code, status: 422, error: legacyKanbanMessage }
-  }
-  return {
-    partType: part.type,
-    code,
-    error: `Tidak ada box Kanban untuk ${partNumber} yang siap discan.`,
-  }
+  return { partType: part.type, code: partNumber }
 }
 
 export type CollectPlanStatus = 'normal' | 'over_plan' | 'unplanned'
@@ -473,6 +451,82 @@ export async function createProductionScanRequest(
   const partType = part.type as ProductionPartType
   return createCollectScan({
     barcode,
+    canonicalPayload: canonicalBarcode,
+    partNumber,
+    model,
+    line: part.line,
+    partType,
+    actor,
+    now,
+  })
+}
+
+export async function createProductionScanFromPartNumber(
+  partNumber: string,
+  actor: ScanActor,
+  now: Date = new Date(),
+): Promise<ScanResult<ProductionScanValue>> {
+  const part = await prisma.productionPart.findUnique({ where: { partNumber } })
+  if (!part || part.status !== 'active' || !productionPartTypes.includes(part.type)) {
+    return { ok: false, status: 400, message: 'Part tidak ditemukan atau tidak aktif untuk produksi.' }
+  }
+  if (part.type !== 'Assy' && part.type !== 'Sub_Assy') {
+    return { ok: false, status: 400, message: 'Hanya part Assy dan Sub_Assy yang dapat discan untuk produksi.' }
+  }
+
+  const configs = await prisma.kanbanPartConfig.findMany({ where: { partNumber } })
+  if (configs.length === 0) {
+    return { ok: false, status: 400, message: 'Tidak ada konfigurasi kanban untuk part ini.' }
+  }
+  const model = part.models[0]?.toUpperCase()
+  if (!model) {
+    return { ok: false, status: 400, message: 'Part tidak memiliki model terdaftar.' }
+  }
+  const config = configs.find((c) => c.model.toUpperCase() === model)
+  if (!config) {
+    return { ok: false, status: 400, message: `Tidak ada konfigurasi kanban untuk model ${model}.` }
+  }
+
+  const stock = await prisma.stockItem.findUnique({ where: { partNumber }, select: { packaging: true } })
+  const qtySources = {
+    kanbanConfigQty: config.quantity,
+    partPackaging: part.packaging,
+    stockPackaging: stock?.packaging,
+  }
+  const resolvedQty = resolveQtyPerKanban(qtySources)
+  const mismatch = reportQtyMismatches(partNumber, qtySources, resolvedQty)
+  if (mismatch) console.warn(mismatch)
+
+  const location = await prisma.inventoryLocation.findUnique({ where: { code: config.storeLocation } })
+  if (!location || location.status !== 'active') {
+    return { ok: false, status: 400, message: 'Store Location tidak aktif atau tidak terdaftar.' }
+  }
+
+  const kanbanId = randomUUID()
+  const syntheticBarcode = {
+    version: 1,
+    kanbanId,
+    partNumber: part.partNumber,
+    line: part.line,
+    qty: resolvedQty.value,
+    operator: actor.name,
+    shift: 1,
+    model,
+    storeLocation: config.storeLocation,
+    kanbanType: config.kanbanType,
+    partType: part.type,
+    process: part.process,
+    nextProcess: config.nextProcess,
+  }
+  const parsedBarcode = kanbanBarcodeSchema.safeParse(syntheticBarcode)
+  if (!parsedBarcode.success) {
+    return { ok: false, status: 400, message: 'Gagal membuat payload barcode sintetis.' }
+  }
+  const canonicalBarcode = canonicalKanbanPayload(parsedBarcode.data, part, config)
+  const partType = part.type as ProductionPartType
+
+  return createCollectScan({
+    barcode: parsedBarcode.data,
     canonicalPayload: canonicalBarcode,
     partNumber,
     model,

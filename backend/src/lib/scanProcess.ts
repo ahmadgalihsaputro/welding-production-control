@@ -1,8 +1,10 @@
 import { prisma } from './prisma.js'
 import {
+  createProductionScanFromPartNumber,
   createProductionScanRequest,
   createSupplierQueueRequest,
   deriveHidIdempotencyKey,
+  getKanbanPartType,
   resolveKanbanScanCode,
   scopedIdempotencyKey,
   splitScanCode,
@@ -58,6 +60,21 @@ export interface ScanProcessDeps {
       collectDate?: string
     }
   } | { ok: false; status: number; message: string }>
+  createProductionFromPartNumber(
+    partNumber: string,
+    actor: ScanActor,
+    now: Date,
+  ): Promise<{
+    ok: true
+    value: {
+      code: string
+      partNumber: string
+      queueItemId?: string
+      planStatus?: string
+      targetShift?: number | null
+      collectDate?: string
+    }
+  } | { ok: false; status: number; message: string }>
   findSupplierByKey(key: string): Promise<{ code: string; partNumber: string } | null>
   createSupplier(code: string, actor: ScanActor, idempotencyKey: string): Promise<{ ok: true; value: { code: string; partNumber: string; replayed?: boolean } } | { ok: false; status: number; message: string }>
   audit(actor: ScanActor, detail: string): Promise<void>
@@ -78,6 +95,7 @@ export const defaultScanProcessDeps: ScanProcessDeps = {
   resolveCode: (code) => resolveKanbanScanCode(code),
   authorize: (principal, partType) => authorizeScanPrincipal(principal, partType),
   createProduction: (code, actor, now) => createProductionScanRequest(code, actor, now),
+  createProductionFromPartNumber: (partNumber, actor, now) => createProductionScanFromPartNumber(partNumber, actor, now),
   findSupplierByKey: async (key) => {
     const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey: key } })
     return existing ? { code: existing.code, partNumber: existing.partNumber } : null
@@ -126,7 +144,10 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   }
 
   if (resolved.partType) {
-    const result = await deps.createProduction(resolved.code, actor, new Date(input.now))
+    const isPlainPartNumber = !getKanbanPartType(split.code)
+    const result = isPlainPartNumber
+      ? await deps.createProductionFromPartNumber(resolved.code, actor, new Date(input.now))
+      : await deps.createProduction(resolved.code, actor, new Date(input.now))
     if (!result.ok) {
       return { ok: false, status: result.status, message: result.message }
     }

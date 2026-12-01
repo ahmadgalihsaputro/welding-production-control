@@ -138,7 +138,7 @@ test('plain part number that is not an active production part stays a supplier c
   assert.equal(result.error, undefined)
 })
 
-test('plain part number scan of an old box returns legacy 422', async () => {
+test('plain part number scan of active production part returns partType for production scan', async () => {
   const original = {
     part: prisma.productionPart.findUnique,
     boxes: prisma.completedBox.findMany,
@@ -152,8 +152,9 @@ test('plain part number scan of an old box returns legacy 422', async () => {
   try {
     const result = await resolveKanbanScanCode(' p-1 ')
     assert.equal(result.partType, 'Assy')
-    assert.equal(result.status, 422)
-    assert.equal(result.error, 'Kanban lama tanpa kanbanId. Cetak ulang kanban.')
+    assert.equal(result.code, 'P-1')
+    assert.equal(result.error, undefined)
+    assert.equal(result.status, undefined)
   } finally {
     prisma.productionPart.findUnique = original.part
     prisma.completedBox.findMany = original.boxes
@@ -177,7 +178,7 @@ test('scan route resolves the code before role authorization', () => {
   const source = readFileSync(new URL('../src/routes/scan.ts', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('processScanRequest'))
-  assert.ok(lib.includes('Tidak ada box Kanban untuk'))
+  assert.ok(lib.includes('resolveKanbanScanCode'))
 })
 
 test('print handler issues a server kanbanId and persists it on the box', () => {
