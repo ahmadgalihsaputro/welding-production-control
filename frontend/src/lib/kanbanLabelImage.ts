@@ -1,8 +1,11 @@
 import askaLogo from '../assets/aska_icon.png'
 import type { KanbanLabelData } from '../components/ui/KanbanLabelPreview'
+import { kanbanQrValue } from './kanbanQr'
 import { cellRowY, clampLabelLayout, DEFAULT_LABEL_LAYOUT, detailFooterY, fontPx, type LabelLayout } from './kanbanLabelLayout'
 import { centerOffsetPx, labelImageSize, type LabelMedia } from './kanbanLabelSize'
 import type { LabelSize } from './kanbanLabelSize'
+
+export { kanbanQrValue }
 
 const SAFE_TOP_PX = 160
 const BOTTOM_SAFE_PX = 40
@@ -12,10 +15,6 @@ export function createPreviewKanbanId(): string {
   const uuid = globalThis.crypto?.randomUUID
   if (typeof uuid === 'function') return uuid.call(globalThis.crypto)
   return `PREVIEW-${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
-export function kanbanQrValue(data: KanbanLabelData): string {
-  return data.partNumber
 }
 
 function loadLogo(): Promise<HTMLImageElement> {

@@ -330,3 +330,27 @@ test('slow plain part-number typing does not scan', () => {
 
   assert.deepEqual(scans, [])
 })
+
+test('interleaved HID bursts from two keyboards fuse into one invalid code', () => {
+  // Two physical keyboards on one PC have no device identity. Interleaved
+  // characters cannot be separated, so the fused code is not either card.
+  // The backend rejects it because it is not a registered part number.
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+  const a = '5220BA42'
+  const b = '75114W000P'
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if (a[index]) scanner.handleKeyDown(key(a[index]))
+    if (b[index]) scanner.handleKeyDown(key(b[index]))
+  }
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.equal(scans.length, 1)
+  assert.notEqual(scans[0], a)
+  assert.notEqual(scans[0], b)
+})

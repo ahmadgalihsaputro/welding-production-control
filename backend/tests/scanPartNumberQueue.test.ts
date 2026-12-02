@@ -123,3 +123,36 @@ test('ambiguous model is rejected instead of guessing models[0]', async () => {
     await fixture.cleanup()
   }
 })
+
+test('concurrent retries with the same transaction id create one queue item', async () => {
+  const fixture = await createFixture(['MODEL-A'])
+  const key = randomUUID()
+  try {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => createProductionScanFromPartNumber(fixture.partNumber, actor, scanTime, key)),
+    )
+    assert.ok(results.every((result) => result.ok))
+    const ids = new Set(results.map((result) => (result.ok ? result.value.queueItemId : null)))
+    assert.equal(ids.size, 1)
+    assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 1)
+    assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 1)
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test('concurrent scans with different transaction ids are all recorded', async () => {
+  const fixture = await createFixture(['MODEL-A'])
+  try {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        createProductionScanFromPartNumber(fixture.partNumber, actor, scanTime, randomUUID()),
+      ),
+    )
+    assert.ok(results.every((result) => result.ok))
+    assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 5)
+    assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 5)
+  } finally {
+    await fixture.cleanup()
+  }
+})

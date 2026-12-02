@@ -233,31 +233,33 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
   const { partNumber, model, line, partType, qty, kanbanId, barcodePayload, legacySourcePayload, actor, now } = input
   const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
 
-  if (input.idempotencyKey) {
+  const replay = async (): Promise<ScanResult<ProductionScanValue> | null> => {
+    if (!input.idempotencyKey) return null
     const existing = await prisma.kanbanScanEvent.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
-      select: { id: true, queueItemId: true, outcome: true },
+      select: { id: true, queueItemId: true },
     })
-    if (existing?.queueItemId) {
-      const item = await prisma.queueItem.findUnique({ where: { id: existing.queueItemId } })
-      if (item) {
-        return {
-          ok: true,
-          value: {
-            id: item.id,
-            code: item.kanban,
-            requestCode: item.kanban,
-            partNumber: item.partNumber,
-            type: item.type,
-            queueItemId: item.id,
-            planStatus: (item.planStatus as CollectPlanStatus | null) ?? 'normal',
-            targetShift: item.targetShift,
-            collectDate: item.collectDate?.toISOString().slice(0, 10),
-          },
-        }
-      }
+    if (!existing?.queueItemId) return null
+    const item = await prisma.queueItem.findUnique({ where: { id: existing.queueItemId } })
+    if (!item) return null
+    return {
+      ok: true,
+      value: {
+        id: item.id,
+        code: item.kanban,
+        requestCode: item.kanban,
+        partNumber: item.partNumber,
+        type: item.type,
+        queueItemId: item.id,
+        planStatus: (item.planStatus as CollectPlanStatus | null) ?? 'normal',
+        targetShift: item.targetShift,
+        collectDate: item.collectDate?.toISOString().slice(0, 10),
+      },
     }
   }
+
+  const replayed = await replay()
+  if (replayed) return replayed
 
   const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
   const target = resolveCollectTargetShift(now, shifts)
@@ -266,7 +268,8 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
 
   try {
     const queueItem = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${kanbanId})::bigint)`
+      // Serialize retries of one transaction id; different scans keep their own lock.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.idempotencyKey ?? kanbanId})::bigint)`
       if (legacySourcePayload) {
         const [existingQueue, existingRequest, existingEvent, completedBoxes] = await Promise.all([
           tx.queueItem.findFirst({
@@ -406,6 +409,11 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
       },
     }
   } catch (error) {
+    if (isUniqueViolation(error)) {
+      // A concurrent retry with the same idempotency key may have won the insert.
+      const replayedAfterRace = await replay()
+      if (replayedAfterRace) return replayedAfterRace
+    }
     if (error instanceof DuplicateKanbanError || isUniqueViolation(error)) {
       return { ok: false, status: 409, message: duplicateMessage }
     }

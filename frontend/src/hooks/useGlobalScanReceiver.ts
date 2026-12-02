@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { describeApiError } from '../lib/api'
 import { scanKanban } from '../lib/inventoryApi'
-import { createScanDedupe } from '../lib/scanDedupe'
 import { describeScanError } from '../lib/scanFeedback'
 import { createHidScanner } from '../lib/scannerHid'
 import { captureInputSnapshot, type InputSnapshot } from '../lib/scannerInputSnapshot'
@@ -16,8 +15,6 @@ export function useGlobalScanReceiver(): {
   clearFeedback(): void
 } {
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null)
-  const busyRef = useRef(false)
-  const dedupeRef = useRef(createScanDedupe())
   const snapshotRef = useRef<InputSnapshot | null>(null)
 
   const clearFeedback = useCallback(() => setFeedback(null), [])
@@ -28,9 +25,8 @@ export function useGlobalScanReceiver(): {
   }, [])
 
   const handleScan = useCallback(async (raw: string) => {
-    const dedupe = dedupeRef.current
-    if (busyRef.current || dedupe.shouldIgnore(raw)) return
-    busyRef.current = true
+    // Each scan is its own transaction. Never drop a scan because another one
+    // is in flight or because the same part number was scanned moments ago.
     setFeedback(null)
     try {
       const idempotencyKey =
@@ -57,8 +53,6 @@ export function useGlobalScanReceiver(): {
         tone: 'danger',
         message: describeScanError(error, fallback),
       })
-    } finally {
-      busyRef.current = false
     }
   }, [])
 

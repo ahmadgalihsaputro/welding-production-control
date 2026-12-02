@@ -43,7 +43,10 @@ test('every label QR canvas encodes the full payload through the shared helper',
     )
   }
   const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
-  assert.ok(helper.includes('return data.partNumber'), 'QR value must be the part number')
+  const value = readFileSync(new URL('../src/lib/kanbanQr.ts', import.meta.url), 'utf8')
+  assert.ok(helper.includes("export { kanbanQrValue }"), 'label helper must re-export the QR value helper')
+  assert.ok(value.includes('data.partNumber'), 'QR value must be the part number')
+  assert.ok(value.includes('trim().toUpperCase()'), 'QR value must be normalized')
 })
 
 test('preview payloads carry a generated kanbanId and stay preview-only', () => {
