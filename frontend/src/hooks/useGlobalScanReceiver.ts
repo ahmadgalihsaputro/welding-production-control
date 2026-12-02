@@ -33,7 +33,11 @@ export function useGlobalScanReceiver(): {
     busyRef.current = true
     setFeedback(null)
     try {
-      const result = await scanKanban({ code: raw, source: raw.startsWith('{"') ? 'hid' : undefined })
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `hid-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const result = await scanKanban({ code: raw, source: 'hid', idempotencyKey })
       const destination =
         result.destination === 'supplier'
           ? 'antrian supplier'

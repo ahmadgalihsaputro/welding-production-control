@@ -33,6 +33,9 @@ const JSON_START = '{"'
 const JSON_PATTERN = /^\{[\s\S]*\}$/
 const prefixLead = /^SCN-[A-Z0-9-]*\s*$/
 const prefixWithPayload = /^SCN-[A-Z0-9-]+\s*\|/
+// Kanban QR is a plain part number. Keep the charset tight so ordinary typing
+// cannot masquerade as a scanner burst.
+const PLAIN_CODE_PATTERN = /^[A-Z0-9][A-Z0-9._/-]*$/i
 
 function isViable(buffer: string): boolean {
   return (
@@ -40,7 +43,8 @@ function isViable(buffer: string): boolean {
     prefixLead.test(buffer) ||
     prefixWithPayload.test(buffer) ||
     JSON_START.startsWith(buffer) ||
-    buffer.startsWith(JSON_START)
+    buffer.startsWith(JSON_START) ||
+    PLAIN_CODE_PATTERN.test(buffer)
   )
 }
 
@@ -99,10 +103,10 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
       if (event.key === SCAN_TERMINATOR) {
         const inTime = lastAt === null || current - lastAt <= HID_INTER_KEY_MS
         if (
-          committed &&
           inTime &&
           (SCAN_PREFIX_PATTERN.test(buffer) ||
-            (buffer.startsWith(JSON_START) && JSON_PATTERN.test(buffer))) &&
+            (buffer.startsWith(JSON_START) && JSON_PATTERN.test(buffer)) ||
+            PLAIN_CODE_PATTERN.test(buffer)) &&
           buffer.length >= HID_MIN_CODE_LENGTH
         ) {
           event.preventDefault()
@@ -122,7 +126,8 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
         return
       }
 
-      if (lastAt !== null && current - lastAt > HID_INTER_KEY_MS) abort()
+      const gapFromLast = lastAt === null ? null : current - lastAt
+      if (gapFromLast !== null && gapFromLast > HID_INTER_KEY_MS) abort()
 
       const next = buffer + event.key
       if (!isViable(next)) {
@@ -133,12 +138,17 @@ export function createHidScanner(options: HidScannerOptions): HidScanner {
 
       buffer = next
       lastAt = current
-      if (!provisional && !committed && (next === 'S' || next === '{')) {
+      // A scanner burst must not leak into focused inputs or global shortcuts.
+      if (gapFromLast !== null && gapFromLast <= HID_INTER_KEY_MS) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      if (!provisional && !committed) {
         suppressEnterUntil = null
         provisional = true
         options.onCandidateStart()
       }
-      if (!committed && (next === 'SCN-' || next === JSON_START)) commitPrefix()
+      if (next === 'SCN-' || next === JSON_START) commitPrefix()
       if (committed) event.preventDefault()
       if (buffer.length > HID_MAX_CODE_LENGTH) abort()
     },

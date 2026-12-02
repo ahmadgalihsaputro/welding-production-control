@@ -109,7 +109,7 @@ export interface CreateCollectQueueItemInput {
   }
   part: QueuePartInput
   targetShift: number
-  sourceBarcodePayload: string
+  sourceBarcodePayload: string | null
 }
 
 // One collect kanban becomes exactly one queue item. BOM explosion stays

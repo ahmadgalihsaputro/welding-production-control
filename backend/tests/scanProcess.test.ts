@@ -262,14 +262,20 @@ test('HID source cannot bypass pairing for a non-HID principal', async () => {
   assert.equal(outcome.status, 403)
 })
 
-test('non assy production scan publishes part destination', async () => {
+test('supplier part type scan queues to supplier, not the collect queue', async () => {
   const published: ScanEvent[] = []
+  let productionCalls = 0
   const outcome = await processScanRequest(baseInput, {
     ...fakeDeps,
     resolveCode: async (code) => ({ code, partType: 'Bolt' }),
+    createProductionFromPartNumber: async () => {
+      productionCalls += 1
+      return createdProduction
+    },
     publish: (event) => published.push(event),
   })
   assert.equal(outcome.ok, true)
+  assert.equal(productionCalls, 0)
   assert.equal(published.length, 1)
-  assert.equal(published[0].destination, 'part')
+  assert.equal(published[0].destination, 'supplier')
 })

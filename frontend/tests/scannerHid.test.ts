@@ -80,7 +80,8 @@ test('Enter without prefix does not scan', () => {
   scanner.handleKeyDown(key('Enter'))
 
   assert.deepEqual(scans, [])
-  assert.deepEqual(starts, [])
+  // A short plain code is still a candidate (it snapshots the focused input), but it is not committed.
+  assert.deepEqual(starts, ['start'])
 })
 
 test('IME and modifier events are ignored', () => {
@@ -194,11 +195,12 @@ test('prefix completion restores snapshot before payload is buffered', () => {
 
   for (const character of 'SCN') scanner.handleKeyDown(key(character))
   assert.deepEqual(events, ['start'])
-  assert.equal(preventCount, 0)
+  // Fast burst characters are swallowed before prefix completion; the first key cannot be known yet.
+  assert.equal(preventCount, 2)
 
   scanner.handleKeyDown(key('-'))
   assert.deepEqual(events, ['start', 'restore'])
-  assert.equal(preventCount, 1)
+  assert.equal(preventCount, 4)
 
   for (const character of 'D5885F64|PN-') scanner.handleKeyDown(key(character))
   scanner.handleKeyDown(key('Enter'))
@@ -284,6 +286,43 @@ test('slow JSON characters do not scan', () => {
   })
 
   for (const character of payload) {
+    scanner.handleKeyDown(key(character))
+    now += 60
+  }
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, [])
+})
+
+test('fast plain part-number QR and Enter emits one scan', () => {
+  preventCount = 0
+  stopCount = 0
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of '5220BA42') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Enter'))
+
+  assert.deepEqual(scans, ['5220BA42'])
+  assert.ok(preventCount > 0)
+})
+
+test('slow plain part-number typing does not scan', () => {
+  let now = 1000
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => now,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of '5220BA42') {
     scanner.handleKeyDown(key(character))
     now += 60
   }

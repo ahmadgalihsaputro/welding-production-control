@@ -255,6 +255,7 @@ model KanbanScanEvent {
   queueItemId     String?
   outcome         String
   reason          String?
+  idempotencyKey  String?   @unique
   createdAt       DateTime  @default(now())
 
   @@index([kanbanId])

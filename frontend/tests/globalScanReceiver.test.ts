@@ -45,14 +45,14 @@ test('AppShell mounts the receiver, renders feedback, and offers close control',
 })
 
 test('receiver posts raw code, snapshots input, and blocks duplicate submissions', () => {
-  assert.ok(hook.includes("scanKanban({ code: raw, source: raw.startsWith('{\"') ? 'hid' : undefined })"))
+  assert.ok(hook.includes("scanKanban({ code: raw, source: 'hid', idempotencyKey })"))
   assert.ok(hook.includes('busyRef'))
   assert.ok(hook.includes('dedupe.shouldIgnore(raw)'))
   assert.ok(hook.includes('captureInputSnapshot(document.activeElement)'))
   assert.ok(hook.includes('if (committed) snapshotRef.current?.restore()'))
   assert.ok(hook.includes('describeScanError(error, fallback)'))
   assert.ok(!hook.includes('pairingCode:'))
-  assert.ok(!hook.includes('idempotencyKey:'))
+  assert.ok(hook.includes('idempotencyKey'))
 })
 
 test('scan feedback keeps backend 403 detail and uses fallback otherwise', () => {

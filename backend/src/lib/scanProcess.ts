@@ -8,6 +8,7 @@ import {
   resolveKanbanScanCode,
   scopedIdempotencyKey,
   splitScanCode,
+  supplierPartTypes,
 } from './scan.js'
 import { publishScanEvent, type ScanEvent, type ScanEventSource } from './scanEvents.js'
 import {
@@ -64,6 +65,7 @@ export interface ScanProcessDeps {
     partNumber: string,
     actor: ScanActor,
     now: Date,
+    idempotencyKey?: string | null,
   ): Promise<{
     ok: true
     value: {
@@ -95,7 +97,7 @@ export const defaultScanProcessDeps: ScanProcessDeps = {
   resolveCode: (code) => resolveKanbanScanCode(code),
   authorize: (principal, partType) => authorizeScanPrincipal(principal, partType),
   createProduction: (code, actor, now) => createProductionScanRequest(code, actor, now),
-  createProductionFromPartNumber: (partNumber, actor, now) => createProductionScanFromPartNumber(partNumber, actor, now),
+  createProductionFromPartNumber: (partNumber, actor, now, idempotencyKey) => createProductionScanFromPartNumber(partNumber, actor, now, idempotencyKey),
   findSupplierByKey: async (key) => {
     const existing = await prisma.materialRequest.findUnique({ where: { idempotencyKey: key } })
     return existing ? { code: existing.code, partNumber: existing.partNumber } : null
@@ -143,10 +145,12 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
     source: principal.source,
   }
 
-  if (resolved.partType) {
+  const supplierScan = resolved.partType !== null && (supplierPartTypes as readonly string[]).includes(resolved.partType)
+
+  if (resolved.partType && !supplierScan) {
     const isPlainPartNumber = !getKanbanPartType(split.code)
     const result = isPlainPartNumber
-      ? await deps.createProductionFromPartNumber(resolved.code, actor, new Date(input.now))
+      ? await deps.createProductionFromPartNumber(resolved.code, actor, new Date(input.now), input.idempotencyKey)
       : await deps.createProduction(resolved.code, actor, new Date(input.now))
     if (!result.ok) {
       return { ok: false, status: result.status, message: result.message }
