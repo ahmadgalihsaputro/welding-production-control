@@ -44,6 +44,35 @@ function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
+// Sends a real page through the Windows spooler. Success means the job was spooled, not that paper came out.
+export async function printTestPageToPrinter(
+  printer: string,
+  runner: SpoolRunner = defaultRunner,
+): Promise<void> {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Drawing',
+    '  $doc = New-Object System.Drawing.Printing.PrintDocument',
+    `  $doc.PrinterSettings.PrinterName = ${psQuote(printer)}`,
+    "  if (-not $doc.PrinterSettings.IsValid) { throw 'Printer tidak tersedia' }",
+    '  $doc.add_PrintPage({',
+    '    param($sender, $e)',
+    "    $title = New-Object System.Drawing.Font('Arial', 18, [System.Drawing.FontStyle]::Bold)",
+    "    $body = New-Object System.Drawing.Font('Arial', 12)",
+    "    $e.Graphics.DrawString('WPC TEST PRINT', $title, [System.Drawing.Brushes]::Black, 40, 40)",
+    "    $e.Graphics.DrawString((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $body, [System.Drawing.Brushes]::Black, 40, 90)",
+    `    $e.Graphics.DrawString(${psQuote(printer)}, $body, [System.Drawing.Brushes]::Black, 40, 120)`,
+    '    $e.HasMorePages = $false',
+    '    $title.Dispose()',
+    '    $body.Dispose()',
+    '  })',
+    '  $doc.Print()',
+    '  $doc.Dispose()',
+  ].join('\n')
+
+  await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+}
+
 export interface SpoolInput {
   printer: string
   pngBase64: string

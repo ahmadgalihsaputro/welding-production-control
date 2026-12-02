@@ -38,6 +38,26 @@ test('admin edit form keeps the full pairing input', () => {
   assert.ok(!devicesPage.includes('value={maskPairingCode(form.pairingCode'))
 })
 
+test('scanner pairing guidance is rendered only on the scanner view', () => {
+  assert.ok(devicesPage.includes("{tab === 'Scanner' && ("))
+  assert.ok(devicesPage.includes('Cara pairing scanner'))
+  assert.ok(devicesPage.includes('SCN-XXXXXXXX|'))
+})
+
+test('printer view has its own guidance and windows spooler copy', () => {
+  assert.ok(devicesPage.includes("{tab === 'Printer' && ("))
+  assert.ok(devicesPage.includes('Cara kerja printer'))
+  assert.ok(devicesPage.includes('antrean printer Windows'))
+})
+
+test('printer rows can send a real spooler test print', () => {
+  assert.ok(devicesPage.includes('testPrintDevice'))
+  assert.ok(devicesPage.includes("device.type === 'Printer' && ("))
+  assert.ok(devicesPage.includes('Test print'))
+  assert.ok(devicesPage.includes("device.status !== 'online' || !device.windowsPrinterName"))
+  assert.ok(devicesPage.includes('spooler Windows'))
+})
+
 test('documentation does not claim login-free scanning', () => {
   assert.ok(!devicesPage.includes('tanpa login'))
   assert.ok(!backendReadme.includes('tanpa login'))

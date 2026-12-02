@@ -357,13 +357,59 @@ export const deviceSchema = z.object({
   pairingCode: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
   windowsPrinterName: z.string().trim().min(1).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
 })
+
+// Printer and Scanner fields are not interchangeable; enforce the split on the server, not only in the form.
+export function deviceTypeIssues(
+  type: string,
+  body: {
+    connectionType?: 'wireless' | 'bluetooth' | 'wired' | null
+    pairingCode?: string | null
+    windowsPrinterName?: string | null
+    isDefault?: boolean
+  },
+  existing: { type: string; windowsPrinterName: string | null } | null,
+): Array<{ path: string; message: string }> {
+  const issues: Array<{ path: string; message: string }> = []
+  if (type !== 'Printer') {
+    if (body.windowsPrinterName) {
+      issues.push({ path: 'windowsPrinterName', message: 'Nama printer Windows hanya berlaku untuk device bertipe Printer.' })
+    }
+    if (body.isDefault) {
+      issues.push({ path: 'isDefault', message: 'Printer default hanya berlaku untuk device bertipe Printer.' })
+    }
+  }
+  if (type !== 'Scanner' && body.pairingCode) {
+    issues.push({ path: 'pairingCode', message: 'Kode pairing hanya berlaku untuk device bertipe Scanner.' })
+  }
+  if (type === 'Printer') {
+    const requiresPrinterName = !existing || existing.type !== 'Printer' || body.windowsPrinterName !== undefined
+    const printerName = body.windowsPrinterName === undefined
+      ? existing?.windowsPrinterName ?? null
+      : body.windowsPrinterName
+    if (requiresPrinterName && !printerName?.trim()) {
+      issues.push({ path: 'windowsPrinterName', message: 'Printer wajib memakai nama printer Windows yang terdeteksi.' })
+    }
+    if (!existing && !body.connectionType) {
+      issues.push({ path: 'connectionType', message: 'Tipe koneksi printer wajib diisi.' })
+    }
+  }
+  return issues
+}
 
 async function saveDevice(id: string | null, body: z.infer<typeof deviceSchema>) {
   return prisma.$transaction(async (tx) => {
-    const type = body.type ?? (id
-      ? (await tx.device.findUniqueOrThrow({ where: { id } })).type
-      : undefined)
+    const existing = id ? await tx.device.findUniqueOrThrow({ where: { id } }) : null
+    const type = body.type ?? existing?.type ?? 'Tablet'
+    const typeIssues = deviceTypeIssues(type, body, existing)
+    if (typeIssues.length > 0) {
+      throw new ZodError(typeIssues.map((issue) => ({
+        code: 'custom' as const,
+        path: [issue.path],
+        message: issue.message,
+      })))
+    }
     if (body.isDefault && type === 'Printer') {
       await tx.device.updateMany({
         where: { type: 'Printer', isDefault: true, ...(id ? { NOT: { id } } : {}) },
@@ -379,9 +425,12 @@ async function saveDevice(id: string | null, body: z.infer<typeof deviceSchema>)
       }
       pairingInput = normalizedPairing
     }
-    const pairingCode = pairingInput ?? (id ? undefined : type === 'Scanner' ? `SCN-${randomUUID().slice(0, 8).toUpperCase()}` : null)
+    const pairingCode = type === 'Scanner'
+      ? pairingInput ?? (existing ? undefined : `SCN-${randomUUID().slice(0, 8).toUpperCase()}`)
+      : null
     const data = {
       ...body,
+      ...(type === 'Printer' ? {} : { windowsPrinterName: null, isDefault: false }),
       ...(pairingCode !== undefined ? { pairingCode } : {}),
       ...(body.status ? { lastSeen: body.status === 'online' ? new Date() : undefined } : {}),
     }

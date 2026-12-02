@@ -44,6 +44,16 @@ test('printer detection route is limited to admin and leader', () => {
   )
 })
 
+test('test print is limited to admin and leader and checks the registered printer', () => {
+  const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
+  assert.ok(
+    source.includes("router.post('/test-print', requireRole('admin', 'leader'), printLimiter,"),
+    'test print must register requireRole with admin and leader plus the print limiter',
+  )
+  assert.ok(source.includes('requirePrintDevice(device)'), 'test print must validate the device as an online registered printer')
+  assert.ok(source.includes('printTestPageToPrinter(printer)'), 'test print must send a real spool job')
+})
+
 test('registered printer list is available to print roles', () => {
   const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
   assert.ok(

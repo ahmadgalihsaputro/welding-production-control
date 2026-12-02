@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { paperSizeFor, spoolPngToPrinter } from '../src/lib/printSpool'
+import { paperSizeFor, printTestPageToPrinter, spoolPngToPrinter } from '../src/lib/printSpool'
 
 test('does not reject a printer by name alone', async () => {
   let called = false
@@ -92,6 +92,17 @@ test('clamps copies to the allowed range', async () => {
     async (command, args) => { calls.push({ command, args }) },
   )
   assert.ok(calls[0].args[3].includes('$doc.PrinterSettings.Copies = 10'))
+})
+
+test('sends a real test page to the exact Windows printer', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await printTestPageToPrinter('Zebra ZT230', async (command, args) => { calls.push({ command, args }) })
+  assert.equal(calls.length, 1)
+  const script = calls[0].args[3]
+  assert.ok(calls[0].args.join(' ').includes('Zebra ZT230'))
+  assert.ok(script.includes('add_PrintPage('))
+  assert.ok(script.includes('WPC TEST PRINT'))
+  assert.ok(script.includes("if (-not $doc.PrinterSettings.IsValid) { throw 'Printer tidak tersedia' }"))
 })
 
 test('maps thermal sizes from millimetres to hundredths of an inch', () => {

@@ -76,6 +76,7 @@ export interface DeviceRecord {
   pairingCode: string | null
   isDefault: boolean
   windowsPrinterName: string | null
+  notes: string | null
   kanbanConfigCount: number
   createdAt: string
   updatedAt: string
@@ -92,6 +93,7 @@ export interface DeviceInput {
   pairingCode?: string | null
   isDefault?: boolean
   windowsPrinterName?: string | null
+  notes?: string | null
 }
 
 export type UpdateDeviceInput = Partial<DeviceInput>

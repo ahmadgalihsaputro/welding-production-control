@@ -3,7 +3,7 @@ import { z, ZodError } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegistration.js'
 import { getPrintingSettings } from '../lib/printingSettings.js'
-import { listWindowsPrinters, spoolPngToPrinter } from '../lib/printSpool.js'
+import { listWindowsPrinters, printTestPageToPrinter, spoolPngToPrinter } from '../lib/printSpool.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { printLimiter } from '../middleware/rateLimit.js'
 
@@ -58,6 +58,25 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
     }
     console.error('Failed to spool label', error)
     return res.status(502).json({ message: 'Gagal mencetak label' })
+  }
+})
+
+const testPrintSchema = z.object({ deviceId: z.string().min(1) })
+
+router.post('/test-print', requireRole('admin', 'leader'), printLimiter, async (req, res, next) => {
+  try {
+    const body = testPrintSchema.parse(req.body)
+    const device = await prisma.device.findUnique({ where: { id: body.deviceId } })
+    const printer = requirePrintDevice(device)
+    await printTestPageToPrinter(printer)
+    res.json({ ok: true, printer })
+  } catch (error) {
+    if (error instanceof ZodError) return next(error)
+    if (error instanceof PrintDeviceNotAllowedError) {
+      return res.status(400).json({ message: error.message })
+    }
+    console.error('Failed to send test print', error)
+    return res.status(502).json({ message: 'Test print gagal dikirim ke printer.' })
   }
 })
 

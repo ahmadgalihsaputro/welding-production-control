@@ -8,11 +8,12 @@ import { Field } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { StatCard } from '../../components/ui/StatCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { Tabs } from '../../components/ui/Tabs'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createDevice, deleteDevice, listDevices, updateDevice, type DeviceInput, type DeviceRecord } from '../../lib/masterApi'
-import { listWindowsPrinters } from '../../lib/printingApi'
+import { listWindowsPrinters, testPrintDevice } from '../../lib/printingApi'
 
 const deviceIcon = {
   Tablet: Tablet,
@@ -46,6 +47,7 @@ const emptyForm: DeviceInput = {
   pairingCode: null,
   isDefault: false,
   windowsPrinterName: null,
+  notes: null,
 }
 
 export function DevicesPage() {
@@ -56,6 +58,8 @@ export function DevicesPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [testingId, setTestingId] = useState<string | null>(null)
+  const [tab, setTab] = useState<'all' | 'Scanner' | 'Printer'>('all')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -104,8 +108,9 @@ export function DevicesPage() {
     setNotice('')
   }
 
-  const openAddForm = () => {
+  const openAddForm = (type: DeviceInput['type'] = 'Scanner') => {
     resetForm()
+    setForm({ ...emptyForm, type, connectionType: type === 'Printer' ? 'wired' : emptyForm.connectionType })
     setShowForm(true)
   }
 
@@ -121,6 +126,7 @@ export function DevicesPage() {
       pairingCode: device.pairingCode,
       isDefault: device.isDefault,
       windowsPrinterName: device.windowsPrinterName,
+      notes: device.notes,
     })
     setEditingId(device.id)
     setError('')
@@ -148,6 +154,14 @@ export function DevicesPage() {
       setError(t('Lokasi wajib diisi.', 'Location is required.'))
       return
     }
+    if (form.type === 'Printer' && !form.windowsPrinterName) {
+      setError(t('Printer wajib memakai nama printer Windows yang terdeteksi.', 'A printer must use a detected Windows printer name.'))
+      return
+    }
+    if (form.type === 'Printer' && !form.connectionType) {
+      setError(t('Tipe koneksi printer wajib diisi.', 'Printer connection type is required.'))
+      return
+    }
 
     const confirmed = await confirm({
       title: editingId
@@ -165,6 +179,7 @@ export function DevicesPage() {
       connectionType: form.type === 'Scanner' || form.type === 'Printer' ? form.connectionType : null,
       isDefault: form.type === 'Printer' ? Boolean(form.isDefault) : false,
       windowsPrinterName: form.type === 'Printer' ? form.windowsPrinterName || null : null,
+      notes: form.notes?.trim() || null,
     }
 
     setSaving(true)
@@ -209,6 +224,26 @@ export function DevicesPage() {
       setError(describeApiError(statusError, t('Status device gagal diubah.', 'Failed to change device status.')))
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const runTestPrint = async (device: DeviceRecord) => {
+    const confirmed = await confirm({
+      title: t('Kirim test print?', 'Send a test print?'),
+      message: `${t('Kirim halaman uji ke', 'Send a test page to')} ${device.windowsPrinterName ?? device.name}? ${t('Perintah dikirim ke spooler Windows; kertas hanya terbukti keluar bila diperiksa di printer fisik.', 'The job is sent to the Windows spooler; paper only counts as printed when you check the physical printer.')}`,
+      confirmLabel: t('Kirim test print', 'Send test print'),
+    })
+    if (!confirmed) return
+    setTestingId(device.id)
+    setError('')
+    setNotice('')
+    try {
+      const result = await testPrintDevice(device.id)
+      setNotice(`${t('Test print dikirim ke spooler', 'Test print sent to spooler')} ${result.printer}. ${t('Periksa printer fisik untuk memastikan kertas tercetak.', 'Check the physical printer to confirm the page printed.')}`)
+    } catch (printError) {
+      setError(describeApiError(printError, t('Test print gagal dikirim.', 'Test print failed to send.')))
+    } finally {
+      setTestingId(null)
     }
   }
 
@@ -308,6 +343,20 @@ export function DevicesPage() {
                 ? t('Disconnect', 'Disconnect')
                 : t('Connect', 'Connect')}
           </Button>
+          {device.type === 'Printer' && (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={testingId === device.id}
+              disabled={device.status !== 'online' || !device.windowsPrinterName}
+              title={device.status !== 'online'
+                ? t('Aktifkan printer sebelum test print.', 'Activate the printer before a test print.')
+                : device.windowsPrinterName ?? t('Pilih nama printer Windows lebih dulu.', 'Choose a Windows printer name first.')}
+              onClick={() => void runTestPrint(device)}
+            >
+              <Printer size={14} /> {t('Test print', 'Test print')}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="danger"
@@ -321,6 +370,12 @@ export function DevicesPage() {
     },
   ]
 
+  const tabItems = [
+    { value: 'all', label: t('Semua', 'All') },
+    { value: 'Scanner', label: `${t('Scanner', 'Scanner')} (${devices.filter((device) => device.type === 'Scanner').length})` },
+    { value: 'Printer', label: `${t('Printer', 'Printer')} (${devices.filter((device) => device.type === 'Printer').length})` },
+  ]
+  const filteredDevices = tab === 'all' ? devices : devices.filter((device) => device.type === tab)
   const onlineCount = devices.filter((device) => device.status === 'online').length
   const offlineCount = devices.filter((device) => device.status === 'offline').length
   const maintenanceCount = devices.filter((device) => device.status === 'maintenance').length
@@ -343,8 +398,12 @@ export function DevicesPage() {
             <Button variant="secondary" leftIcon={<RefreshCw size={15} />} loading={loading} onClick={() => void loadData()}>
               {t('Muat ulang', 'Reload')}
             </Button>
-            <Button variant="primary" leftIcon={<Plus size={15} />} onClick={openAddForm}>
-              {t('Daftarkan device', 'Register device')}
+            <Button variant="primary" leftIcon={<Plus size={15} />} onClick={() => openAddForm(tab === 'Printer' ? 'Printer' : 'Scanner')}>
+              {tab === 'Printer'
+                ? t('Daftarkan printer', 'Register printer')
+                : tab === 'Scanner'
+                  ? t('Daftarkan scanner', 'Register scanner')
+                  : t('Daftarkan device', 'Register device')}
             </Button>
           </>
         }
@@ -361,21 +420,44 @@ export function DevicesPage() {
         <StatCard label={t('Offline', 'Offline')} value={String(offlineCount)} suffix="unit" icon={WifiOff} tone="red" note={t('Tidak diaktifkan', 'Not activated')} />
       </div>
 
-      <Callout tone="info" title={t('Cara pairing scanner', 'Scanner pairing')}>
-        {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
-        <span className="mono">SCN-XXXXXXXX|</span>
-        {t('). Status online hanya membuka penerimaan. Terakhir aktif adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. Last seen is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
-      </Callout>
+      <Tabs
+        items={tabItems}
+        value={tab}
+        onChange={(value) => setTab(value as 'all' | 'Scanner' | 'Printer')}
+        ariaLabel={t('Filter tipe device', 'Device type filter')}
+      />
+
+      {tab === 'Scanner' && (
+        <Callout tone="info" title={t('Cara pairing scanner', 'Scanner pairing')}>
+          {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
+          <span className="mono">SCN-XXXXXXXX|</span>
+          {t('). Status online hanya membuka penerimaan. Terakhir aktif adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. Last seen is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
+        </Callout>
+      )}
+
+      {tab === 'Printer' && (
+        <Callout tone="info" title={t('Cara kerja printer', 'How printers work')}>
+          {t('Printer kanban dikirim lewat antrean printer Windows di PC backend. Pilih nama printer yang sudah terpasang di Windows, termasuk printer jaringan yang sudah ditambahkan sebagai antrean. Test print mengirim halaman nyata ke spooler; status online di sini hanya status administratif, bukan bukti kertas tercetak.', 'Kanban printers print through the Windows spooler on the backend PC. Pick a printer already installed in Windows, including a network printer added as a queue. Test print sends a real page to the spooler; online status here is administrative only, not proof that paper printed.')}
+        </Callout>
+      )}
 
       <section className="card">
         <div className="section-head">
           <div>
-            <h2 className="section-title">{t('Daftar perangkat', 'Devices')}</h2>
+            <h2 className="section-title">
+              {tab === 'Scanner'
+                ? t('Daftar scanner', 'Scanners')
+                : tab === 'Printer'
+                  ? t('Daftar printer', 'Printers')
+                  : t('Daftar perangkat', 'Devices')}
+            </h2>
             <p className="section-sub">{t('Status aktivasi, tipe koneksi, dan penugasan device', 'Activation status, connection type, and device assignment')}</p>
           </div>
-          <Badge tone="sky">{onlineCount} {t('aktif', 'active')}</Badge>
+          <Badge tone="sky">{filteredDevices.filter((device) => device.status === 'online').length} {t('aktif', 'active')}</Badge>
         </div>
-        <DataTable columns={columns} rows={devices} rowKey={(device) => device.id} minWidth={980} />
+        {filteredDevices.length === 0
+          ? <Callout tone="info">{t('Belum ada device untuk filter ini.', 'No devices match this filter.')}</Callout>
+          : <DataTable columns={columns} rows={filteredDevices} rowKey={(device) => device.id} minWidth={980} />}
       </section>
 
       <dialog
@@ -455,16 +537,31 @@ export function DevicesPage() {
               />
             </Field>
             {(form.type === 'Scanner' || form.type === 'Printer') && (
-              <Field label={t('Tipe koneksi', 'Connection type')} htmlFor="device-connection" hint="WiFi, Bluetooth, atau kabel (USB/Serial/LAN).">
+              <Field
+                label={t('Tipe koneksi', 'Connection type')}
+                htmlFor="device-connection"
+                hint={form.type === 'Printer'
+                  ? t('USB lokal atau jaringan; keduanya harus terpasang sebagai antrean printer Windows.', 'USB local or network; both must be installed as a Windows printer queue.')
+                  : t('WiFi, Bluetooth, atau kabel (USB/Serial/LAN).', 'WiFi, Bluetooth, or cable (USB/Serial/LAN).')}
+              >
                 <select
                   id="device-connection"
                   className="select"
                   value={form.connectionType ?? 'wireless'}
                   onChange={(event) => setForm({ ...form, connectionType: event.target.value as DeviceInput['connectionType'] })}
                 >
-                  <option value="wireless">Wireless (WiFi)</option>
-                  <option value="bluetooth">Bluetooth (BLE)</option>
-                  <option value="wired">Wired (USB/Serial/LAN)</option>
+                  {form.type === 'Printer' ? (
+                    <>
+                      <option value="wired">{t('USB / Windows local', 'USB / Windows local')}</option>
+                      <option value="wireless">{t('Network (lewat antrean Windows)', 'Network (through Windows queue)')}</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="wireless">Wireless (WiFi)</option>
+                      <option value="bluetooth">Bluetooth (BLE)</option>
+                      <option value="wired">Wired (USB/Serial/LAN)</option>
+                    </>
+                  )}
                 </select>
               </Field>
             )}
@@ -514,6 +611,23 @@ export function DevicesPage() {
                   <option value="no">{t('Bukan default', 'Not default')}</option>
                   <option value="yes">{t('Jadikan default', 'Make default')}</option>
                 </select>
+              </Field>
+            )}
+            {form.type === 'Printer' && (
+              <Field
+                label={t('Catatan (opsional)', 'Notes (optional)')}
+                htmlFor="device-notes"
+                className="span-2"
+                hint={t('Contoh: printer label kanban di meja supply. Catatan tidak dipakai untuk mencetak.', 'Example: kanban label printer at the supply desk. Notes are not used for printing.')}
+              >
+                <input
+                  id="device-notes"
+                  className="input"
+                  value={form.notes ?? ''}
+                  maxLength={500}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                  placeholder="Catatan penggunaan printer"
+                />
               </Field>
             )}
             {form.type === 'Scanner' && form.pairingCode && (
