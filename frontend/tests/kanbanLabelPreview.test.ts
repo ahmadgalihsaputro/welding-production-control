@@ -32,7 +32,6 @@ test('shared preview renders the same PNG that is spooled', () => {
 test('every label QR canvas encodes the full payload through the shared helper', () => {
   for (const path of [
     '../src/components/ui/KanbanLabelPreview.tsx',
-    '../src/pages/production/ProductionQueuePage.tsx',
     '../src/pages/settings/PrintingPage.tsx',
   ]) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -42,6 +41,8 @@ test('every label QR canvas encodes the full payload through the shared helper',
       `${path} must not bypass the QR value helper`,
     )
   }
+  const queuePage = readFileSync(new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url), 'utf8')
+  assert.ok(queuePage.includes('QRCode.toCanvas(qrCanvas, kanbanQrValue(label)'), 'queue printing must use the shared QR value helper')
   const helper = readFileSync(new URL('../src/lib/kanbanLabelImage.ts', import.meta.url), 'utf8')
   const value = readFileSync(new URL('../src/lib/kanbanQr.ts', import.meta.url), 'utf8')
   assert.ok(helper.includes("export { kanbanQrValue }"), 'label helper must re-export the QR value helper')
@@ -84,7 +85,9 @@ test('barcode guard rejects any preview key regardless of value', () => {
 
 test('production label uses the server-issued payload without a client kanbanId', () => {
   const source = readFileSync(new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url), 'utf8')
-  assert.ok(source.includes('payload: printedBox.kanban'))
+  assert.ok(source.includes('const queueLabel = await getQueueLabel(item.id)'))
+  const production = readFileSync(new URL('../../backend/src/routes/production.ts', import.meta.url), 'utf8')
+  assert.ok(production.includes('payload: item.partNumber'))
   assert.ok(!source.includes('kanbanId:'))
   const guard = readFileSync(new URL('../src/lib/kanbanBarcode.ts', import.meta.url), 'utf8')
   assert.ok(guard.includes("typeof value.kanbanId !== 'string'"))
@@ -211,12 +214,12 @@ test('settings preview fills the logged-in operator and current time', () => {
   assert.ok(source.includes('printedAt: new Date().toISOString()'))
 })
 
-test('production preview uses the completion time that will print', () => {
+test('queue label uses the time it is sent to print', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes('printedAt: printedBox.completedAt'))
+  assert.ok(source.includes('printedAt: new Date().toISOString()'))
 })
 
 test('preview never composes a four-up A4 sheet', () => {

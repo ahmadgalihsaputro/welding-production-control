@@ -32,7 +32,7 @@ router.get('/', async (req, res, next) => {
       bufferItems,
     ] = await Promise.all([
       prisma.queueItem.findMany({
-        where: { status: { not: 'complete' }, ...lineFilter },
+        where: { status: { not: 'complete' }, printStatus: { not: 'printed' }, ...lineFilter },
         orderBy: { no: 'asc' },
         take: 10,
       }),

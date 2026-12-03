@@ -188,7 +188,11 @@ router.patch('/parts/:partNumber', writeRoles, async (req: AuthenticatedRequest,
         const [pendingRequests, activeQueueItems] = await Promise.all([
           tx.productionRequest.count({ where: { partNumber, status: 'pending' } }),
           tx.queueItem.count({
-            where: { partNumber, status: { in: ['waiting', 'running'] } },
+            where: {
+              partNumber,
+              status: { in: ['waiting', 'running'] },
+              printStatus: { not: 'printed' },
+            },
           }),
         ])
         if (pendingRequests > 0 || activeQueueItems > 0) {

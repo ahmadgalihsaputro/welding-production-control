@@ -18,9 +18,11 @@ test('leader queue covers both shifts instead of requiring a shift assignment', 
   )
 })
 
-test('leader print uses the queue item shift', () => {
+test('leader can print the label without completing production on the queue item', () => {
   assert.ok(
-    source.includes('const shift = isLeader ? target?.targetShift ?? undefined : activeShift'),
-    'leader print must complete the item on its own shift',
+    source.includes('{group.targetShift &&'),
+    'leader queue labels must retain the allocated queue shift',
   )
+  assert.ok(source.includes('spoolKanbanLabel(printer, png'))
+  assert.ok(!source.includes('printProductionKanban('))
 })

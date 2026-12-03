@@ -40,6 +40,13 @@ enum QueueStatus {
   complete
 }
 
+enum QueuePrintStatus {
+  pending
+  printing
+  printed
+  unknown
+}
+
 enum RequestStatus {
   pending
   allocated
@@ -274,6 +281,7 @@ model QueueItem {
   process        String?
   sourceShift    Int?
   targetShift    Int?
+  printStatus    QueuePrintStatus @default(pending)
   kanban         String
   barcodePayload String?
   taken          Int
@@ -552,6 +560,11 @@ model QueuePrintJob {
   printerName    String
   printedBy      String
   printedByUserId String
+  kanbanCount    Int      @default(1)
+  labelQuantity   Int      @default(0)
+  idempotencyKey String?  @unique
+  spoolStatus    String   @default("spooled")
+  failureReason  String?
   createdAt      DateTime @default(now())
 
   @@index([queueItemId])

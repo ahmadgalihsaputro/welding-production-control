@@ -126,14 +126,16 @@ test('pending counts use authoritative status rules', async () => {
   assert.equal(calls.productionRequest.countArgs, undefined)
   assert.equal(calls.queueItem.countArgs.length, 3)
   assert.deepEqual(calls.queueItem.countArgs[0].where, {
-    type: 'Assy', status: { in: ['waiting', 'running'] },
+    type: 'Assy', status: { in: ['waiting', 'running'] }, printStatus: { not: 'printed' },
   })
   assert.deepEqual(calls.queueItem.countArgs[1].where.type, 'Sub_Assy')
   assert.deepEqual(calls.queueItem.countArgs[1].where.status, { in: ['waiting', 'running'] })
+  assert.deepEqual(calls.queueItem.countArgs[1].where.printStatus, { not: 'printed' })
   assert.equal((calls.queueItem.countArgs[1].where.kanban as { not: { startsWith: string } }).not.startsWith, 'AUTO-')
   assert.deepEqual(calls.queueItem.countArgs[2].where.type, {
     in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'],
   })
+  assert.deepEqual(calls.queueItem.countArgs[2].where.printStatus, { not: 'printed' })
   assert.deepEqual(calls.materialRequest.countArgs.where, {
     kind: 'receiving', destination: 'Supplier', status: 'waiting',
   })

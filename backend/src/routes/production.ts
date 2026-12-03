@@ -139,6 +139,7 @@ router.post(
           where: {
             line: part.line,
             status: { not: 'complete' },
+            printStatus: { not: 'printed' },
             targetShift: { in: [1, 2] },
           },
           select: { partNumber: true, targetShift: true, taken: true, printedQty: true },
@@ -264,6 +265,7 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
         ...(line ? { line } : {}),
         ...(targetShift ? { targetShift } : {}),
         ...(status ? { status: status as 'waiting' | 'running' | 'complete' } : { status: { not: 'complete' } }),
+        printStatus: { not: 'printed' },
       },
       orderBy: { no: 'asc' },
     })
@@ -279,6 +281,18 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
       ...item,
       kanbanQuantity: kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
     })))
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.get('/queue/print-jobs', authenticate, requireRole('leader', 'admin'), async (_req, res, next) => {
+  try {
+    const jobs = await prisma.queuePrintJob.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    })
+    res.json(jobs)
   } catch (error) {
     next(error)
   }
@@ -339,7 +353,7 @@ router.get(
   async (req, res, next) => {
     try {
       const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
-      if (!item || item.status === 'complete') {
+      if (!item || item.status === 'complete' || item.printStatus !== 'pending') {
         return res.status(404).json({ message: 'Queue item not found.' })
       }
       const label = await buildQueueLabel(item)
@@ -351,68 +365,9 @@ router.get(
   },
 )
 
-const labelPrintSchema = z.object({ printerId: z.string().min(1) })
-
-router.post(
-  '/queue/:id/label-print',
-  authenticate,
-  requireRole('leader'),
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      const { printerId } = labelPrintSchema.parse(req.body)
-      const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
-      if (!item || item.status === 'complete') {
-        return res.status(404).json({ message: 'Queue item not found.' })
-      }
-      const device = await prisma.device.findUnique({ where: { id: printerId } })
-      if (
-        !device ||
-        device.type !== 'Printer' ||
-        device.status !== 'online' ||
-        !device.windowsPrinterName?.trim()
-      ) {
-        return res.status(400).json({ message: 'Printer tidak terdaftar atau tidak online' })
-      }
-      const printerName = device.windowsPrinterName
-      const job = await prisma.queuePrintJob.create({
-        data: {
-          queueItemId: item.id,
-          partNumber: item.partNumber,
-          model: item.model,
-          type: item.type,
-          line: item.line,
-          targetShift: item.targetShift,
-          printerId: device.id,
-          printerName,
-          printedBy: req.user!.name,
-          printedByUserId: req.user!.id,
-        },
-      })
-      await prisma.auditLog.create({
-        data: {
-          title: `Label antrian ${item.partNumber} dicetak`,
-          detail: `${item.partNumber} · ${printerName} · status produksi tidak berubah`,
-          type: item.type,
-          line: item.line,
-          process: item.process,
-        },
-      })
-      publishQueueEvent({
-        kind: 'printed',
-        id: item.id,
-        queueType: item.type === 'Assy' ? 'Assy' : 'Sub_Assy',
-        partNumber: item.partNumber,
-        line: item.line,
-        targetShift: item.targetShift,
-        targetDate: null,
-        at: job.createdAt.toISOString(),
-      })
-      res.json({ ok: true, job })
-    } catch (error) {
-      next(error)
-    }
-  },
-)
+router.post('/queue/:id/label-print', authenticate, requireRole('leader'), (_req, res) => {
+  res.status(410).json({ message: 'Gunakan endpoint Windows Spooler untuk mencetak label Kanban.' })
+})
 
 const updateQueueSchema = z.object({
   priority: z.enum(['urgent', 'normal', 'low']).optional(),
@@ -503,6 +458,15 @@ router.delete(
 const printSchema = z.object({
   operator: z.string().min(1).optional(),
 })
+
+router.post(
+  '/queue/print-kanbans',
+  authenticate,
+  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),
+  (_req, res) => {
+    res.status(410).json({ message: 'Route cetak lama dinonaktifkan. Gunakan cetak label melalui Windows Spooler.' })
+  },
+)
 
 router.post(
   '/queue/:id/print',

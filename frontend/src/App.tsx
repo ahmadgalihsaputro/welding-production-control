@@ -7,6 +7,7 @@ import { QueueProvider } from './contexts/QueueContext'
 import { ShiftConfigProvider } from './contexts/ShiftConfigContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { ConfirmationProvider } from './contexts/ConfirmationContext'
+import { ToastProvider } from './components/ui/Toast'
 import { PreferencesProvider } from './contexts/PreferencesContext'
 import { LoginPage } from './pages/auth/LoginPage'
 import { AssyQueuePage } from './pages/production/AssyQueuePage'
@@ -58,6 +59,7 @@ export default function App() {
         <AuthProvider>
           <ShiftConfigProvider>
           <QueueProvider>
+          <ToastProvider>
             <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
@@ -122,6 +124,7 @@ export default function App() {
             </Route>
           </Routes>
           </BrowserRouter>
+          </ToastProvider>
           </QueueProvider>
           </ShiftConfigProvider>
         </AuthProvider>

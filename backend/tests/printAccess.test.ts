@@ -21,6 +21,28 @@ test('operator may not print another area type', () => {
   assert.equal(authorizePrint('operator_sub_assy', assy, area('Assy')).ok, false)
 })
 
+test('legacy bulk print route is retired without touching production records', () => {
+  const source = readFileSync(new URL('../src/routes/production.ts', import.meta.url), 'utf8')
+  const routeStart = source.indexOf("'/queue/print-kanbans'")
+  const routeEnd = source.indexOf("'/queue/:id/print'", routeStart)
+  const route = source.slice(routeStart, routeEnd)
+  assert.ok(route.includes('res.status(410)'))
+  assert.ok(!route.includes('completedBox.create'))
+  assert.ok(!route.includes("status: 'complete'"))
+})
+
+test('queue spool validates role access and reserves a single Kanban before spooling', () => {
+  const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
+  const routeStart = source.indexOf("router.post('/spool'")
+  const routeEnd = source.indexOf("const testPrintSchema", routeStart)
+  const route = source.slice(routeStart, routeEnd)
+  assert.ok(route.includes('authorizePrint(req.user!.role, queueItem, req.user!.areas)'))
+  assert.ok(route.includes("printStatus: 'pending'"))
+  assert.ok(route.includes("printStatus: 'printing'"))
+  assert.ok(route.includes("copies: printJob ? 1"))
+  assert.ok(route.includes("printMode: printJob ? 'thermal_single'"))
+})
+
 test('spool route requires print roles in addition to authentication', () => {
   const source = readFileSync(new URL('../src/routes/printing.ts', import.meta.url), 'utf8')
   assert.ok(

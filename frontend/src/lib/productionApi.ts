@@ -32,6 +32,8 @@ export interface ApiQueueItem {
   kanbanQuantity?: number | null
   printedQty: number
   printedKanbans: number
+  printStatus: 'pending' | 'printing' | 'printed' | 'unknown'
+  collectDate: string | null
   stock: number
   time: string
   priority: string
@@ -176,6 +178,8 @@ export function mapQueueItem(item: ApiQueueItem): QueueItem {
     kanbanQuantity: item.kanbanQuantity ?? undefined,
     printedQty: item.printedQty,
     printedKanbans: item.printedKanbans,
+    printStatus: item.printStatus,
+    collectDate: item.collectDate,
     stock: item.stock,
     time: timeOf(item.time),
     priority: (['urgent', 'normal', 'low'] as string[]).includes(item.priority)
@@ -480,10 +484,6 @@ export async function getQueueLabel(id: string): Promise<{
   label: QueueLabelData
 }> {
   return api.get(`/production/queue/${id}/label`)
-}
-
-export async function recordQueueLabelPrint(id: string, printerId: string): Promise<void> {
-  await api.post(`/production/queue/${id}/label-print`, { printerId })
 }
 
 export async function updateQueuePriority(id: string, priority: QueuePriority): Promise<void> {

@@ -55,12 +55,17 @@ function toCandidate(
 export async function getScanPendingCounts(client: ScanPendingClient = prisma): Promise<ScanPendingCounts> {
   const [assy, subAssy, part, supplier] = await Promise.all([
     client.queueItem.count({
-      where: { type: 'Assy', status: { in: ['waiting', 'running'] } },
+      where: {
+        type: 'Assy',
+        status: { in: ['waiting', 'running'] },
+        printStatus: { not: 'printed' },
+      },
     }),
     client.queueItem.count({
       where: {
         type: 'Sub_Assy',
         status: { in: ['waiting', 'running'] },
+        printStatus: { not: 'printed' },
         kanban: { not: { startsWith: 'AUTO-' } },
       },
     }),
@@ -68,6 +73,7 @@ export async function getScanPendingCounts(client: ScanPendingClient = prisma): 
       where: {
         type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] },
         status: { in: ['waiting', 'running'] },
+        printStatus: { not: 'printed' },
       },
     }),
     client.materialRequest.count({

@@ -85,6 +85,8 @@ export interface QueueItem {
   kanbanQuantity?: number
   printedQty?: number
   printedKanbans?: number
+  printStatus?: 'pending' | 'printing' | 'printed' | 'unknown'
+  collectDate?: string | null
   stock: number
   time: string
   priority: QueuePriority

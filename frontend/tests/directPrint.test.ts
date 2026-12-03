@@ -28,7 +28,9 @@ test('printing api posts printerId to the backend spool endpoint', () => {
     new URL('../src/lib/printingApi.ts', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("api.post<{ ok: boolean }>('/printing/spool', { printerId, pngBase64 })"))
+  assert.ok(source.includes("api.post<{ ok: boolean; duplicate?: boolean }>('/printing/spool', {"))
+  assert.ok(source.includes('queueItemId: queueItem.queueItemId'))
+  assert.ok(source.includes('queueItemQuantity: queueItem.quantity'))
 })
 
 test('legacy print CSS rules are removed', () => {
@@ -104,17 +106,16 @@ test('production spool uses the saved label size', () => {
     'utf8',
   )
   assert.ok(source.includes("import { getPrintingSettings } from '../../lib/settingsApi'"))
-  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(source.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
 })
 
-test('production spool follows the saved print mode', () => {
+test('queue print renders a label image for the dedicated single-label spool mode', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("settings.printMode === 'a4_4up'"))
-  assert.ok(source.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
-  assert.ok(source.includes('createKanbanLabelPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(source.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
+  assert.ok(!source.includes('createA4SheetPng'))
 })
 
 test('renderer applies editable label layout', () => {
@@ -173,7 +174,7 @@ test('test print uses the saved layout and size that match the saved preview', (
   )
   assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
   assert.ok(settingsSource.includes('createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
-  assert.ok(queueSource.includes('createA4SheetPng(labelData, qrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
+  assert.ok(queueSource.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
   assert.ok(queueSource.includes('settings.labelLayout'))
 })
 
@@ -194,11 +195,7 @@ test('missing values print a clean em dash placeholder', () => {
   assert.ok(!source.includes('\u00e2'), 'mojibake must not reach the label')
 })
 
-test('operator preview uses the saved layout that production spool uses', () => {
-  const previewSource = readFileSync(
-    new URL('../src/components/ui/KanbanLabelPreview.tsx', import.meta.url),
-    'utf8',
-  )
+test('queue print renderer uses the saved label layout', () => {
   const settingsSource = readFileSync(
     new URL('../src/pages/settings/PrintingPage.tsx', import.meta.url),
     'utf8',
@@ -207,15 +204,8 @@ test('operator preview uses the saved layout that production spool uses', () => 
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(
-    previewSource.includes('layout ?? fetched?.labelLayout ?? DEFAULT_LABEL_LAYOUT'),
-    'fetched saved layout must drive previews without a pending layout',
-  )
   assert.ok(settingsSource.includes('layout={current?.labelLayout}'))
-  assert.ok(
-    queueSource.includes('<KanbanLabelPreview data={labelData} />'),
-    'production preview must not pass a pending layout override',
-  )
+  assert.ok(queueSource.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
   assert.ok(queueSource.includes('settings.labelLayout'))
 })
 

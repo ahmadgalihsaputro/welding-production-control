@@ -6,8 +6,20 @@ export interface RegisteredPrinter {
   windowsPrinterName: string
 }
 
-export async function spoolKanbanLabel(printerId: string, pngBase64: string): Promise<void> {
-  await api.post<{ ok: boolean }>('/printing/spool', { printerId, pngBase64 })
+export async function spoolKanbanLabel(
+  printerId: string,
+  pngBase64: string,
+  queueItem?: { queueItemId: string; requestId: string; quantity: number },
+): Promise<{ ok: boolean; duplicate?: boolean }> {
+  return api.post<{ ok: boolean; duplicate?: boolean }>('/printing/spool', {
+    printerId,
+    pngBase64,
+    ...(queueItem ? {
+      queueItemId: queueItem.queueItemId,
+      requestId: queueItem.requestId,
+      queueItemQuantity: queueItem.quantity,
+    } : {}),
+  })
 }
 
 export async function testPrintDevice(deviceId: string): Promise<{ ok: boolean; printer: string }> {
