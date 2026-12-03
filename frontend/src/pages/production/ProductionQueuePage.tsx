@@ -32,7 +32,6 @@ import { describeApiError } from '../../lib/api'
 import { createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
 import QRCode from 'qrcode'
-import { getPrintingSettings } from '../../lib/settingsApi'
 import type { QueueItem, QueueType, RobotLine, ShiftNumber } from '../../types'
 
 interface ProductionQueuePageProps {
@@ -112,6 +111,14 @@ interface GroupedQueueItem {
   no: number
 }
 
+function getAvailableKanbans(item: QueueItem, fallbackQuantity = 0): number {
+  const remainingQty = Math.max(item.taken - (item.printedQty ?? 0), 0)
+  const kanbanQuantity = item.kanbanQuantity ?? fallbackQuantity
+  return item.printStatus === 'pending' && kanbanQuantity > 0
+    ? Math.ceil(remainingQty / kanbanQuantity)
+    : 0
+}
+
 export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
@@ -121,6 +128,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const { addToast } = useToast()
   const isAdmin = user?.role === 'admin'
   const isLeader = user?.role === 'leader'
+  const isOperator = user?.role === 'operator_assy' || user?.role === 'operator_sub_assy' || user?.role === 'operator_both'
   const userLine: RobotLine = user?.productionLine ??
     (user?.line.includes('Robot H') ? 'Robot H' : 'Robot G')
   const activeShift = isLeader
@@ -128,6 +136,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     : user?.shiftMode === 'rotating'
       ? user.currentShift ?? undefined
       : getShiftNumberAt(undefined, shifts)
+  const canPrint = Boolean(user && (isLeader || (isOperator && activeShift !== undefined)))
   const canOperateQueue = Boolean(
     user &&
       user.role !== 'admin' &&
@@ -206,11 +215,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       group.totalPrintedQty += item.printedQty ?? 0
       group.totalPrintedKanbans += item.printedKanbans ?? 0
       group.totalStock += item.stock
-      const remainingQty = Math.max(item.taken - (item.printedQty ?? 0), 0)
-      const kq = item.kanbanQuantity ?? group.kanbanQuantity ?? 0
-      if (item.printStatus === 'pending' && kq > 0) {
-        group.availableKanbans += Math.ceil(remainingQty / kq)
-      }
+      group.availableKanbans += getAvailableKanbans(item, group.kanbanQuantity ?? 0)
     }
     return Array.from(groups.values()).sort((a, b) => a.no - b.no)
   })()
@@ -247,11 +252,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     }
 
     const printCandidates = group.items.flatMap((item) => {
-      if (item.printStatus !== 'pending') return []
-      const packagingQty = item.kanbanQuantity ?? group.kanbanQuantity ?? 0
-      const remainingQty = Math.max(item.taken - (item.printedQty ?? 0), 0)
-      if (packagingQty <= 0 || remainingQty <= 0) return []
-      return Array.from({ length: Math.ceil(remainingQty / packagingQty) }, () => item)
+      const availableKanbans = getAvailableKanbans(item, group.kanbanQuantity ?? 0)
+      return Array.from({ length: availableKanbans }, () => item)
     })
     if (qty > printCandidates.length) {
       addToast({ message: t('Jumlah Kanban berubah. Muat ulang antrean lalu coba lagi.', 'Available Kanbans changed. Refresh the queue and try again.'), tone: 'warning' })
@@ -262,7 +264,6 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     setIsPrinting(true)
     let printed = 0
     try {
-      const settings = await getPrintingSettings()
       for (const item of printCandidates.slice(0, qty)) {
         const queueLabel = await getQueueLabel(item.id)
         const label: KanbanLabelData = {
@@ -275,7 +276,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         qrCanvas.width = 360
         qrCanvas.height = 360
         await QRCode.toCanvas(qrCanvas, kanbanQrValue(label), { errorCorrectionLevel: 'M' })
-        const png = await createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)
+        const png = await createKanbanLabelPng(label, qrCanvas, '100x150')
         await spoolKanbanLabel(printer, png, {
           queueItemId: item.id,
           requestId: crypto.randomUUID(),
@@ -308,17 +309,13 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     }
   }
 
-  const getDefaultQty = (group: GroupedQueueItem): number => {
-    return group.availableKanbans > 0 ? 1 : 0
-  }
-
   return (
     <div className="page">
       <PageHeader
         eyebrow={t('Production Control', 'Production Control')}
         title={t(meta.titleId, meta.titleEn)}
         subtitle={isAdmin
-          ? t(`Mode pemantauan: lihat progres antrean ${activeLine === 'all' ? 'semua robot' : activeLine} ${type}. Admin tidak dapat mencetak kanban atau mengubah antrean.`, `Monitoring mode: view queue progress for ${activeLine === 'all' ? 'all robots' : activeLine} ${type}. Admin cannot print kanban or change queue.`)
+          ? t(`Mode pemantauan: lihat progres antrean ${activeLine === 'all' ? 'semua robot' : activeLine} ${type}.`, `Monitoring mode: view queue progress for ${activeLine === 'all' ? 'all robots' : activeLine} ${type}.`)
           : t(meta.subtitleId, meta.subtitleEn)}
         meta={
           <>
@@ -340,14 +337,19 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         )}
       />
 
-      {isAdmin && (
-        <Callout tone="info" title={t('Akses Admin: pemantauan saja', 'Admin Access: Monitoring Only')}>
-          {t('Anda dapat melihat status dan progres produksi, tetapi tidak dapat mencetak label Kanban atau mengubah antrean.', 'You can view production status and progress, but cannot print Kanban labels or change the queue.')}
+      {isOperator && activeShift && (
+        <Callout tone="info" title={t('Mode Operator', 'Operator Mode')}>
+          {t('Anda dapat mencetak label Kanban untuk grup antrean yang ditugaskan ke shift ini.', 'You can print Kanban labels for queue groups allocated to this shift.')}
         </Callout>
       )}
-      {!isAdmin && !isLeader && !activeShift && (
-        <Callout tone="warning" title={t('User Non-shift', 'Non-shift User')}>
-          {t('Akun ini tidak sedang dijadwalkan pada Shift 1 atau Shift 2. Aksi produksi dinonaktifkan.', 'This account is not scheduled for Shift 1 or Shift 2. Production actions are disabled.')}
+      {isOperator && !activeShift && (
+        <Callout tone="warning" title={t('Non-shift Operator', 'Non-shift Operator')}>
+          {t('Anda tidak sedang dijadwalkan pada Shift 1 atau Shift 2. Aksi produksi dinonaktifkan.', 'You are not scheduled for Shift 1 or Shift 2. Production actions are disabled.')}
+        </Callout>
+      )}
+      {isAdmin && (
+        <Callout tone="info" title={t('Mode Pemantauan', 'Monitoring Mode')}>
+          {t('Anda dapat melihat status dan progres produksi, tetapi tidak dapat mencetak label Kanban.', 'You can view production status and progress, but cannot print Kanban labels.')}
         </Callout>
       )}
 
@@ -358,7 +360,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         <StatCard label={t('Total qty', 'Total Qty')} value={formatNumber(totalTaken)} suffix="pcs" icon={PackageSearch} tone="sky" note={t('Siap produksi', 'Ready for production')} />
       </div>
 
-      {isLeader && (
+      {canPrint && (
         <div className="row row--wrap" style={{ marginBottom: 16 }}>
           <div className="field" style={{ maxWidth: 260 }}>
             <label className="field-label" htmlFor="queue-printer">{t('Printer', 'Printer')}</label>
@@ -389,14 +391,23 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             const remainingQty = Math.max(group.totalTaken - group.totalPrintedQty, 0)
             const stockRatio = (group.totalStock / Math.max(remainingQty, 1)) * 100
             const availableKanbans = group.availableKanbans
-            const showQtySelector = availableKanbans > 1
             const currentQty = Math.min(
-              printQuantities[group.key] ?? getDefaultQty(group),
-              availableKanbans,
+              printQuantities[group.key] ?? 1,
+              Math.max(availableKanbans, 1),
             )
-            const isPrintingThisGroup = isPrinting
             const printingCount = group.items.filter((item) => item.printStatus === 'printing').length
             const unknownCount = group.items.filter((item) => item.printStatus === 'unknown').length
+            const printBlockedReason = !selectedPrinter
+              ? t('Pilih printer online untuk mencetak.', 'Select an online printer to print.')
+              : !group.targetShift
+                ? t('Antrean belum dialokasikan ke shift.', 'Queue is not allocated to a shift.')
+                : availableKanbans === 0
+                  ? unknownCount > 0
+                    ? t('Periksa printer sebelum mencoba ulang item yang hasilnya belum pasti.', 'Check the printer before retrying items with uncertain results.')
+                    : printingCount > 0
+                      ? t('Cetak sedang diproses. Tunggu pembaruan status.', 'Print is in progress. Wait for the status to update.')
+                      : t('Tidak ada Kanban yang siap dicetak.', 'No Kanban labels are ready to print.')
+                  : null
 
             return (
               <article key={group.key} className="queue-card production-queue-card">
@@ -442,45 +453,53 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                 )}
                 {unknownCount > 0 && (
                   <p className="queue-card__notice queue-card__notice--warning">
-                    {t(`${unknownCount} hasil cetak belum dapat dipastikan. Periksa printer sebelum mencoba lagi.`, `${unknownCount} print result(s) are uncertain. Check the printer before retrying.`)}
+                    {t(`${unknownCount} item tertahan karena hasil cetaknya belum pasti. Periksa printer sebelum mencoba ulang item tersebut.`, `${unknownCount} item(s) are held because the print result is uncertain. Check the printer before retrying those items.`)}
                   </p>
                 )}
 
-                {isLeader && (
+                {canPrint && (
                   <footer className="production-queue-card__actions">
-                    {showQtySelector && (
-                      <label className="production-queue-card__quantity">
-                        <span>{t('Jumlah Kanban', 'Kanban quantity')}</span>
-                        <input
-                          className="input"
-                          type="number"
-                          min={1}
-                          max={availableKanbans}
-                          step={1}
-                          value={currentQty}
-                          onChange={(event) => {
-                            const value = Number(event.currentTarget.value)
-                            if (!Number.isFinite(value)) return
-                            setPrintQuantities((previous) => ({
-                              ...previous,
-                              [group.key]: Math.min(availableKanbans, Math.max(1, Math.trunc(value))),
-                            }))
-                          }}
-                          disabled={isPrintingThisGroup || availableKanbans === 0}
-                        />
-                      </label>
+                    {availableKanbans > 0 && (
+                      <>
+                        {printBlockedReason && !isPrinting && (
+                          <span className="production-queue-card__block-reason" role="status">
+                            {printBlockedReason}
+                          </span>
+                        )}
+                        <label className="production-queue-card__quantity" htmlFor={`print-quantity-${group.key}`}>
+                          <span className="production-queue-card__label">{t('Jumlah', 'Qty')}</span>
+                          <input
+                            id={`print-quantity-${group.key}`}
+                            name={`print-quantity-${group.key}`}
+                            className="input"
+                            type="number"
+                            min={1}
+                            max={availableKanbans}
+                            step={1}
+                            value={currentQty}
+                            onChange={(event) => {
+                              const value = Number(event.currentTarget.value)
+                              if (!Number.isFinite(value)) return
+                              setPrintQuantities((previous) => ({
+                                ...previous,
+                                [group.key]: Math.min(availableKanbans, Math.max(1, Math.trunc(value))),
+                              }))
+                            }}
+                            disabled={isPrinting}
+                          />
+                        </label>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          leftIcon={<Printer size={15} />}
+                          disabled={isPrinting || !selectedPrinter || !group.targetShift || availableKanbans === 0}
+                          title={printBlockedReason ?? undefined}
+                          onClick={() => void handlePrintGroup(group, currentQty)}
+                        >
+                          {isPrinting ? t('Mengirim…', 'Sending…') : t('Cetak', 'Print')}
+                        </Button>
+                      </>
                     )}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      leftIcon={<Printer size={15} />}
-                      disabled={isPrintingThisGroup || !selectedPrinter || !group.targetShift || availableKanbans === 0 || printingCount > 0 || unknownCount > 0}
-                      onClick={() => void handlePrintGroup(group, showQtySelector ? currentQty : 1)}
-                    >
-                      {isPrintingThisGroup
-                        ? t('Mengirim…', 'Sending…')
-                        : t('Cetak', 'Print')}
-                    </Button>
                   </footer>
                 )}
               </article>

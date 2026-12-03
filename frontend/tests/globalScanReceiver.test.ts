@@ -36,10 +36,12 @@ test('same code after the window and a different code are allowed', () => {
   assert.equal(dedupe.shouldIgnore('PN-2'), false)
 })
 
-test('AppShell mounts the receiver, renders feedback, and offers close control', () => {
+test('AppShell sends scan feedback through a short-lived toast', () => {
   assert.ok(appShell.includes('useGlobalScanReceiver()'))
-  assert.ok(appShell.includes('<Callout'))
-  assert.ok(appShell.includes('aria-label="Tutup notifikasi scan"'))
+  assert.ok(appShell.includes('useToast()'))
+  assert.ok(appShell.includes('duration: 2500'))
+  assert.ok(appShell.includes('clearFeedback()'))
+  assert.ok(appShell.includes("feedback?.tone === 'danger'"))
   assert.ok(!appShell.includes("'assertive'"))
   assert.ok(!appShell.includes('Scanner Input'))
 })

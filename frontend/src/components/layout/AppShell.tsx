@@ -4,6 +4,7 @@ import { usePreferences } from '../../contexts/PreferencesContext'
 import { useGlobalScanReceiver } from '../../hooks/useGlobalScanReceiver'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { Callout } from '../ui/Callout'
+import { useToast } from '../ui/Toast'
 import { ModuleTabs } from './ModuleTabs'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -21,6 +22,7 @@ export function AppShell() {
   })
   const [mobileOpen, setMobileOpen] = useState(false)
   const { feedback, clearFeedback } = useGlobalScanReceiver()
+  const { addToast } = useToast()
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded')
@@ -34,6 +36,16 @@ export function AppShell() {
   useEffect(() => {
     if (!isMobile) setMobileOpen(false)
   }, [isMobile])
+
+  useEffect(() => {
+    if (!feedback || feedback.tone !== 'success') return
+    addToast({
+      message: feedback.message,
+      tone: 'success',
+      duration: 2500,
+    })
+    clearFeedback()
+  }, [feedback, addToast, clearFeedback])
 
   useEffect(() => {
     document.body.style.overflow = mobileOpen && isMobile ? 'hidden' : ''
@@ -85,19 +97,14 @@ export function AppShell() {
       <main className="app-main">
         <Topbar onMenuClick={handleMenuClick} isMobile={isMobile} />
         <ModuleTabs />
-        {feedback && (
+        {feedback?.tone === 'danger' && (
           <div className="scan-feedback">
-            <div
-              role={feedback.tone === 'success' ? 'status' : undefined}
-              aria-live={feedback.tone === 'success' ? 'polite' : undefined}
-            >
-              <Callout tone={feedback.tone} title={feedback.tone === 'danger' ? 'Scan gagal' : undefined}>
-                {feedback.message}{' '}
-                <button type="button" onClick={clearFeedback} aria-label="Tutup notifikasi scan">
-                  Tutup
-                </button>
-              </Callout>
-            </div>
+            <Callout tone="danger" title="Scan gagal">
+              {feedback.message}{' '}
+              <button type="button" onClick={clearFeedback} aria-label="Tutup notifikasi scan">
+                Tutup
+              </button>
+            </Callout>
           </div>
         )}
         <Outlet />

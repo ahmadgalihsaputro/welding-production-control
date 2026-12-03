@@ -91,7 +91,7 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: string) =
       }}
     >
       <div style={{ flexShrink: 0, marginTop: 2 }}>{style.icon}</div>
-      <div style={{ flex: 1, fontSize: 14, lineHeight: 1.4 }}>{toast.message}</div>
+      <div style={{ flex: 1, minWidth: 0, fontSize: '0.8rem', lineHeight: 1.35, overflowWrap: 'anywhere' }}>{toast.message}</div>
       <button
         type="button"
         aria-label="Close notification / Tutup notifikasi"
