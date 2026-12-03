@@ -43,7 +43,7 @@ test('fast prefix and Enter emits one scan', () => {
   assert.ok(stopCount > 0)
 })
 
-test('slow characters do not scan', () => {
+test('reported Code To PC payload scans at emulator speed with Shift keydowns', () => {
   preventCount = 0
   stopCount = 0
   let now = 1000
@@ -55,13 +55,34 @@ test('slow characters do not scan', () => {
     onCandidateEnd: () => {},
   })
 
-  for (const character of 'SCN-D5885F64|PN-') {
+  // Android keyboard emulation types slower than a HID scanner and presses
+  // Shift around uppercase and pipe characters.
+  for (const character of 'SCN-5D334485|75114W000P') {
+    scanner.handleKeyDown(key('Shift'))
+    now += 2
     scanner.handleKeyDown(key(character))
-    now += 60
+    now += 148
   }
   scanner.handleKeyDown(key('Enter'))
 
-  assert.deepEqual(scans, [])
+  assert.deepEqual(scans, ['SCN-5D334485|75114W000P'])
+  assert.ok(preventCount > 0)
+  assert.ok(stopCount > 0)
+})
+
+test('pairing prefix accepts Tab as the scanner suffix', () => {
+  const scans: string[] = []
+  const scanner = createHidScanner({
+    now: () => 1000,
+    onScan: (code) => scans.push(code),
+    onCandidateStart: () => {},
+    onCandidateEnd: () => {},
+  })
+
+  for (const character of 'SCN-5D334485|75114W000P') scanner.handleKeyDown(key(character))
+  scanner.handleKeyDown(key('Tab'))
+
+  assert.deepEqual(scans, ['SCN-5D334485|75114W000P'])
 })
 
 test('Enter without prefix does not scan', () => {

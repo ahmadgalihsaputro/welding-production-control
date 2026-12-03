@@ -1,5 +1,6 @@
 import { Copy, Monitor, Plus, Printer, RefreshCw, ScanLine, Signal, Tablet, Trash2, Wifi, WifiOff, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ScannerDiagnosticsPanel } from '../../components/scanner/ScannerDiagnosticsPanel'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -10,6 +11,7 @@ import { StatCard } from '../../components/ui/StatCard'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { Tabs } from '../../components/ui/Tabs'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
+import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { describeApiError } from '../../lib/api'
 import { createDevice, deleteDevice, listDevices, updateDevice, type DeviceInput, type DeviceRecord } from '../../lib/masterApi'
@@ -52,6 +54,7 @@ const emptyForm: DeviceInput = {
 
 export function DevicesPage() {
   const { confirm } = useConfirmation()
+  const { user } = useAuth()
   const { t } = usePreferences()
   const [devices, setDevices] = useState<DeviceRecord[]>([])
   const [windowsPrinters, setWindowsPrinters] = useState<string[]>([])
@@ -432,8 +435,12 @@ export function DevicesPage() {
           {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
           <span className="mono">SCN-XXXXXXXX|</span>
           {t('). Status online hanya membuka penerimaan. Terakhir aktif adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. Last seen is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
+          {' '}
+          {t('Code To PC adalah emulasi keyboard, bukan API: tab WPC harus fokus, akhiri dengan Enter (Tab juga diterima untuk prefix pairing), dan lihat panel Diagnostik di bawah bila scan tidak masuk.', 'Code To PC is keyboard emulation, not an API: the WPC tab must have focus, end with Enter (Tab is also accepted for a pairing prefix), and check the Diagnostics panel below when a scan does not arrive.')}
         </Callout>
       )}
+
+      {tab === 'Scanner' && user?.role === 'admin' && <ScannerDiagnosticsPanel />}
 
       {tab === 'Printer' && (
         <Callout tone="info" title={t('Cara kerja printer', 'How printers work')}>
