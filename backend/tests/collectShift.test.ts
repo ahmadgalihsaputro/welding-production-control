@@ -49,7 +49,8 @@ test('scan during approved overtime stays inside source shift', () => {
 test('overnight shift still targets the next day', () => {
   const overnightShifts = [shifts[0], { ...shifts[1], start: '20:30', end: '04:30', breakStart: '00:30', breakEnd: '01:30' }]
   const result = resolveCollectTargetShift(new Date('2026-11-30T18:00:00.000Z'), overnightShifts) // 01:00 Jakarta
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-02' })
+  // 01:00 Jakarta on Dec 1 still belongs to the production day that started Nov 30.
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-01' })
 })
 
 test('overlapping active windows are rejected as ambiguous', () => {

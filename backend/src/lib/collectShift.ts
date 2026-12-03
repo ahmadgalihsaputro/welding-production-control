@@ -1,5 +1,10 @@
 import { shiftNumberFromName, toMinutes, type ShiftNumber } from './allocation.js'
 import { jakartaDateKey } from './userShift.js'
+import {
+  DEFAULT_PRODUCTION_CALENDAR,
+  nextProductionDateKey,
+  type ProductionCalendar,
+} from './productionCalendar.js'
 
 export interface CollectShiftConfig {
   name: string
@@ -69,15 +74,39 @@ function shiftLabel(shift: CollectShiftConfig): string {
   return `Shift ${shiftNumberFromName(shift.name)} ${shift.start}-${shift.end}${overtimeLabel}${breakLabel}`
 }
 
-function nextDateKey(dateKey: string): string {
+function previousDateKey(dateKey: string): string {
   const date = new Date(`${dateKey}T00:00:00.000Z`)
-  date.setUTCDate(date.getUTCDate() + 1)
+  date.setUTCDate(date.getUTCDate() - 1)
   return date.toISOString().slice(0, 10)
+}
+
+/**
+ * A Shift 2 scan after midnight still belongs to the production day that
+ * started the evening before. Deriving this from the shift window keeps the
+ * handover date correct without trusting the client clock.
+ */
+function productionDateKey(now: Date, sourceShift: ShiftNumber, shifts: CollectShiftConfig[]): string {
+  const dateKey = jakartaDateKey(now)
+  const config = shifts.find(
+    (shift) => shift.active && shiftNumberFromName(shift.name) === sourceShift,
+  )
+  if (!config) return dateKey
+  const start = parseMinute(config.start)
+  const end = parseMinute(config.end, { endOfDay: true })
+  if (start === null || end === null || end > start) return dateKey
+  return jakartaMinute(now) < end ? previousDateKey(dateKey) : dateKey
+}
+
+export interface CollectShiftOptions {
+  /** Authenticated shift assignment. Overrides the server clock window. */
+  sourceShift?: ShiftNumber
+  calendar?: ProductionCalendar
 }
 
 export function resolveCollectTargetShift(
   now: Date,
   shifts: CollectShiftConfig[],
+  options: CollectShiftOptions = {},
 ): CollectTargetShiftResult {
   const candidates = shifts.flatMap((shift) => {
     if (!shift.active) return []
@@ -96,24 +125,39 @@ export function resolveCollectTargetShift(
 
   const minute = jakartaMinute(now)
   const matched = candidates.filter(({ shift }) => inWindow(minute, shift))
-  if (matched.length === 0) {
-    return {
-      ok: false,
-      status: 400,
-      message: `Scan di luar window shift aktif. Jam aktif: ${activeHours}.`,
+  let sourceShift: ShiftNumber
+  if (options.sourceShift !== undefined) {
+    const assigned = candidates.find(({ shiftNumber }) => shiftNumber === options.sourceShift)
+    if (!assigned) {
+      return {
+        ok: false,
+        status: 400,
+        message: `Shift ${options.sourceShift} tidak aktif pada konfigurasi shift.`,
+      }
     }
-  }
-  if (matched.length > 1) {
-    return {
-      ok: false,
-      status: 400,
-      message: `Waktu scan cocok dengan lebih dari satu shift aktif (konfigurasi shift ambigu). Jam aktif: ${activeHours}.`,
+    sourceShift = assigned.shiftNumber
+  } else {
+    if (matched.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        message: `Scan di luar window shift aktif. Jam aktif: ${activeHours}.`,
+      }
     }
+    if (matched.length > 1) {
+      return {
+        ok: false,
+        status: 400,
+        message: `Waktu scan cocok dengan lebih dari satu shift aktif (konfigurasi shift ambigu). Jam aktif: ${activeHours}.`,
+      }
+    }
+    sourceShift = matched[0].shiftNumber
   }
 
-  const sourceShift = matched[0].shiftNumber
-  const scanDate = jakartaDateKey(now)
-  return sourceShift === 1
-    ? { ok: true, sourceShift, targetShift: 2, targetDate: scanDate }
-    : { ok: true, sourceShift, targetShift: 1, targetDate: nextDateKey(scanDate) }
+  const scanDate = productionDateKey(now, sourceShift, shifts)
+  if (sourceShift === 1) {
+    return { ok: true, sourceShift, targetShift: 2, targetDate: scanDate }
+  }
+  const calendar = options.calendar ?? DEFAULT_PRODUCTION_CALENDAR
+  return { ok: true, sourceShift, targetShift: 1, targetDate: nextProductionDateKey(scanDate, calendar) }
 }
