@@ -104,15 +104,19 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const { shifts } = useShiftConfig()
   const { items, audit, printKanban, moveItem, cyclePriority } = useQueue()
   const isAdmin = user?.role === 'admin'
+  const isLeader = user?.role === 'leader'
   const userLine: RobotLine = user?.productionLine ??
     (user?.line.includes('Robot H') ? 'Robot H' : 'Robot G')
-  const activeShift = user?.shiftMode
-    ? user.currentShift ?? undefined
-    : getShiftNumberAt(undefined, shifts)
+  // A leader supervises both shifts, so the queue is shift-agnostic for them.
+  const activeShift = isLeader
+    ? undefined
+    : user?.shiftMode === 'rotating'
+      ? user.currentShift ?? undefined
+      : getShiftNumberAt(undefined, shifts)
   const canOperateQueue = Boolean(
     user &&
       user.role !== 'admin' &&
-      activeShift &&
+      (isLeader || activeShift) &&
       (activeWorkArea?.type === type || user.role === 'leader'),
   )
   const [message, setMessage] = useState('')
@@ -147,8 +151,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
               process: item.process ?? getProductionPart(item.partNumber)?.process,
             })
           : item.line === userLine) &&
-          activeShift !== undefined &&
-          item.targetShift === activeShift),
+          (isLeader || (activeShift !== undefined && item.targetShift === activeShift))),
   )
   const visibleQueue =
     type === 'Sub Assy' && processFilter !== t('Semua proses', 'All Processes')
@@ -201,10 +204,17 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     : null
 
   const handlePrint = async (id: string) => {
-    if (!user || !activeShift) return
+    if (!user) return
+    const target = items.find((entry) => entry.id === id)
+    const shift = isLeader ? target?.targetShift ?? undefined : activeShift
+    if (!shift) {
+      setMessageTone('warning')
+      setMessage(t('Antrean belum dialokasikan ke shift.', 'This queue is not allocated to a shift yet.'))
+      return
+    }
     setMessageTone('warning')
     setMessage(t('Mencetak kanban dan menyimpan hasil ke server…', 'Printing kanban and saving the result to the server…'))
-    const result = await printKanban(id, user.name, user.role, activeShift, userLine)
+    const result = await printKanban(id, user.name, user.role, shift, userLine)
     if (!result.ok || !result.box) {
       setMessage(result.error ?? t('Kanban tidak ditemukan di antrian.', 'Kanban not found in the queue.'))
       return
@@ -293,7 +303,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           )}
         </Callout>
       )}
-      {!isAdmin && !activeShift && (
+      {!isAdmin && !isLeader && !activeShift && (
         <Callout tone="warning" title={t('User Non-shift', 'Non-shift User')}>
           {t(
             'Akun ini tidak sedang dijadwalkan pada Shift 1 atau Shift 2. Aksi produksi dinonaktifkan.',
@@ -467,8 +477,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                       className="grow"
                       leftIcon={<ArrowUpDown size={13} />}
                       onClick={() => {
-                        if (user && activeShift) {
-                          void cyclePriority(item.id, user.role, activeShift, userLine)
+                        if (user) {
+                          void cyclePriority(item.id, user.role, isLeader ? item.targetShift ?? 1 : activeShift ?? 1, userLine)
                         }
                       }}
                       title={t('Ubah prioritas antrian', 'Change queue priority')}
@@ -483,7 +493,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           item.id,
                           'up',
                           user?.role ?? 'admin',
-                          activeShift ?? 1,
+                          isLeader ? item.targetShift ?? 1 : activeShift ?? 1,
                           userLine,
                           reorderProcess ?? item.process,
                         )
@@ -502,7 +512,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           item.id,
                           'down',
                           user?.role ?? 'admin',
-                          activeShift ?? 1,
+                          isLeader ? item.targetShift ?? 1 : activeShift ?? 1,
                           userLine,
                           reorderProcess ?? item.process,
                         )
