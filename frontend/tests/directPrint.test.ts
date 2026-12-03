@@ -100,13 +100,13 @@ test('label PNG renderer accepts the saved label size', () => {
   assert.ok(source.includes('labelImageSize(media)'))
 })
 
-test('production spool uses the saved label size', () => {
+test('production spool uses the hardcoded label size for thermal printer compatibility', () => {
   const source = readFileSync(
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes("import { getPrintingSettings } from '../../lib/settingsApi'"))
-  assert.ok(source.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
+  assert.ok(!source.includes("import { getPrintingSettings } from '../../lib/settingsApi'"), 'settingsApi no longer imported')
+  assert.ok(source.includes("createKanbanLabelPng(label, qrCanvas, '100x150')"), 'label size is hardcoded for thermal printer')
 })
 
 test('queue print renders a label image for the dedicated single-label spool mode', () => {
@@ -114,7 +114,7 @@ test('queue print renders a label image for the dedicated single-label spool mod
     new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.ok(source.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
+  assert.ok(source.includes("createKanbanLabelPng(label, qrCanvas, '100x150')"), 'label size is hardcoded for thermal printer')
   assert.ok(!source.includes('createA4SheetPng'))
 })
 
@@ -174,8 +174,7 @@ test('test print uses the saved layout and size that match the saved preview', (
   )
   assert.ok(settingsSource.includes('createA4SheetPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
   assert.ok(settingsSource.includes('createKanbanLabelPng(kanbanLabelData, testQrCanvasRef.current, settings.labelSize, settings.labelLayout)'))
-  assert.ok(queueSource.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
-  assert.ok(queueSource.includes('settings.labelLayout'))
+  assert.ok(queueSource.includes("createKanbanLabelPng(label, qrCanvas, '100x150')"), 'production queue uses hardcoded label size')
 })
 
 test('renderer clamps saved layouts before drawing', () => {
@@ -205,8 +204,8 @@ test('queue print renderer uses the saved label layout', () => {
     'utf8',
   )
   assert.ok(settingsSource.includes('layout={current?.labelLayout}'))
-  assert.ok(queueSource.includes('createKanbanLabelPng(label, qrCanvas, settings.labelSize, settings.labelLayout)'))
-  assert.ok(queueSource.includes('settings.labelLayout'))
+  // Production queue uses hardcoded label size, not settings
+  assert.ok(queueSource.includes("createKanbanLabelPng(label, qrCanvas, '100x150')"), 'production queue uses hardcoded label size')
 })
 
 test('label size dropdowns clamp the QR layout to the new label height', () => {
