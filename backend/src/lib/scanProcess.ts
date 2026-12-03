@@ -10,7 +10,7 @@ import {
   splitScanCode,
   supplierPartTypes,
 } from './scan.js'
-import { publishScanEvent, type ScanEvent, type ScanEventSource } from './scanEvents.js'
+import { publishScanEvent, publishQueueEvent, queueEventCategory, type ScanEvent, type ScanEventSource } from './scanEvents.js'
 import {
   authorizeScanPrincipal,
   selectPairingCode,
@@ -53,8 +53,11 @@ export interface ScanProcessDeps {
   ): Promise<{
     ok: true
     value: {
+      id?: string
       code: string
       partNumber: string
+      type?: string
+      line?: string
       queueItemId?: string
       planStatus?: string
       targetShift?: number | null
@@ -69,8 +72,11 @@ export interface ScanProcessDeps {
   ): Promise<{
     ok: true
     value: {
+      id?: string
       code: string
       partNumber: string
+      type?: string
+      line?: string
       queueItemId?: string
       planStatus?: string
       targetShift?: number | null
@@ -171,6 +177,16 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       auditDetail(actor, `${result.value.partNumber} · scan ${resolved.partType} · request ${result.value.code} · ${actor.name}`),
     )
     deps.publish(event)
+    publishQueueEvent({
+      kind: 'created',
+      id: result.value.queueItemId ?? result.value.id ?? result.value.code,
+      queueType: queueEventCategory(result.value.type ?? resolved.partType ?? ''),
+      partNumber: result.value.partNumber,
+      line: result.value.line ?? null,
+      targetShift: result.value.targetShift ?? null,
+      targetDate: result.value.collectDate ?? null,
+      at: event.at,
+    })
     return { ok: true, status: 201, destination: event.destination, device: input.deviceName, request: result.value }
   }
 
@@ -207,5 +223,15 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
   }
   await deps.audit(actor, auditDetail(actor, `${result.value.partNumber} · request ${result.value.code} · ${actor.name}`))
   deps.publish(event)
+  publishQueueEvent({
+    kind: 'created',
+    id: result.value.code,
+    queueType: 'Supplier',
+    partNumber: result.value.partNumber,
+    line: null,
+    targetShift: null,
+    targetDate: null,
+    at: event.at,
+  })
   return { ok: true, status: 201, destination: 'supplier', device: input.deviceName, request: result.value }
 }

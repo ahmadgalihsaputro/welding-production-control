@@ -207,6 +207,7 @@ export interface ProductionScanValue {
   requestCode?: string
   partNumber: string
   type: string
+  line?: string
   queueItemId?: string
   planStatus?: CollectPlanStatus
   targetShift?: number | null
@@ -250,6 +251,7 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
         requestCode: item.kanban,
         partNumber: item.partNumber,
         type: item.type,
+        line: item.line ?? undefined,
         queueItemId: item.id,
         planStatus: (item.planStatus as CollectPlanStatus | null) ?? 'normal',
         targetShift: item.targetShift,
@@ -402,6 +404,7 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
         requestCode: queueItem.scanCode,
         partNumber,
         type: partType,
+        line,
         queueItemId: queueItem.created.id,
         planStatus: queueItem.created.planStatus as CollectPlanStatus,
         targetShift: target.targetShift,

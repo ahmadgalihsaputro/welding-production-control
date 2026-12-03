@@ -5,7 +5,14 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { authenticateScan, type ScanRequest } from '../middleware/scanAuth.js'
 import { processScanRequest } from '../lib/scanProcess.js'
 import { scanLimiter } from '../middleware/rateLimit.js'
-import { encodeSseFrame, scanEventBus, type ScanEvent } from '../lib/scanEvents.js'
+import {
+  canReceiveQueueEvent,
+  encodeSseFrame,
+  queueEventBus,
+  scanEventBus,
+  type QueueEvent,
+  type ScanEvent,
+} from '../lib/scanEvents.js'
 import { getScanPendingCounts, getScanSnapshot } from '../lib/scanPending.js'
 
 const router = Router()
@@ -31,21 +38,25 @@ router.get('/devices', authenticate, requireRole('leader', 'admin'), async (_req
   }
 })
 
-router.get('/events', authenticate, async (req, res) => {
+router.get('/events', authenticate, async (req: AuthenticatedRequest, res) => {
   res.setHeader('Content-Type', 'text/event-stream')
   res.setHeader('Cache-Control', 'no-cache')
   res.setHeader('Connection', 'keep-alive')
   res.flushHeaders()
 
-  const buffered: ScanEvent[] = []
+  const user = req.user!
+  type Buffered = { name: 'scan'; data: ScanEvent } | { name: 'queue'; data: QueueEvent }
+  const buffered: Buffered[] = []
   let snapshotSent = false
   // Subscribe into the buffer before awaiting the snapshot so no event is missed.
-  const unsubscribe = scanEventBus.subscribe((event) => {
-    if (snapshotSent) {
-      res.write(encodeSseFrame('scan', event))
-    } else {
-      buffered.push(event)
-    }
+  const unsubscribeScan = scanEventBus.subscribe((event) => {
+    if (snapshotSent) res.write(encodeSseFrame('scan', event))
+    else buffered.push({ name: 'scan', data: event })
+  })
+  const unsubscribeQueue = queueEventBus.subscribe((event) => {
+    if (!canReceiveQueueEvent(user, event)) return
+    if (snapshotSent) res.write(encodeSseFrame('queue', event))
+    else buffered.push({ name: 'queue', data: event })
   })
 
   const heartbeat = setInterval(() => {
@@ -53,22 +64,25 @@ router.get('/events', authenticate, async (req, res) => {
       res.write(': heartbeat\n\n')
     } catch {
       clearInterval(heartbeat)
-      unsubscribe()
+      unsubscribeScan()
+      unsubscribeQueue()
     }
   }, 25_000)
 
   req.on('close', () => {
     clearInterval(heartbeat)
-    unsubscribe()
+    unsubscribeScan()
+    unsubscribeQueue()
   })
 
   try {
     const snapshot = await getScanSnapshot()
     res.write(encodeSseFrame('snapshot', snapshot))
-    for (const event of buffered) {
-      res.write(encodeSseFrame('scan', event))
+    for (const frame of buffered) {
+      res.write(encodeSseFrame(frame.name, frame.data))
     }
     buffered.length = 0
+    res.write(encodeSseFrame('ready', { at: new Date().toISOString() }))
     snapshotSent = true
   } catch {
     // SSE headers are already sent; emit a generic error frame, leak nothing.

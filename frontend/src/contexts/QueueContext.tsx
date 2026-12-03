@@ -22,6 +22,7 @@ import {
   updateQueuePriority,
 } from '../lib/productionApi'
 import { getShiftNumberAt } from '../data/productionPlanning'
+import { openScanStream } from '../lib/scanStream'
 import type {
   CompletedBox,
   ProductionRequest,
@@ -144,6 +145,18 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
   }, [user, t])
 
+  // Queue events arrive after the write commits. Reloading keeps ids and order
+  // from the backend, so reconnect produces no duplicate rows.
+  const refreshQuietly = useCallback(async () => {
+    if (!user) return
+    try {
+      const next = await loadProductionState()
+      setState({ ...next, loading: false, error: '' })
+    } catch {
+      // Keep the last good snapshot; the next event or poll retries.
+    }
+  }, [user])
+
   useEffect(() => {
     const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin']
     if (!user || !needsProduction.includes(user.role)) {
@@ -155,6 +168,19 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const timer = window.setInterval(() => void refresh(), 30_000)
     return () => window.clearInterval(timer)
   }, [user, refresh])
+
+  useEffect(() => {
+    const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin']
+    if (!user || !needsProduction.includes(user.role)) return
+    return openScanStream({
+      onFrame(frame) {
+        // 'ready' follows every (re)connect, so missed events trigger one refetch.
+        if (frame.name === 'queue' || frame.name === 'ready') void refreshQuietly()
+      },
+      onUnauthorized: () => {},
+      onError: () => {},
+    })
+  }, [user, refreshQuietly])
 
   const addFromScan = useCallback(
     async (scan: ScannedKanban) => {

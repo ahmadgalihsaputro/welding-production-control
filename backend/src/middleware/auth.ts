@@ -12,6 +12,7 @@ export interface AuthenticatedRequest extends Request {
     name: string
     role: string
     roleLabel: string
+    line: string
     areas: AreaKey[]
   }
 }
@@ -68,6 +69,7 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
           name: user.name,
           role: user.role,
           roleLabel: user.roleLabel,
+          line: user.line,
           areas: buildAreas(user),
         }
         next()

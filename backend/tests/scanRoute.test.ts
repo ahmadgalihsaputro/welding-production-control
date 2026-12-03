@@ -58,11 +58,11 @@ test('/events subscribes before snapshot and flushes buffered scans after it', (
   const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
   const subscribeAt = eventsBlock.indexOf('scanEventBus.subscribe')
   const snapshotAt = eventsBlock.indexOf("encodeSseFrame('snapshot'")
-  const flushAt = eventsBlock.indexOf('for (const event of buffered)')
+  const flushAt = eventsBlock.indexOf('for (const frame of buffered)')
   assert.ok(subscribeAt > -1, '/events must subscribe to the bus')
   assert.ok(snapshotAt > subscribeAt, '/events must subscribe before writing the snapshot')
   assert.ok(flushAt > snapshotAt, '/events must flush buffered scan events after the snapshot')
-  assert.ok(eventsBlock.includes("encodeSseFrame('scan', event)"), '/events must stream buffered scan frames')
+  assert.ok(eventsBlock.includes('encodeSseFrame(frame.name, frame.data)'), '/events must stream buffered frames')
   assert.ok(eventsBlock.includes('25_000'), '/events must send a heartbeat every 25 seconds')
   assert.ok(eventsBlock.includes('clearInterval'), '/events must clear the heartbeat timer')
   assert.ok(eventsBlock.includes("req.on('close'"), '/events must clean up on req close')
@@ -81,7 +81,7 @@ test('/events heartbeat write is guarded and cleans up on failure', () => {
   assert.ok(hb.includes('try'), 'heartbeat write must be guarded')
   assert.ok(hb.includes('catch'), 'heartbeat write must be guarded')
   assert.ok(hb.includes('clearInterval(heartbeat)'), 'heartbeat failure must clear the interval')
-  assert.ok(hb.includes('unsubscribe()'), 'heartbeat failure must unsubscribe')
+  assert.ok(hb.includes('unsubscribeScan()'), 'heartbeat failure must unsubscribe')
 })
 
 test('/events snapshot failure writes SSE error frame and ends without next(error)', () => {
