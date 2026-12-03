@@ -458,6 +458,34 @@ export async function printProductionKanban(id: string, operator: string): Promi
   return api.post<ApiPrintResult>(`/production/queue/${id}/print`, { operator })
 }
 
+export interface QueueLabelData {
+  kanbanType: string
+  partType: string
+  partNumber: string
+  model: string
+  line: string
+  process: string
+  quantity: number
+  storeLocation: string
+  nextProcess: string
+  payload: string
+  shift?: number
+  status?: string
+}
+
+export async function getQueueLabel(id: string): Promise<{
+  quantity: number
+  kanbanNumber: number
+  totalKanbans: number
+  label: QueueLabelData
+}> {
+  return api.get(`/production/queue/${id}/label`)
+}
+
+export async function recordQueueLabelPrint(id: string, printerId: string): Promise<void> {
+  await api.post(`/production/queue/${id}/label-print`, { printerId })
+}
+
 export async function updateQueuePriority(id: string, priority: QueuePriority): Promise<void> {
   await api.patch(`/production/queue/${id}`, { priority })
 }

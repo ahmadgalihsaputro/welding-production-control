@@ -5,7 +5,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
-import { publishScanEvent } from '../lib/scanEvents.js'
+import { publishScanEvent, publishQueueEvent } from '../lib/scanEvents.js'
 import { createQueueItemsForRequest } from '../lib/queue.js'
 import {
   AllocationConflictError,
@@ -283,6 +283,136 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
     next(error)
   }
 })
+
+async function buildQueueLabel(item: {
+  id: string
+  partNumber: string
+  model: string
+  type: string
+  line: string | null
+  process: string | null
+  targetShift: number | null
+  taken: number
+  printedQty: number
+  printedKanbans: number
+}) {
+  const part = await prisma.productionPart.findUnique({ where: { partNumber: item.partNumber } })
+  if (!part) return { error: `Part ${item.partNumber} tidak terdaftar di Master Data.` } as const
+  const config = await prisma.kanbanPartConfig.findUnique({
+    where: { partNumber_model: { partNumber: item.partNumber, model: item.model } },
+  })
+  if (!config) return { error: `Konfigurasi Kanban untuk ${item.partNumber} · ${item.model} belum tersedia.` } as const
+  if (!config.quantity) return { error: `Jumlah Kanban untuk ${item.partNumber} · ${item.model} belum dikonfigurasi.` } as const
+  const location = await prisma.inventoryLocation.findUnique({ where: { code: config.storeLocation } })
+  if (!location || location.status !== 'active') {
+    return { error: `Store Location ${config.storeLocation} tidak aktif atau tidak terdaftar.` } as const
+  }
+  const remainingQty = Math.max(item.taken - item.printedQty, 0)
+  if (remainingQty === 0) return { error: `Semua kanban ${item.partNumber} sudah dicetak.` } as const
+  return {
+    quantity: Math.min(config.quantity, remainingQty),
+    kanbanNumber: item.printedKanbans + 1,
+    totalKanbans: Math.ceil(item.taken / config.quantity),
+    label: {
+      kanbanType: config.kanbanType,
+      partType: item.type,
+      partNumber: item.partNumber,
+      model: item.model,
+      line: item.line ?? part.line,
+      process: part.process ?? item.process ?? '',
+      quantity: Math.min(config.quantity, remainingQty),
+      storeLocation: config.storeLocation,
+      nextProcess: config.nextProcess,
+      // Queue labels carry the part number only, so scanning one can never
+      // complete production or mint a second identity for the same box.
+      payload: item.partNumber,
+      shift: item.targetShift ?? undefined,
+      status: 'QUEUE',
+    },
+  } as const
+}
+
+router.get(
+  '/queue/:id/label',
+  authenticate,
+  requireRole('leader', 'admin'),
+  async (req, res, next) => {
+    try {
+      const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
+      if (!item || item.status === 'complete') {
+        return res.status(404).json({ message: 'Queue item not found.' })
+      }
+      const label = await buildQueueLabel(item)
+      if ('error' in label) return res.status(400).json({ message: label.error })
+      res.json(label)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+const labelPrintSchema = z.object({ printerId: z.string().min(1) })
+
+router.post(
+  '/queue/:id/label-print',
+  authenticate,
+  requireRole('leader'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const { printerId } = labelPrintSchema.parse(req.body)
+      const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
+      if (!item || item.status === 'complete') {
+        return res.status(404).json({ message: 'Queue item not found.' })
+      }
+      const device = await prisma.device.findUnique({ where: { id: printerId } })
+      if (
+        !device ||
+        device.type !== 'Printer' ||
+        device.status !== 'online' ||
+        !device.windowsPrinterName?.trim()
+      ) {
+        return res.status(400).json({ message: 'Printer tidak terdaftar atau tidak online' })
+      }
+      const printerName = device.windowsPrinterName
+      const job = await prisma.queuePrintJob.create({
+        data: {
+          queueItemId: item.id,
+          partNumber: item.partNumber,
+          model: item.model,
+          type: item.type,
+          line: item.line,
+          targetShift: item.targetShift,
+          printerId: device.id,
+          printerName,
+          printedBy: req.user!.name,
+          printedByUserId: req.user!.id,
+        },
+      })
+      await prisma.auditLog.create({
+        data: {
+          title: `Label antrian ${item.partNumber} dicetak`,
+          detail: `${item.partNumber} · ${printerName} · status produksi tidak berubah`,
+          type: item.type,
+          line: item.line,
+          process: item.process,
+        },
+      })
+      publishQueueEvent({
+        kind: 'printed',
+        id: item.id,
+        queueType: item.type === 'Assy' ? 'Assy' : 'Sub_Assy',
+        partNumber: item.partNumber,
+        line: item.line,
+        targetShift: item.targetShift,
+        targetDate: null,
+        at: job.createdAt.toISOString(),
+      })
+      res.json({ ok: true, job })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 const updateQueueSchema = z.object({
   priority: z.enum(['urgent', 'normal', 'low']).optional(),

@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const source = readFileSync(new URL('../src/routes/production.ts', import.meta.url), 'utf8')
+const schema = readFileSync(new URL('../prisma/schema.prisma', import.meta.url), 'utf8')
+
+test('queue label print is leader-only and records a print job', () => {
+  const block = source.slice(source.indexOf("'/queue/:id/label-print'"), source.indexOf("const updateQueueSchema"))
+  assert.ok(block.includes("requireRole('leader')"), 'queue label print must require the leader role')
+  assert.ok(block.includes('queuePrintJob.create'), 'successful label spool must be recorded')
+  assert.ok(block.includes('publishQueueEvent'), 'label print must notify queue subscribers')
+})
+
+test('queue label QR carries only the part number', () => {
+  const block = source.slice(source.indexOf('async function buildQueueLabel'), source.indexOf("'/queue/:id/label'"))
+  assert.ok(block.includes('payload: item.partNumber'), 'queue label must not mint a production kanban identity')
+})
+
+test('print job history table is additive', () => {
+  assert.ok(schema.includes('model QueuePrintJob'), 'QueuePrintJob must exist')
+  assert.ok(schema.includes('@@index([queueItemId])'), 'print jobs must be queryable per queue item')
+})

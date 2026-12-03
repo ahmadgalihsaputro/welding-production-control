@@ -540,6 +540,24 @@ model AppSetting {
   updatedAt DateTime @updatedAt
 }
 
+model QueuePrintJob {
+  id             String   @id @default(cuid())
+  queueItemId    String
+  partNumber     String
+  model          String
+  type           String
+  line           String?
+  targetShift    Int?
+  printerId      String
+  printerName    String
+  printedBy      String
+  printedByUserId String
+  createdAt      DateTime @default(now())
+
+  @@index([queueItemId])
+  @@index([createdAt])
+}
+
 model AuditLog {
   id        String   @id @default(cuid())
   time      DateTime @default(now())

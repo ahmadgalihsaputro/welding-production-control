@@ -32,12 +32,16 @@ import {
   matchesProductionWorkArea,
 } from '../../data/productionLines'
 import { getShiftNumberAt } from '../../data/productionPlanning'
+import {
+  getQueueLabel,
+  recordQueueLabelPrint,
+} from '../../lib/productionApi'
 import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { parseKanbanBarcode } from '../../lib/kanbanBarcode'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
 import { getPrintingSettings } from '../../lib/settingsApi'
-import type { CompletedBox, QueueType, RobotLine } from '../../types'
+import type { CompletedBox, QueueItem, QueueType, RobotLine } from '../../types'
 
 interface ProductionQueuePageProps {
   type: QueueType
@@ -126,6 +130,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const [printer, setPrinter] = useState('')
   const [isSpooling, setIsSpooling] = useState(false)
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const queueQrCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [queueLabel, setQueueLabel] = useState<KanbanLabelData | null>(null)
+  const [queuePrinting, setQueuePrinting] = useState(false)
   const [processFilter, setProcessFilter] = useState(t('Semua proses', 'All Processes'))
 
   useEffect(() => {
@@ -202,6 +209,100 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         printedAt: printedBox.completedAt,
       }
     : null
+
+  const waitForQrPaint = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+
+  const spoolQueueLabel = async (
+    item: QueueItem,
+    printerId: string,
+    settings: Awaited<ReturnType<typeof getPrintingSettings>>,
+  ) => {
+    const result = await getQueueLabel(item.id)
+    const label: KanbanLabelData = {
+      ...result.label,
+      printerName: selectedPrinter?.windowsPrinterName ?? '',
+      operator: user?.name,
+      printedAt: new Date().toISOString(),
+    }
+    setQueueLabel(label)
+    await waitForQrPaint()
+    const canvas = queueQrCanvasRef.current
+    if (!canvas) throw new Error(t('Kanvas QR belum siap.', 'QR canvas is not ready.'))
+    const png = settings.printMode === 'a4_4up'
+      ? await createA4SheetPng(label, canvas, settings.labelSize, settings.labelLayout)
+      : await createKanbanLabelPng(label, canvas, settings.labelSize, settings.labelLayout)
+    await spoolKanbanLabel(printerId, png)
+    await recordQueueLabelPrint(item.id, printerId)
+  }
+
+  const handleQueueLabelPrint = async (item: QueueItem) => {
+    if (!printer) {
+      setMessageTone('warning')
+      setMessage(t('Daftarkan printer online terlebih dahulu.', 'Register an online printer first.'))
+      return
+    }
+    setQueuePrinting(true)
+    setMessageTone('warning')
+    setMessage(t(`Mengirim label ${item.partNumber} ke printer…`, `Sending ${item.partNumber} label to the printer…`))
+    try {
+      const settings = await getPrintingSettings()
+      await spoolQueueLabel(item, printer, settings)
+      setMessageTone('success')
+      setMessage(
+        t(
+          `Label ${item.partNumber} terkirim. Status produksi tidak berubah.`,
+          `${item.partNumber} label sent. Production status is unchanged.`,
+        ),
+      )
+    } catch (error) {
+      setMessageTone('warning')
+      setMessage(
+        `${t('Label gagal dicetak', 'Label failed to print')}: ${describeApiError(error)}`,
+      )
+    } finally {
+      setQueuePrinting(false)
+    }
+  }
+
+  const handlePrintAllLabels = async () => {
+    if (!printer) {
+      setMessageTone('warning')
+      setMessage(t('Daftarkan printer online terlebih dahulu.', 'Register an online printer first.'))
+      return
+    }
+    if (visibleQueue.length === 0) return
+    setQueuePrinting(true)
+    setMessageTone('warning')
+    try {
+      const settings = await getPrintingSettings()
+      for (const [index, item] of visibleQueue.entries()) {
+        setMessage(
+          t(
+            `Mencetak label ${index + 1}/${visibleQueue.length}: ${item.partNumber}…`,
+            `Printing label ${index + 1}/${visibleQueue.length}: ${item.partNumber}…`,
+          ),
+        )
+        await spoolQueueLabel(item, printer, settings)
+      }
+      setMessageTone('success')
+      setMessage(
+        t(
+          `${visibleQueue.length} label terkirim. Status produksi tidak berubah.`,
+          `${visibleQueue.length} labels sent. Production status is unchanged.`,
+        ),
+      )
+    } catch (error) {
+      setMessageTone('warning')
+      setMessage(
+        `${t('Cetak semua label berhenti', 'Print all labels stopped')}: ${describeApiError(error)}`,
+      )
+    } finally {
+      setQueuePrinting(false)
+    }
+  }
 
   const handlePrint = async (id: string) => {
     if (!user) return
@@ -359,6 +460,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         </section>
       )}
 
+      <div style={{ display: 'none' }} aria-hidden="true">
+        <QRCodeCanvas ref={queueQrCanvasRef} value={queueLabel?.payload ?? ''} size={360} level="M" />
+      </div>
+
       <div className="kpi-grid">
         <StatCard
           label={t('Antrian aktif', 'Active Queue')}
@@ -412,6 +517,37 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
               ))}
             </select>
           </div>
+        )}
+        {isLeader && (
+          <>
+            <div className="field" style={{ maxWidth: 260 }}>
+              <label className="field-label" htmlFor="queue-label-printer">{t('Printer label', 'Label Printer')}</label>
+              <select
+                id="queue-label-printer"
+                className="select"
+                value={printer}
+                onChange={(event) => setPrinter(event.target.value)}
+                disabled={printers.length === 0}
+              >
+                {printers.length === 0 && (
+                  <option value="">{t('Belum ada printer terdaftar', 'No registered printer')}</option>
+                )}
+                {printers.map((printerItem) => (
+                  <option key={printerItem.id} value={printerItem.id}>
+                    {printerItem.windowsPrinterName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              variant="secondary"
+              leftIcon={<Printer size={14} />}
+              onClick={() => void handlePrintAllLabels()}
+              disabled={queuePrinting || !printer || visibleQueue.length === 0}
+            >
+              {t('Cetak semua label', 'Print All Labels')}
+            </Button>
+          </>
         )}
       </div>
 
@@ -524,6 +660,19 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                       <ArrowDown size={14} />
                     </Button>
                   </div>
+                )}
+
+                {isLeader && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    block
+                    leftIcon={<Printer size={14} />}
+                    disabled={queuePrinting || !printer}
+                    onClick={() => void handleQueueLabelPrint(item)}
+                  >
+                    {t('Cetak label antrian', 'Print Queue Label')}
+                  </Button>
                 )}
 
                 {canOperateQueue && (
