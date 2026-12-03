@@ -48,6 +48,7 @@ const productionRoles: Role[] = [
   'operator_both',
   'leader',
   'admin',
+  'management',
 ]
 const inventoryRoles: Role[] = ['leader', 'admin']
 
