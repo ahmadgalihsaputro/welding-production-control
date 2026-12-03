@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z, ZodError } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { authorizePrint } from '../lib/queueAccess.js'
+import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
 import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegistration.js'
 import { getPrintingSettings } from '../lib/printingSettings.js'
 import { listWindowsPrinters, printTestPageToPrinter, spoolPngToPrinter } from '../lib/printSpool.js'
@@ -98,18 +99,20 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         return res.status(400).json({ message: 'Antrean harus dialokasikan ke shift sebelum cetak.' })
       }
 
-      const config = await prisma.kanbanPartConfig.findUnique({
-        where: { partNumber_model: { partNumber: queueItem.partNumber, model: queueItem.model } },
-      })
-      if (!config?.quantity) {
+      const quantity = await getKanbanQuantity(queueItem.partNumber, queueItem.model)
+      if (!quantity) {
         return res.status(400).json({ message: `Jumlah Kanban untuk ${queueItem.partNumber} belum dikonfigurasi.` })
       }
-      const location = await prisma.inventoryLocation.findUnique({ where: { code: config.storeLocation } })
+      const storeLocation = await getStoreLocation(queueItem.partNumber, queueItem.model)
+      if (!storeLocation) {
+        return res.status(400).json({ message: `Store Location untuk ${queueItem.partNumber} belum dikonfigurasi.` })
+      }
+      const location = await prisma.inventoryLocation.findUnique({ where: { code: storeLocation } })
       if (!location || location.status !== 'active') {
-        return res.status(400).json({ message: `Store Location ${config.storeLocation} tidak aktif.` })
+        return res.status(400).json({ message: `Store Location ${storeLocation} tidak aktif.` })
       }
       const remainingQty = Math.max(queueItem.taken - queueItem.printedQty, 0)
-      labelQuantity = Math.min(config.quantity, remainingQty)
+      labelQuantity = Math.min(quantity, remainingQty)
       if (labelQuantity === 0 || body.queueItemQuantity !== labelQuantity) {
         return res.status(409).json({ message: 'Jumlah label berubah. Muat ulang antrean sebelum mencetak.' })
       }
@@ -198,7 +201,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
       publishQueueEvent({
         kind: 'printed',
         id: queueItem.id,
-        queueType: queueItem.type === 'Assy' ? 'Assy' : 'Sub_Assy',
+        queueType: queueItem.type,
         partNumber: queueItem.partNumber,
         line: queueItem.line,
         targetShift: queueItem.targetShift,

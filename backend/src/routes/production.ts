@@ -16,6 +16,7 @@ import {
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
+import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
 import {
   buildCollectPlanCreateData,
   buildCollectPlanPreview,
@@ -270,13 +271,13 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
       orderBy: { no: 'asc' },
     })
     const visible = visibleQueueItems(req.user!.role, items, req.user!.areas)
-    const configs = await prisma.kanbanPartConfig.findMany({
-      where: { partNumber: { in: Array.from(new Set(visible.map((item) => item.partNumber))) } },
-      select: { partNumber: true, model: true, quantity: true },
-    })
-    const kanbanQuantities = new Map(
-      configs.map((config) => [`${config.partNumber}:${config.model}`, config.quantity]),
+    const configResults = await Promise.all(
+      visible.map(async (item) => ({
+        key: `${item.partNumber}:${item.model}`,
+        quantity: await getKanbanQuantity(item.partNumber, item.model),
+      })),
     )
+    const kanbanQuantities = new Map(configResults.map((r) => [r.key, r.quantity]))
     res.json(visible.map((item) => ({
       ...item,
       kanbanQuantity: kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
@@ -312,31 +313,34 @@ async function buildQueueLabel(item: {
 }) {
   const part = await prisma.productionPart.findUnique({ where: { partNumber: item.partNumber } })
   if (!part) return { error: `Part ${item.partNumber} tidak terdaftar di Master Data.` } as const
-  const config = await prisma.kanbanPartConfig.findUnique({
+  const kanbanConfig = await prisma.kanbanPartConfig.findUnique({
     where: { partNumber_model: { partNumber: item.partNumber, model: item.model } },
   })
-  if (!config) return { error: `Konfigurasi Kanban untuk ${item.partNumber} · ${item.model} belum tersedia.` } as const
-  if (!config.quantity) return { error: `Jumlah Kanban untuk ${item.partNumber} · ${item.model} belum dikonfigurasi.` } as const
-  const location = await prisma.inventoryLocation.findUnique({ where: { code: config.storeLocation } })
+  const quantity = kanbanConfig?.quantity ?? (await getKanbanQuantity(item.partNumber, item.model))
+  if (quantity === null || quantity === 0) return { error: `Jumlah Kanban untuk ${item.partNumber} belum dikonfigurasi.` } as const
+  const storeLocation = kanbanConfig?.storeLocation ?? (await getStoreLocation(item.partNumber, item.model))
+  if (!storeLocation) return { error: `Store Location untuk ${item.partNumber} belum dikonfigurasi.` } as const
+  const location = await prisma.inventoryLocation.findUnique({ where: { code: storeLocation } })
   if (!location || location.status !== 'active') {
-    return { error: `Store Location ${config.storeLocation} tidak aktif atau tidak terdaftar.` } as const
+    return { error: `Store Location ${storeLocation} tidak aktif atau tidak terdaftar.` } as const
   }
   const remainingQty = Math.max(item.taken - item.printedQty, 0)
   if (remainingQty === 0) return { error: `Semua kanban ${item.partNumber} sudah dicetak.` } as const
+  const labelQuantity = Math.min(quantity, remainingQty)
   return {
-    quantity: Math.min(config.quantity, remainingQty),
+    quantity: labelQuantity,
     kanbanNumber: item.printedKanbans + 1,
-    totalKanbans: Math.ceil(item.taken / config.quantity),
+    totalKanbans: Math.ceil(item.taken / quantity),
     label: {
-      kanbanType: config.kanbanType,
+      kanbanType: kanbanConfig?.kanbanType ?? null,
       partType: item.type,
       partNumber: item.partNumber,
       model: item.model,
       line: item.line ?? part.line,
       process: part.process ?? item.process ?? '',
-      quantity: Math.min(config.quantity, remainingQty),
-      storeLocation: config.storeLocation,
-      nextProcess: config.nextProcess,
+      quantity: labelQuantity,
+      storeLocation: storeLocation,
+      nextProcess: kanbanConfig?.nextProcess ?? null,
       // Queue labels carry the part number only, so scanning one can never
       // complete production or mint a second identity for the same box.
       payload: item.partNumber,
@@ -349,12 +353,16 @@ async function buildQueueLabel(item: {
 router.get(
   '/queue/:id/label',
   authenticate,
-  requireRole('leader', 'admin'),
-  async (req, res, next) => {
+  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
       if (!item || item.status === 'complete' || item.printStatus !== 'pending') {
         return res.status(404).json({ message: 'Queue item not found.' })
+      }
+      const authorization = authorizePrint(req.user!.role, item, req.user!.areas)
+      if (!authorization.ok) {
+        return res.status(authorization.status).json({ message: authorization.message })
       }
       const label = await buildQueueLabel(item)
       if ('error' in label) return res.status(400).json({ message: label.error })

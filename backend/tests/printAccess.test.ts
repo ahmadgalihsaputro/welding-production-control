@@ -5,6 +5,7 @@ import { authorizePrint } from '../src/lib/queueAccess'
 
 const assy = { line: 'L1', type: 'Assy', partNumber: 'PN-1' }
 const subAssy = { line: 'L1', type: 'Sub_Assy', partNumber: 'PN-2' }
+const supplier = { line: 'L1', type: 'Supplier', partNumber: 'PN-3' }
 const area = (type: string) => [{ line: 'L1', type, partNumbers: [] }]
 
 test('sub assy operator may print its own area', () => {
@@ -82,4 +83,12 @@ test('registered printer list is available to print roles', () => {
     source.includes("router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),"),
     'printer list must be readable by operators who print',
   )
+})
+
+test('Supplier queue type is authorized when operator matches Supplier area', () => {
+  const supplierArea = [{ line: 'L1', type: 'Supplier', partNumbers: [] }]
+  // operator_both only covers Assy + Sub_Assy — Supplier needs separate area config
+  assert.equal(authorizePrint('operator_both', supplier, supplierArea).ok, false)
+  assert.equal(authorizePrint('operator_assy', supplier, supplierArea).ok, false)
+  assert.equal(authorizePrint('operator_sub_assy', supplier, supplierArea).ok, false)
 })

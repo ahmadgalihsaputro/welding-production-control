@@ -466,28 +466,30 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                             {printBlockedReason}
                           </span>
                         )}
-                        <label className="production-queue-card__quantity" htmlFor={`print-quantity-${group.key}`}>
-                          <span className="production-queue-card__label">{t('Jumlah', 'Qty')}</span>
-                          <input
-                            id={`print-quantity-${group.key}`}
-                            name={`print-quantity-${group.key}`}
-                            className="input"
-                            type="number"
-                            min={1}
-                            max={availableKanbans}
-                            step={1}
-                            value={currentQty}
-                            onChange={(event) => {
-                              const value = Number(event.currentTarget.value)
-                              if (!Number.isFinite(value)) return
-                              setPrintQuantities((previous) => ({
-                                ...previous,
-                                [group.key]: Math.min(availableKanbans, Math.max(1, Math.trunc(value))),
-                              }))
-                            }}
-                            disabled={isPrinting}
-                          />
-                        </label>
+                        {availableKanbans > 1 && (
+                          <label className="production-queue-card__quantity" htmlFor={`print-quantity-${group.key}`}>
+                            <span className="production-queue-card__label">{t('Jumlah', 'Qty')}</span>
+                            <input
+                              id={`print-quantity-${group.key}`}
+                              name={`print-quantity-${group.key}`}
+                              className="input"
+                              type="number"
+                              min={1}
+                              max={availableKanbans}
+                              step={1}
+                              value={currentQty}
+                              onChange={(event) => {
+                                const value = Number(event.currentTarget.value)
+                                if (!Number.isFinite(value)) return
+                                setPrintQuantities((previous) => ({
+                                  ...previous,
+                                  [group.key]: Math.min(availableKanbans, Math.max(1, Math.trunc(value))),
+                                }))
+                              }}
+                              disabled={isPrinting}
+                            />
+                          </label>
+                        )}
                         <Button
                           variant="primary"
                           size="sm"
