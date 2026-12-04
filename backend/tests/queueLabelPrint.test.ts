@@ -22,6 +22,7 @@ test('queue label fetch route allows operators via authorizePrint', () => {
 test('queue label QR carries only the part number', () => {
   const block = prodSource.slice(prodSource.indexOf('async function buildQueueLabel'), prodSource.indexOf("'/queue/:id/label'"))
   assert.ok(block.includes('payload: item.partNumber'), 'queue label must not mint a production kanban identity')
+  assert.ok(block.includes('shift: item.sourceShift'), 'queue label must show the work/scan shift')
 })
 
 test('print job history table is additive', () => {

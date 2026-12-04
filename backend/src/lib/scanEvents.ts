@@ -11,7 +11,8 @@ export interface ScanEvent {
   at: string
   queueItemId?: string
   planStatus?: string
-  targetShift?: number
+  sourceShift?: number | null
+  targetShift?: number | null
   collectDate?: string
   line?: string | null
 }
@@ -112,6 +113,11 @@ export function publishQueueEvent(event: QueueEvent): void {
   } catch {
     // A throwing listener must not turn a committed transaction into HTTP 500.
   }
+}
+
+/** Scan notices are an Admin/Leader surface only; other roles use queue events. */
+export function canReceiveScanEvent(role: string): boolean {
+  return role === 'admin' || role === 'leader'
 }
 
 export function canReceiveQueueEvent(

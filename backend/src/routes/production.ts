@@ -72,6 +72,10 @@ router.post(
         requestCode: result.value.code,
         source: 'manual',
         at: new Date().toISOString(),
+        ...(result.value.sourceShift ? { sourceShift: result.value.sourceShift } : {}),
+        ...(result.value.targetShift ? { targetShift: result.value.targetShift } : {}),
+        ...(result.value.collectDate ? { collectDate: result.value.collectDate } : {}),
+        ...(result.value.line ? { line: result.value.line } : {}),
       })
       res.status(201).json(result.value)
     } catch (error) {
@@ -371,6 +375,7 @@ async function buildQueueLabel(item: {
   type: string
   line: string | null
   process: string | null
+  sourceShift: number | null
   targetShift: number | null
   taken: number
   printedQty: number
@@ -409,7 +414,8 @@ async function buildQueueLabel(item: {
       // Queue labels carry the part number only, so scanning one can never
       // complete production or mint a second identity for the same box.
       payload: item.partNumber,
-      shift: item.targetShift ?? undefined,
+      // The label shows the work shift that produced this Kanban, not its target shift.
+      shift: item.sourceShift ?? undefined,
       status: 'QUEUE',
     },
   } as const

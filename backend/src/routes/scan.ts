@@ -7,6 +7,7 @@ import { processScanRequest } from '../lib/scanProcess.js'
 import { scanLimiter } from '../middleware/rateLimit.js'
 import {
   canReceiveQueueEvent,
+  canReceiveScanEvent,
   encodeSseFrame,
   queueEventBus,
   scanEventBus,
@@ -50,6 +51,7 @@ router.get('/events', authenticate, async (req: AuthenticatedRequest, res) => {
   let snapshotSent = false
   // Subscribe into the buffer before awaiting the snapshot so no event is missed.
   const unsubscribeScan = scanEventBus.subscribe((event) => {
+    if (!canReceiveScanEvent(user.role)) return
     if (snapshotSent) res.write(encodeSseFrame('scan', event))
     else buffered.push({ name: 'scan', data: event })
   })

@@ -30,7 +30,7 @@ export function visibleQueueItems<T extends QueueAccessItem>(
   items: T[],
   areas: AreaKey[],
 ): T[] {
-  if (role === 'admin' || role === 'leader') return items
+  if (role === 'admin' || role === 'leader' || role === 'management') return items
   if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) return []
   return items.filter((item) => matchesOperatorArea(role, item, areas))
 }

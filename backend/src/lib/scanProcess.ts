@@ -60,6 +60,7 @@ export interface ScanProcessDeps {
       line?: string
       queueItemId?: string
       planStatus?: string
+      sourceShift?: number | null
       targetShift?: number | null
       collectDate?: string
     }
@@ -79,6 +80,7 @@ export interface ScanProcessDeps {
       line?: string
       queueItemId?: string
       planStatus?: string
+      sourceShift?: number | null
       targetShift?: number | null
       collectDate?: string
     }
@@ -169,6 +171,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       at: new Date(input.now).toISOString(),
       ...(result.value.queueItemId ? { queueItemId: result.value.queueItemId } : {}),
       ...(result.value.planStatus ? { planStatus: result.value.planStatus } : {}),
+      ...(result.value.sourceShift ? { sourceShift: result.value.sourceShift } : {}),
       ...(result.value.targetShift ? { targetShift: result.value.targetShift } : {}),
       ...(result.value.collectDate ? { collectDate: result.value.collectDate } : {}),
       ...(result.value.line ? { line: result.value.line } : {}),

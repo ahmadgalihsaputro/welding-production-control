@@ -1260,24 +1260,33 @@
 }
 
 .production-queue-cards {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   align-items: stretch;
   gap: 10px;
 }
 
 .production-queue-card {
+  display: flex;
+  flex-direction: column;
   align-content: start;
   container-name: production-queue-card;
   container-type: inline-size;
   gap: 10px;
   min-width: 0;
+  height: 100%;
   padding: 12px;
   border-radius: 14px;
 }
 
+.production-queue-card .queue-card__head > div:first-child {
+  min-width: 0;
+}
+
 .production-queue-card .queue-card__head h3 {
+  word-break: break-word;
   overflow-wrap: anywhere;
   font-size: 15px;
+  line-height: 1.25;
 }
 
 .production-queue-card .queue-card__head span {
@@ -1316,6 +1325,7 @@
   align-items: end;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: auto;
   padding-top: 2px;
 }
 

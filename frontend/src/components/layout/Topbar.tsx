@@ -29,6 +29,11 @@ import {
 } from '../../data/navigation'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { getStockAlerts, type StockAlert } from '../../lib/notificationApi'
+import {
+  mergeScanNotification,
+  type ScanNotification,
+  type ScanNotificationDetail,
+} from '../../lib/scanNotifications'
 import { cn } from '../../lib/utils'
 import { WeldingIcon } from '../brand/Logo'
 import { Avatar } from '../ui/Avatar'
@@ -82,14 +87,9 @@ export function Topbar({ onMenuClick, isMobile }: TopbarProps) {
   const [userOpen, setUserOpen] = useState(false)
   const [lineOpen, setLineOpen] = useState(false)
   const [alerts, setAlerts] = useState<StockAlert[]>([])
-  const [readIds, setReadIds] = useState<Set<string>>(() => {
-    try {
-      const raw = localStorage.getItem('wpc.notifications.read.v1')
-      return new Set<string>(raw ? JSON.parse(raw) : [])
-    } catch {
-      return new Set<string>()
-    }
-  })
+  const [scanAlerts, setScanAlerts] = useState<ScanNotification[]>([])
+  const [scanLoadedFor, setScanLoadedFor] = useState<string | null>(null)
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set())
   const canChooseLine = user?.role === 'admin'
   const canChooseWorkArea =
     user?.role === 'operator_assy' ||
@@ -141,14 +141,65 @@ export function Topbar({ onMenuClick, isMobile }: TopbarProps) {
     }
   }, [])
 
+  const scanStorageKey = user ? `wpc.scan-notifications.v1:${user.id}` : ''
+  const readStorageKey = user ? `wpc.notifications.read.v2:${user.id}` : ''
+
+  useEffect(() => {
+    if (!user) {
+      setScanAlerts([])
+      setReadIds(new Set())
+      setScanLoadedFor(null)
+      return
+    }
+    try {
+      const stored = localStorage.getItem(`wpc.scan-notifications.v1:${user.id}`)
+      setScanAlerts(stored ? (JSON.parse(stored) as ScanNotification[]) : [])
+    } catch {
+      setScanAlerts([])
+    }
+    try {
+      const stored = localStorage.getItem(`wpc.notifications.read.v2:${user.id}`)
+      setReadIds(new Set<string>(stored ? JSON.parse(stored) : []))
+    } catch {
+      setReadIds(new Set())
+    }
+    setScanLoadedFor(user.id)
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!scanStorageKey || scanLoadedFor !== user?.id) return
+    localStorage.setItem(scanStorageKey, JSON.stringify(scanAlerts))
+  }, [scanAlerts, scanLoadedFor, scanStorageKey, user?.id])
+
+  useEffect(() => {
+    if (!user) return
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<ScanNotificationDetail>).detail
+      // Reconnect snapshots and old replay frames must not ring the Bell again.
+      if (!detail || detail.source === 'snapshot') return
+      setScanAlerts((current) => mergeScanNotification(current, detail))
+    }
+    window.addEventListener('wpc:scan-notification', handler)
+    return () => window.removeEventListener('wpc:scan-notification', handler)
+  }, [user?.id])
+
   const group = findGroupByPath(location.pathname)
   const leaf = findLeafByPath(location.pathname)
-  const readKey = (alert: StockAlert) => `${alert.id}:${alert.time}`
-  const unread = alerts.filter((alert) => !readIds.has(readKey(alert))).length
+  const readKey = (alert: StockAlert) => `stock:${alert.id}:${alert.time}`
+  const scanReadKey = (alert: ScanNotification) => alert.id
+  const unread =
+    scanAlerts.filter((alert) => !readIds.has(scanReadKey(alert))).length +
+    alerts.filter((alert) => !readIds.has(readKey(alert))).length
 
   const markAllRead = () => {
-    const next = new Set([...readIds, ...alerts.map(readKey)])
-    localStorage.setItem('wpc.notifications.read.v1', JSON.stringify([...next]))
+    const next = new Set([
+      ...readIds,
+      ...scanAlerts.map(scanReadKey),
+      ...alerts.map(readKey),
+    ])
+    if (readStorageKey) {
+      localStorage.setItem(readStorageKey, JSON.stringify([...next]))
+    }
     setReadIds(next)
   }
 
@@ -445,35 +496,56 @@ export function Topbar({ onMenuClick, isMobile }: TopbarProps) {
                 </button>
               </div>
               <div className="popover-list">
-                {alerts.length === 0 ? (
+                {scanAlerts.length === 0 && alerts.length === 0 ? (
                   <div className="empty-state" style={{ padding: '20px 12px' }}>
-                    <p>{t('Tidak ada notifikasi stok saat ini.', 'No stock notifications right now.')}</p>
+                    <p>{t('Tidak ada notifikasi saat ini.', 'No notifications right now.')}</p>
                   </div>
                 ) : (
-                  alerts.map((item) => {
-                    const Icon = notificationIcon[item.tone] ?? Info
-                    const isUnread = !readIds.has(readKey(item))
-                    return (
-                      <div
-                        className={cn('notification', isUnread && 'is-unread')}
-                        key={item.id}
-                      >
+                  <>
+                    {scanAlerts.map((item) => {
+                      const isUnread = !readIds.has(scanReadKey(item))
+                      return (
                         <div
-                          className={`notification__icon stat-icon--${
-                            toneToStat[item.tone] ?? 'sky'
-                          }`}
+                          className={cn('notification', isUnread && 'is-unread')}
+                          key={item.id}
                         >
-                          <Icon size={15} />
+                          <div className="notification__icon stat-icon--sky">
+                            <Info size={15} />
+                          </div>
+                          <div className="notification__body">
+                            <span className="notification__title">{item.title}</span>
+                            <span className="notification__text">{item.body}</span>
+                            <span className="notification__time">{alertTime(item.at)}</span>
+                          </div>
+                          {isUnread && <span className="notification__unread-dot" />}
                         </div>
-                        <div className="notification__body">
-                          <span className="notification__title">{item.title}</span>
-                          <span className="notification__text">{item.body}</span>
-                          <span className="notification__time">{alertTime(item.time)}</span>
+                      )
+                    })}
+                    {alerts.map((item) => {
+                      const Icon = notificationIcon[item.tone] ?? Info
+                      const isUnread = !readIds.has(readKey(item))
+                      return (
+                        <div
+                          className={cn('notification', isUnread && 'is-unread')}
+                          key={`stock:${item.id}`}
+                        >
+                          <div
+                            className={`notification__icon stat-icon--${
+                              toneToStat[item.tone] ?? 'sky'
+                            }`}
+                          >
+                            <Icon size={15} />
+                          </div>
+                          <div className="notification__body">
+                            <span className="notification__title">{item.title}</span>
+                            <span className="notification__text">{item.body}</span>
+                            <span className="notification__time">{alertTime(item.time)}</span>
+                          </div>
+                          {isUnread && <span className="notification__unread-dot" />}
                         </div>
-                        {isUnread && <span className="notification__unread-dot" />}
-                      </div>
-                    )
-                  })
+                      )
+                    })}
+                  </>
                 )}
               </div>
               <div className="popover-footer">

@@ -38,8 +38,8 @@ export interface NavGroup {
   badge?: string
 }
 
-const assyQueueRoles: Role[] = ['operator_assy', 'operator_both', 'leader', 'admin']
-const subAssyQueueRoles: Role[] = ['operator_sub_assy', 'operator_both', 'leader', 'admin']
+const assyQueueRoles: Role[] = ['operator_assy', 'operator_both', 'leader', 'admin', 'management']
+const subAssyQueueRoles: Role[] = ['operator_sub_assy', 'operator_both', 'leader', 'admin', 'management']
 const assyProductionRoles: Role[] = ['operator_assy', 'operator_both', 'leader']
 const subAssyProductionRoles: Role[] = ['operator_sub_assy', 'operator_both', 'leader']
 const productionRoles: Role[] = [

@@ -10,7 +10,6 @@ import {
 } from 'react'
 import { useAuth } from './AuthContext'
 import { usePreferences } from './PreferencesContext'
-import { useShiftConfig } from './ShiftConfigContext'
 import { ApiError, describeApiError } from '../lib/api'
 import {
   allocateProductionRequest,
@@ -22,7 +21,6 @@ import {
   scanProductionKanban,
   updateQueuePriority,
 } from '../lib/productionApi'
-import { getShiftNumberAt } from '../data/productionPlanning'
 import { openScanStream } from '../lib/scanStream'
 import { canShowScanNotification } from '../lib/scanNotifications'
 import type {
@@ -125,7 +123,6 @@ const QueueContext = createContext<QueueContextValue | null>(null)
 
 export function QueueProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
-  const { shifts } = useShiftConfig()
   const { t } = usePreferences()
   const [state, setState] = useState<QueueState>(initialState)
   const itemsRef = useRef<QueueItem[]>([])
@@ -165,7 +162,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, [user])
 
   useEffect(() => {
-    const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin']
+    const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin', 'management']
     if (!user || !needsProduction.includes(user.role)) {
       setState(initialState)
       itemsRef.current = []
@@ -177,7 +174,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, [user, refresh])
 
   useEffect(() => {
-    const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin']
+    const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin', 'management']
     if (!user || !needsProduction.includes(user.role)) return
     return openScanStream({
       onFrame(frame) {
@@ -195,16 +192,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const addFromScan = useCallback(
     async (scan: ScannedKanban) => {
       try {
-        let sourceShift: ShiftNumber | undefined
-        try {
-          sourceShift = getShiftNumberAt(undefined, shifts)
-        } catch {
-          sourceShift = undefined
-        }
         const request = await scanProductionKanban({
           ...scan,
           model: scan.model.replace(/^Model\s+/i, '').split('/')[0].trim(),
-          sourceShift,
         })
         await refresh()
         return { ok: true, request }
@@ -215,7 +205,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [refresh, t, shifts],
+    [refresh, t],
   )
 
   const allocateRequest = useCallback(

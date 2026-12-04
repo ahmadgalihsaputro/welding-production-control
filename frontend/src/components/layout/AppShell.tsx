@@ -1,16 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { useGlobalScanReceiver } from '../../hooks/useGlobalScanReceiver'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { Callout } from '../ui/Callout'
-import { useToast } from '../ui/Toast'
-import {
-  describeScanNotification,
-  mergeScanNotifications,
-  scanNotificationId,
-  type ScanNotificationDetail,
-} from '../../lib/scanNotifications'
 import { ModuleTabs } from './ModuleTabs'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -28,7 +21,6 @@ export function AppShell() {
   })
   const [mobileOpen, setMobileOpen] = useState(false)
   const { feedback, clearFeedback } = useGlobalScanReceiver()
-  const { addToast } = useToast()
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded')
@@ -42,52 +34,6 @@ export function AppShell() {
   useEffect(() => {
     if (!isMobile) setMobileOpen(false)
   }, [isMobile])
-
-  useEffect(() => {
-    if (!feedback || feedback.tone !== 'success') return
-    addToast({
-      message: feedback.message,
-      tone: 'success',
-      duration: 2500,
-    })
-    clearFeedback()
-  }, [feedback, addToast, clearFeedback])
-
-  const notifiedScans = useRef<Set<string>>(new Set())
-  const pendingScanNotifications = useRef<string[]>([])
-  const scanNotificationTimer = useRef<number | null>(null)
-  useEffect(() => {
-    const flush = () => {
-      scanNotificationTimer.current = null
-      const merged = mergeScanNotifications(pendingScanNotifications.current)
-      pendingScanNotifications.current = []
-      if (!merged) return
-      addToast({ message: merged, tone: 'info', duration: 2500 })
-    }
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<ScanNotificationDetail>).detail
-      if (!detail || detail.source === 'snapshot') return
-      const key = scanNotificationId(detail)
-      if (!key || notifiedScans.current.has(key)) return
-      notifiedScans.current.add(key)
-      if (notifiedScans.current.size > 200) {
-        const first = notifiedScans.current.values().next().value
-        if (first) notifiedScans.current.delete(first)
-      }
-      const message = describeScanNotification(detail)
-      if (!message) return
-      pendingScanNotifications.current.push(message)
-      // Merge a burst of scans into one toast instead of stacking many.
-      if (scanNotificationTimer.current === null) {
-        scanNotificationTimer.current = window.setTimeout(flush, 300)
-      }
-    }
-    window.addEventListener('wpc:scan-notification', handler)
-    return () => {
-      window.removeEventListener('wpc:scan-notification', handler)
-      if (scanNotificationTimer.current !== null) window.clearTimeout(scanNotificationTimer.current)
-    }
-  }, [addToast])
 
   useEffect(() => {
     document.body.style.overflow = mobileOpen && isMobile ? 'hidden' : ''

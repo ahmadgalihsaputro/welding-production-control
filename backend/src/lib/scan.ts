@@ -10,8 +10,6 @@ import {
 import { resolveSupplierLine } from './materialScan.js'
 import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 import { resolveCollectTargetShift } from './collectShift.js'
-import { isShiftHandoverEnabled, loadProductionCalendar } from './productionCalendar.js'
-import { currentUserShift } from './userShift.js'
 import type { ProductionPartType, ScanPartType } from './scanAccess.js'
 
 export const productionPartTypes = [
@@ -212,6 +210,7 @@ export interface ProductionScanValue {
   line?: string
   queueItemId?: string
   planStatus?: CollectPlanStatus
+  sourceShift?: number | null
   targetShift?: number | null
   collectDate?: string
 }
@@ -256,6 +255,7 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
         line: item.line ?? undefined,
         queueItemId: item.id,
         planStatus: (item.planStatus as CollectPlanStatus | null) ?? 'normal',
+        sourceShift: item.sourceShift,
         targetShift: item.targetShift,
         collectDate: item.collectDate?.toISOString().slice(0, 10),
       },
@@ -266,35 +266,8 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
   if (replayed) return replayed
 
   const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
-  let shiftOptions: Parameters<typeof resolveCollectTargetShift>[2] = {}
-  if (await isShiftHandoverEnabled()) {
-    // Activation gate: a scan is accepted only when the server knows the
-    // operator's assigned shift. The browser clock never decides the shift.
-    if (actor.kind !== 'user') {
-      return {
-        ok: false,
-        status: 403,
-        message: 'Scan shift handover memerlukan login operator dengan shift yang ditetapkan.',
-      }
-    }
-    const user = await prisma.user.findUnique({
-      where: { id: actor.id },
-      select: { shiftMode: true, shiftBase: true, shiftAnchorDate: true },
-    })
-    const assignedShift = user ? currentUserShift(user, now) : null
-    if (!assignedShift) {
-      return {
-        ok: false,
-        status: 409,
-        message: 'Shift operator belum ditetapkan. Hubungi Admin sebelum melakukan scan.',
-      }
-    }
-    shiftOptions = {
-      sourceShift: assignedShift,
-      calendar: await loadProductionCalendar(),
-    }
-  }
-  const target = resolveCollectTargetShift(now, shifts, shiftOptions)
+  // The committed scan event time in Asia/Jakarta is the only shift source.
+  const target = resolveCollectTargetShift(now, shifts)
   if (!target.ok) return { ok: false, status: target.status, message: target.message }
   const targetDate = new Date(`${target.targetDate}T00:00:00.000Z`)
 
@@ -437,6 +410,7 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
         line,
         queueItemId: queueItem.created.id,
         planStatus: queueItem.created.planStatus as CollectPlanStatus,
+        sourceShift: target.sourceShift,
         targetShift: target.targetShift,
         collectDate: target.targetDate,
       },

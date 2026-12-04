@@ -99,6 +99,7 @@ interface GroupedQueueItem {
   line: string | null
   process: string | null
   collectDate: string | null
+  sourceShift: ShiftNumber | null
   targetShift: ShiftNumber | null
   type: QueueType
   items: QueueItem[]
@@ -128,6 +129,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const { addToast } = useToast()
   const isAdmin = user?.role === 'admin'
   const isLeader = user?.role === 'leader'
+  const isManagement = user?.role === 'management'
   const isOperator = user?.role === 'operator_assy' || user?.role === 'operator_sub_assy' || user?.role === 'operator_both'
   const userLine: RobotLine = user?.productionLine ??
     (user?.line.includes('Robot H') ? 'Robot H' : 'Robot G')
@@ -140,6 +142,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const canOperateQueue = Boolean(
     user &&
       user.role !== 'admin' &&
+      user.role !== 'management' &&
       (isLeader || activeShift) &&
       (activeWorkArea?.type === type || user.role === 'leader'),
   )
@@ -170,26 +173,25 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     setProcessFilter(t('Semua proses', 'All Processes'))
   }, [activeLine, activeWorkArea?.id, t])
 
-  const queue = items.filter(
-    (item) =>
-      item.type === type &&
-      (isAdmin
-        ? activeLine === 'all' || item.line === activeLine
-        : (activeWorkArea
-            ? matchesProductionWorkArea(activeWorkArea, {
-                ...item,
-                process: item.process ?? getProductionPart(item.partNumber)?.process,
-              })
-            : item.line === userLine) &&
-          (isLeader || (activeShift !== undefined && item.targetShift === activeShift))),
-  )
+  const queue = items.filter((item) => {
+    if (item.type !== type) return false
+    if (isAdmin) return activeLine === 'all' || item.line === activeLine
+    if (isManagement) return true
+    if (activeWorkArea) {
+      return matchesProductionWorkArea(activeWorkArea, {
+        ...item,
+        process: item.process ?? getProductionPart(item.partNumber)?.process,
+      })
+    }
+    return item.line === userLine
+  })
 
   const visibleQueue = queue
 
   const groupedQueue: GroupedQueueItem[] = (() => {
     const groups = new Map<string, GroupedQueueItem>()
     for (const item of visibleQueue) {
-      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.targetShift ?? ''}|${item.collectDate ?? ''}`
+      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.sourceShift ?? ''}|${item.targetShift ?? ''}|${item.collectDate ?? ''}`
       if (!groups.has(key)) {
         groups.set(key, {
           key,
@@ -198,6 +200,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           line: item.line ?? null,
           process: item.process ?? null,
           collectDate: item.collectDate ?? null,
+          sourceShift: item.sourceShift ?? null,
           targetShift: item.targetShift ?? null,
           type: item.type,
           items: [],
@@ -227,6 +230,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     .filter((entry) => {
       if (entry.type !== type) return false
       if (isAdmin) return activeLine === 'all' || entry.line === activeLine
+      if (isManagement) return true
       return activeWorkArea
         ? matchesProductionWorkArea(activeWorkArea, { line: entry.line, type: entry.type, process: entry.process })
         : entry.line === userLine
@@ -315,13 +319,13 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       <PageHeader
         eyebrow={t('Production Control', 'Production Control')}
         title={t(meta.titleId, meta.titleEn)}
-        subtitle={isAdmin
-          ? t(`Pantau progres antrean ${activeLine === 'all' ? 'semua robot' : activeLine} ${type}.`, `Monitor ${type} queue progress for ${activeLine === 'all' ? 'all robots' : activeLine}.`)
+        subtitle={isAdmin || isManagement
+          ? t(`Pantau progres antrean ${isAdmin ? (activeLine === 'all' ? 'semua robot' : activeLine) : 'operasional'} ${type}.`, `Monitor ${type} queue progress for ${isAdmin ? (activeLine === 'all' ? 'all robots' : activeLine) : 'operational queue'}.`)
           : t(meta.subtitleId, meta.subtitleEn)}
         meta={
           <>
             <span className="page-meta__item">
-              <Flame size={12} /> {isAdmin ? (activeLine === 'all' ? t('Semua robot', 'All Robots') : activeLine) : activeWorkArea?.label ?? userLine} — {type}{!isAdmin && activeShift ? ` · ${t('Shift', 'Shift')} ${activeShift}` : ''}
+              <Flame size={12} /> {isAdmin ? (activeLine === 'all' ? t('Semua robot', 'All Robots') : activeLine) : isManagement ? t('Semua robot', 'All Robots') : activeWorkArea?.label ?? userLine} — {type}{!isAdmin && !isManagement && activeShift ? ` · ${t('Shift', 'Shift')} ${activeShift}` : ''}
             </span>
             <span className="page-meta__item">
               <ListOrdered size={12} /> {canOperateQueue ? t('Antrean operasional', 'Operational queue') : t('Mode pemantauan', 'Monitoring mode')}
@@ -407,7 +411,11 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                     <h3>{group.partNumber}</h3>
                     <span>
                       {group.line ?? userLine} · {group.model} · {type} · {t('Antrian', 'Queue')} #{group.no}
-                      {group.targetShift && ` · ${t('Shift', 'Shift')} ${group.targetShift}`}
+                      {group.sourceShift && group.targetShift
+                        ? ` · ${t('Scan Shift', 'Scan Shift')} ${group.sourceShift} → ${t('Produksi Shift', 'Production Shift')} ${group.targetShift}`
+                        : group.targetShift
+                          ? ` · ${t('Produksi Shift', 'Production Shift')} ${group.targetShift}`
+                          : ` · ${t('Belum dialokasikan', 'Not allocated')}`}
                       {group.process && ` · ${group.process}`}
                       {group.collectDate && ` · ${group.collectDate.slice(0, 10)}`}
                     </span>
@@ -564,8 +572,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                 <div className="info-grid">
                   <div className="info-item"><span className="info-label">{t('Operator', 'Operator')}</span><span className="info-value info-value--strong">{user?.name ?? t('Operator', 'Operator')}</span></div>
                   <div className="info-item"><span className="info-label">{t('Device', 'Device')}</span><span className="info-value">{meta.device}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Line', 'Line')}</span><span className="info-value">{isAdmin ? (activeLine === 'all' ? t('Semua robot', 'All Robots') : activeLine) : userLine} — {type}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Akses', 'Access')}</span><span className="info-value">{isAdmin ? t('Pemantauan saja', 'Monitoring only') : `${t('Aksi antrian', 'Queue Actions')} ${type}`}</span></div>
+                  <div className="info-item"><span className="info-label">{t('Line', 'Line')}</span><span className="info-value">{isAdmin || isManagement ? t('Semua robot', 'All Robots') : userLine} — {type}</span></div>
+                  <div className="info-item"><span className="info-label">{t('Akses', 'Access')}</span><span className="info-value">{isAdmin || isManagement ? t('Pemantauan saja', 'Monitoring only') : `${t('Aksi antrian', 'Queue Actions')} ${type}`}</span></div>
                 </div>
               </div>
             </div>

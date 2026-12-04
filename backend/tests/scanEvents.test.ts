@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
   canReceiveQueueEvent,
+  canReceiveScanEvent,
   createQueueEventBus,
   createScanEventBus,
   encodeSseFrame,
@@ -134,4 +135,11 @@ test('queue events reach only authorized sessions', () => {
   assert.equal(canReceiveQueueEvent(leader, makeQueueEvent({ line: 'Robot H' })), false)
   assert.equal(canReceiveQueueEvent(leader, makeQueueEvent({ line: null })), true)
   assert.equal(canReceiveQueueEvent({ role: 'management', line: '', areas: [] }, subAssyEvent), true)
+})
+
+test('scan notices are delivered only to Admin and Leader', () => {
+  assert.equal(canReceiveScanEvent('admin'), true)
+  assert.equal(canReceiveScanEvent('leader'), true)
+  assert.equal(canReceiveScanEvent('management'), false)
+  assert.equal(canReceiveScanEvent('operator_assy'), false)
 })

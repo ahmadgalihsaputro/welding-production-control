@@ -28,6 +28,13 @@ test('visible queue items lets admin see all lines', () => {
   assert.equal(visible.length, 2)
 })
 
+test('management sees the operational queue read-only', () => {
+  const visible = visibleQueueItems('management', [assyItem, otherLineItem, subAssyItem], [])
+  assert.equal(visible.length, 3)
+  assert.equal(authorizePrint('management', assyItem, []).ok, false)
+  assert.equal(authorizeQueueMutation('management', assyItem, [], ['status']).ok, false)
+})
+
 test('print authorization allows only assy operator and leader', () => {
   assert.equal(authorizePrint('operator_assy', assyItem, [assyArea]).ok, true)
   assert.equal(authorizePrint('leader', assyItem, []).ok, true)
