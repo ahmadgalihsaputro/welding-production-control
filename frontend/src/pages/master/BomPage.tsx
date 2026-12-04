@@ -107,7 +107,11 @@ export function BomPage() {
     () => parts.filter((part) => part.type === 'Assy').sort((a, b) => a.partNumber.localeCompare(b.partNumber)),
     [parts],
   )
-  const subAssyParts = useMemo(
+  const subAssyParentParts = useMemo(
+    () => parts.filter((part) => part.type === 'Sub_Assy').sort((a, b) => a.partNumber.localeCompare(b.partNumber)),
+    [parts],
+  )
+  const nonParentParts = useMemo(
     () => parts.filter((part) => part.type !== 'Assy'),
     [parts],
   )
@@ -122,7 +126,7 @@ export function BomPage() {
   const componentOptions = useMemo(
     () =>
       [
-        ...subAssyParts.map((part) => ({
+        ...nonParentParts.map((part) => ({
           value: part.partNumber,
           label: `${part.partNumber} · ${part.type.replace('_', ' ')}`,
           disabled: part.status === 'inactive',
@@ -133,7 +137,7 @@ export function BomPage() {
           disabled: false,
         })),
       ].sort((left, right) => left.value.localeCompare(right.value)),
-    [subAssyParts, stockOnlyItems],
+    [nonParentParts, stockOnlyItems],
   )
   const filteredComponentOptions = useMemo(() => {
     const needle = componentSearch.trim().toLowerCase()
@@ -141,11 +145,16 @@ export function BomPage() {
     return componentOptions.filter((option) => option.label.toLowerCase().includes(needle))
   }, [componentOptions, componentSearch])
 
+  const allParentParts = useMemo(
+    () => parts.filter((part) => part.type === 'Assy' || part.type === 'Sub_Assy'),
+    [parts],
+  )
+
   useEffect(() => {
-    if (parentPartNumber && !assyParts.some((part) => part.partNumber === parentPartNumber)) {
+    if (parentPartNumber && !allParentParts.some((part) => part.partNumber === parentPartNumber)) {
       setParentPartNumber('')
     }
-  }, [assyParts, parentPartNumber])
+  }, [allParentParts, parentPartNumber])
 
   useEffect(() => {
     if (componentOptions.length === 0) {
@@ -195,8 +204,18 @@ export function BomPage() {
   }, [visibleComponents])
 
   const planQty = Math.max(0, Number(assyPlanQty) || 0)
-  const configuredParentCount = new Set(bomRows.map((row) => row.parentPartNumber)).size
-  const selectedParent = assyParts.find((part) => part.partNumber === parentPartNumber)
+  const configuredAssyCount = new Set(
+    bomRows
+      .filter((row) => assyParts.some((part) => part.partNumber === row.parentPartNumber))
+      .map((row) => row.parentPartNumber),
+  ).size
+  const configuredSubAssyCount = new Set(
+    bomRows
+      .filter((row) => subAssyParentParts.some((part) => part.partNumber === row.parentPartNumber))
+      .map((row) => row.parentPartNumber),
+  ).size
+  const selectedParent = allParentParts.find((part) => part.partNumber === parentPartNumber)
+  const parentTypeName = selectedParent?.type === 'Sub_Assy' ? 'Sub Assy' : 'Assy'
   const editingRow = editing ? components.find((row) => row.componentPartNumber === editing.componentPartNumber) : undefined
   const refreshBom = async () => setBomRows(await listBom())
 
@@ -212,7 +231,7 @@ export function BomPage() {
   const addOrUpdateComponent = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!parentPartNumber) {
-      setError('Pilih part Assy untuk melihat atau mengubah komposisinya.')
+      setError('Pilih part Assy atau Sub Assy untuk melihat atau mengubah komposisinya.')
       return
     }
     if (!componentPartNumber) {
@@ -221,14 +240,14 @@ export function BomPage() {
     }
     const qty = Number(quantityPerAssy)
     if (!Number.isInteger(qty) || qty < 1) {
-      setError('Qty per 1 Assy harus bilangan bulat minimal 1.')
+      setError(`Qty per 1 ${parentTypeName} harus bilangan bulat minimal 1.`)
       return
     }
 
     const existing = components.find((row) => row.componentPartNumber === componentPartNumber)
     const confirmed = await confirm({
       title: existing ? 'Konfirmasi perubahan BOM' : 'Konfirmasi tambah komponen',
-      message: `${existing ? 'Perbarui' : 'Tambahkan'} ${componentPartNumber} sebanyak ${qty} pcs untuk 1 Assy ${parentPartNumber}?`,
+      message: `${existing ? 'Perbarui' : 'Tambahkan'} ${componentPartNumber} sebanyak ${qty} pcs untuk 1 ${parentTypeName} ${parentPartNumber}?`,
       confirmLabel: existing ? 'Simpan perubahan' : 'Tambah komponen',
     })
     if (!confirmed) return
@@ -239,7 +258,7 @@ export function BomPage() {
     try {
       if (existing) {
         await updateBomComponent(parentPartNumber, componentPartNumber, qty)
-        setNotice(`Qty ${componentPartNumber} diperbarui menjadi ${qty} pcs per 1 Assy.`)
+        setNotice(`Qty ${componentPartNumber} diperbarui menjadi ${qty} pcs per 1 ${parentTypeName}.`)
       } else {
         await addBomComponent(parentPartNumber, { partNumber: componentPartNumber, quantityPerAssy: qty })
         setNotice(`${componentPartNumber} ditambahkan ke BOM ${parentPartNumber}.`)
@@ -256,12 +275,12 @@ export function BomPage() {
   const saveQuantity = async (row: BomComponentRecord) => {
     const qty = Number(editing?.value)
     if (!Number.isInteger(qty) || qty < 1) {
-      setError('Qty per 1 Assy harus bilangan bulat minimal 1.')
+      setError(`Qty per 1 ${parentTypeName} harus bilangan bulat minimal 1.`)
       return
     }
     const confirmed = await confirm({
       title: 'Konfirmasi perubahan qty',
-      message: `Ubah kebutuhan ${row.componentPartNumber} menjadi ${qty} pcs per 1 Assy ${row.parentPartNumber}?`,
+      message: `Ubah kebutuhan ${row.componentPartNumber} menjadi ${qty} pcs per 1 ${parentTypeName} ${row.parentPartNumber}?`,
       confirmLabel: 'Simpan perubahan',
     })
     if (!confirmed) return
@@ -271,7 +290,7 @@ export function BomPage() {
     setNotice('')
     try {
       await updateBomComponent(row.parentPartNumber, row.componentPartNumber, qty)
-      setNotice(`Qty ${row.componentPartNumber} diperbarui menjadi ${qty} pcs per 1 Assy.`)
+      setNotice(`Qty ${row.componentPartNumber} diperbarui menjadi ${qty} pcs per 1 ${parentTypeName}.`)
       setEditing(null)
       await refreshBom()
     } catch (saveError) {
@@ -307,7 +326,7 @@ export function BomPage() {
   const parentColumns: Column<ProductionPartRecord>[] = [
     {
       key: 'part',
-      header: 'Part Assy',
+      header: 'Part Parent',
       render: (part) => (
         <div className="cell-stack">
           <span className="cell-main mono">{part.partNumber}</span>
@@ -349,13 +368,13 @@ export function BomPage() {
     },
     {
       key: 'quantity',
-      header: 'Qty / 1 Assy',
+      header: `Qty / 1 ${parentTypeName}`,
       align: 'right',
       render: (row) => <span className="mono strong">{formatNumber(row.quantityPerAssy)} pcs</span>,
     },
     {
       key: 'planned',
-      header: `Kebutuhan ${formatNumber(planQty)} Assy`,
+      header: `Kebutuhan ${formatNumber(planQty)} ${parentTypeName}`,
       align: 'right',
       render: (row) => <span className="mono">{formatNumber(row.quantityPerAssy * planQty)} pcs</span>,
     },
@@ -377,10 +396,10 @@ export function BomPage() {
       <PageHeader
         eyebrow="Master Data"
         title="BOM"
-        subtitle="Pilih part Assy untuk melihat komposisi Sub Assy, Press Part, Child Part, dan Bolt & Nut yang digunakan."
+        subtitle="Pilih part Assy atau Sub Assy untuk melihat komposisi komponen, Press Part, Child Part, dan Bolt & Nut yang digunakan."
         meta={
           <>
-            <span className="page-meta__item"><Boxes size={12} /> {assyParts.length} part Assy</span>
+            <span className="page-meta__item"><Boxes size={12} /> {assyParts.length} Assy · {subAssyParentParts.length} Sub Assy</span>
             <span className="page-meta__item"><Layers3 size={12} /> {formatNumber(bomRows.length)} komponen</span>
           </>
         }
@@ -391,45 +410,64 @@ export function BomPage() {
       {notice && !selectedParent && <Callout tone="success">{notice}</Callout>}
       {loading && parts.length === 0 && <Callout tone="info">Memuat daftar BOM…</Callout>}
 
-      <section className="card">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">Daftar part Assy</h2>
-            <p className="section-sub">Klik salah satu part Assy untuk membuka komposisinya.</p>
+      <div className="report-split" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">BOM Assy</h2>
+              <p className="section-sub">Klik salah satu part Assy untuk melihat atau mengubah komposisinya.</p>
+            </div>
+            <Badge tone="neutral">{configuredAssyCount} dari {assyParts.length} ada BOM</Badge>
           </div>
-          <Badge tone="neutral">{configuredParentCount} dari {assyParts.length} sudah memiliki BOM</Badge>
-        </div>
-        <DataTable
-          columns={parentColumns}
-          rows={assyParts}
-          rowKey={(part) => part.partNumber}
-          minWidth={720}
-          emptyMessage="Belum ada part bertipe Assy."
-        />
-      </section>
+          <DataTable
+            columns={parentColumns}
+            rows={assyParts}
+            rowKey={(part) => part.partNumber}
+            minWidth={480}
+            emptyMessage="Belum ada part bertipe Assy."
+          />
+        </section>
+
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">BOM Sub Assy</h2>
+              <p className="section-sub">Klik salah satu part Sub Assy untuk melihat atau mengubah komposisinya.</p>
+            </div>
+            <Badge tone="sky">{configuredSubAssyCount} dari {subAssyParentParts.length} ada BOM</Badge>
+          </div>
+          <DataTable
+            columns={parentColumns}
+            rows={subAssyParentParts}
+            rowKey={(part) => part.partNumber}
+            minWidth={480}
+            emptyMessage="Belum ada part bertipe Sub Assy."
+          />
+        </section>
+      </div>
 
       {selectedParent && (
         <FormDialog
           open
           onClose={() => selectParent('')}
           titleId="bom-composition-title"
-          title={`Komposisi ${selectedParent.partNumber}`}
+          title={`Komposisi ${selectedParent.partNumber} (${parentTypeName})`}
           subtitle={`${selectedParent.line} · ${selectedParent.models.join(', ') || 'Model belum diatur'}`}
           badge={<Badge tone={components.length ? 'success' : 'warning'}>{components.length} komponen</Badge>}
           className="form-dialog--wide"
         >
           {error && <Callout tone="danger" title="Aksi gagal">{error}</Callout>}
           {notice && <Callout tone="success">{notice}</Callout>}
-          {selectedParent.status === 'inactive' && <Callout tone="warning">Part Assy ini sedang nonaktif.</Callout>}
+          {selectedParent.status === 'inactive' && <Callout tone="warning">Part {parentTypeName} ini sedang nonaktif.</Callout>}
 
           <div className="form-grid">
-            <Field label="Qty Assy yang direncanakan" htmlFor="assy-plan-qty" hint="Dipakai untuk menghitung total kebutuhan komponen.">
+            <Field label={`Qty ${parentTypeName} yang direncanakan`} htmlFor="assy-plan-qty" hint={`Dipakai untuk menghitung total kebutuhan komponen.`}>
               <input id="assy-plan-qty" className="input" type="number" min="0" step="1" value={assyPlanQty} onChange={(event) => setAssyPlanQty(event.target.value)} autoFocus />
             </Field>
           </div>
 
           <form className="form-grid bom-add-form" onSubmit={(event) => void addOrUpdateComponent(event)}>
-            <Field label="Part komponen" htmlFor="bom-component-search" hint="Cari PN atau jenis, lalu pilih hasilnya.">
+            <Field label="Part komponen" htmlFor="bom-component-search" hint={`Cari PN, Sub Assy, Press Part, Child Part, Bolt, Nut, lalu pilih hasilnya.`}>
               <SearchInput
                 id="bom-component-search"
                 value={componentSearch}
@@ -437,7 +475,7 @@ export function BomPage() {
                   setComponentSearch(value)
                   setComponentPartNumber('')
                 }}
-                placeholder="Cari PN, Sub Assy, Press Part, Bolt, Nut…"
+                placeholder="Cari PN, Sub Assy, Press Part, Child Part, Bolt, Nut…"
                 className="search-inline"
               />
               {showComponentOptions && (
@@ -473,7 +511,7 @@ export function BomPage() {
                 </div>
               )}
             </Field>
-            <Field label="Qty untuk 1 Assy" htmlFor="bom-quantity" hint="Bilangan bulat minimal 1.">
+            <Field label={`Qty untuk 1 ${parentTypeName}`} htmlFor="bom-quantity" hint="Bilangan bulat minimal 1.">
               <input id="bom-quantity" className="input" type="number" min="1" step="1" value={quantityPerAssy} placeholder="Isi qty aktual" onChange={(event) => setQuantityPerAssy(event.target.value)} required />
             </Field>
             <div className="form-actions bom-add-form__actions">
@@ -494,14 +532,14 @@ export function BomPage() {
                     <h3 className="section-title">{group}</h3>
                     <Badge tone={sourceTone(rows[0])}>{rows.length} part</Badge>
                   </div>
-                  <DataTable columns={componentColumns} rows={rows} rowKey={(row) => row.componentPartNumber} minWidth={780} />
+                  <DataTable columns={componentColumns} rows={rows} rowKey={(row) => row.componentPartNumber} minWidth={720} />
                 </section>
               ))}
             </div>
           ) : (
             <div className="empty-state">
               <div className="empty-state__icon"><Boxes size={22} /></div>
-              <strong>{components.length === 0 ? 'Belum ada komposisi untuk part Assy ini' : 'Tidak ada komponen yang cocok dengan pencarian'}</strong>
+              <strong>{components.length === 0 ? `Belum ada komposisi untuk part ${parentTypeName} ini` : 'Tidak ada komponen yang cocok dengan pencarian'}</strong>
               <p>Hanya komponen yang benar-benar digunakan perlu ditambahkan ke BOM.</p>
             </div>
           )}
@@ -511,8 +549,8 @@ export function BomPage() {
       {!selectedParent && (
         <div className="empty-state">
           <div className="empty-state__icon"><Boxes size={22} /></div>
-          <strong>Pilih part Assy</strong>
-          <p>Klik "Lihat komposisi" pada tabel untuk membuka popup komposisi dan menambah komponen.</p>
+          <strong>Pilih part Assy atau Sub Assy</strong>
+          <p>Klik "Lihat komposisi" pada tabel untuk membuka dialog komposisi dan menambah komponen.</p>
         </div>
       )}
 
@@ -521,11 +559,11 @@ export function BomPage() {
         onClose={() => setEditing(null)}
         titleId="bom-qty-form-title"
         title={`Ubah qty · ${editing?.componentPartNumber ?? ''}`}
-        subtitle={editingRow ? `Qty saat ini ${formatNumber(editingRow.quantityPerAssy)} pcs per 1 Assy ${editingRow.parentPartNumber}.` : undefined}
+        subtitle={editingRow ? `Qty saat ini ${formatNumber(editingRow.quantityPerAssy)} pcs per 1 ${parentTypeName} ${editingRow.parentPartNumber}.` : undefined}
         badge={selectedParent ? <Badge tone="neutral">{selectedParent.partNumber}</Badge> : undefined}
       >
         {error && <Callout tone="danger" title="Aksi gagal">{error}</Callout>}
-        <Field label="Qty per 1 Assy" htmlFor="bom-edit-qty" hint="Bilangan bulat minimal 1.">
+        <Field label={`Qty per 1 ${parentTypeName}`} htmlFor="bom-edit-qty" hint="Bilangan bulat minimal 1.">
           <input
             id="bom-edit-qty"
             className="input mono"
