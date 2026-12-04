@@ -19,10 +19,14 @@ import type { ShiftNumber } from '../../types'
 import { formatNumber } from '../../lib/utils'
 import { describeApiError } from '../../lib/api'
 import { listBom, listParts, type ProductionPartRecord } from '../../lib/masterApi'
+import {
+  countAllocatedQueueItems,
+  unallocatedQueueItems as unallocatedQueueItemsFor,
+} from '../../lib/queueAllocation'
 
 export function ProductionAllocationPage() {
   const { user, activeLine } = useAuth()
-  const { requests, items, allocateRequest } = useQueue()
+  const { requests, items, allocateRequest, allocateQueue } = useQueue()
   const { shifts, error: shiftError } = useShiftConfig()
   const [message, setMessage] = useState('')
   const [parts, setParts] = useState<ProductionPartRecord[]>([])
@@ -93,6 +97,14 @@ export function ProductionAllocationPage() {
     (request) =>
       request.status === 'allocated' &&
       (activeLine === 'all' || request.line === activeLine),
+  )
+  const unallocatedQueueItems = useMemo(
+    () => unallocatedQueueItemsFor(items, activeLine),
+    [items, activeLine],
+  )
+  const allocatedQueueCount = useMemo(
+    () => countAllocatedQueueItems(items, activeLine),
+    [items, activeLine],
   )
   const cycleConfigs = new Map(cycles.map((item) => [item.partNumber, item]))
   const cycleTimes = new Map(
@@ -231,27 +243,29 @@ export function ProductionAllocationPage() {
     )
   }
 
+  const handleAllocateQueue = async (id: string, shift: ShiftNumber) => {
+    if (!user) return
+    setMessage('Mengalokasikan antrean scan…')
+    const result = await allocateQueue(id, shift, user.role)
+    if (!result.ok) {
+      setMessage(result.error ?? 'Antrean gagal dialokasikan.')
+      return
+    }
+    setMessage(`Antrean ${result.item?.partNumber ?? ''} masuk Shift ${shift}.`)
+  }
+
   return (
     <div className="page">
       <PageHeader
         eyebrow="Production Control · Admin"
         title="Antrian Admin & Alokasi Produksi"
-        subtitle="Tinjau hasil scan Collect/Supply, lihat estimasi waktu bila cycle time tersedia, lalu tetapkan shift produksi. Alokasi tidak mencatat hasil produksi atau mencetak kanban."
+        subtitle="Tinjau antrean scan dan permintaan legacy, lalu tetapkan shift produksi."
         meta={
           <span className="page-meta__item">
               <CalendarClock size={12} /> {activeLine === 'all' ? 'Robot G & H' : activeLine} · Shift 1 & 2
           </span>
         }
       />
-
-      <Callout tone="info" title="Permintaan tersusun menurut line produksi">
-        PN yang discan masuk ke antrean Admin sesuai mapping Robot G/H. Filter line dan tetapkan
-        shift produksi; alokasi Assy juga membuat antrean Sub Assy otomatis berdasarkan BOM aktif.
-      </Callout>
-      <Callout tone="success" title="Terhubung ke database produksi">
-        Permintaan di halaman ini berasal langsung dari scan kanban. Alokasi shift dan antrean
-        tersimpan di server, sehingga operator di perangkat lain melihat data yang sama.
-      </Callout>
 
       {shiftError && (
         <Callout tone="danger" title="Konfigurasi shift tidak tersedia">
@@ -269,11 +283,11 @@ export function ProductionAllocationPage() {
       <div className="kpi-grid">
         <StatCard
           label="Menunggu alokasi"
-          value={String(pendingRequests.length)}
+          value={String(pendingRequests.length + unallocatedQueueItems.length)}
           suffix="kanban"
           icon={PackageCheck}
           tone="orange"
-          note="Hasil scan Collect/Supply"
+          note="Scan queue + permintaan legacy"
         />
         <StatCard
           label="Waktu tersedia Shift 1"
@@ -293,7 +307,7 @@ export function ProductionAllocationPage() {
         />
         <StatCard
           label="Sudah dialokasikan"
-          value={String(allocatedRequests.length)}
+          value={String(allocatedQueueCount)}
           suffix="kanban"
           icon={Split}
           tone="amber"
@@ -378,16 +392,96 @@ export function ProductionAllocationPage() {
         )}
       </section>
 
+      {unallocatedQueueItems.length > 0 && (
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">Antrean scan belum dialokasikan</h2>
+              <p className="section-sub">
+                QueueItem hasil scan Collect/Supply tanpa target shift. Alokasi memperbarui item yang sama, tanpa membuat duplikat.
+              </p>
+            </div>
+            <Badge tone="neutral">{unallocatedQueueItems.length} queue</Badge>
+          </div>
+          <div className="stack-sm">
+            {unallocatedQueueItems.map((item) => {
+              const config = cycleConfigs.get(item.partNumber)
+              const estimatedMinutes = estimateProductionMinutes(
+                Math.max(item.taken - (item.printedQty ?? 0), 0),
+                config?.secondsPerPiece,
+              )
+              return (
+                <article className="glass-inset" key={item.id} style={{ padding: 14 }}>
+                  <div className="row row--between row--wrap" style={{ gap: 12 }}>
+                    <div className="cell-stack">
+                      <strong className="mono">{item.partNumber}</strong>
+                      <span className="cell-sub">
+                        {item.type}
+                        {item.process ? ` · ${item.process}` : ''}
+                        {' · '}{item.model}
+                      </span>
+                    </div>
+                    <div className="row row--wrap">
+                      <Badge tone="sky">Queue Scan</Badge>
+                      <Badge tone="neutral">{item.line ?? 'Tanpa line'}</Badge>
+                      <Badge tone={item.type === 'Assy' ? 'sky' : 'orange'}>
+                        {item.type}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="info-grid" style={{ marginTop: 12 }}>
+                    <div className="info-item">
+                      <span className="info-label">Qty kanban</span>
+                      <span className="info-value info-value--strong">
+                        {formatNumber(item.taken)} pcs
+                      </span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Scan masuk</span>
+                      <span className="info-value">
+                        {new Date(item.time).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Shift Collect/Supply</span>
+                      <span className="info-value">
+                        {item.sourceShift ? `Shift ${item.sourceShift}` : 'Tidak terdeteksi'}
+                      </span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Estimasi kerja</span>
+                      <span className="info-value">
+                        {estimatedMinutes === undefined
+                          ? 'Cycle time belum diatur'
+                          : `${estimatedMinutes.toFixed(1)} menit`}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="form-actions">
+                    <Button variant="secondary" onClick={() => void handleAllocateQueue(item.id, 1)}>
+                      Alokasikan ke Shift 1
+                    </Button>
+                    <Button variant="primary" onClick={() => void handleAllocateQueue(item.id, 2)}>
+                      Alokasikan ke Shift 2
+                    </Button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <div className="section-head">
           <div>
-            <h2 className="section-title">Permintaan belum dialokasikan</h2>
+            <h2 className="section-title">Permintaan legacy menunggu alokasi</h2>
             <p className="section-sub">
-              Satu baris mewakili satu kanban hasil scan. Penetapan shift mempertahankan qty kanban.
+              Satu baris mewakili satu ProductionRequest. Alokasi membuat antrean baru; antrean scan di atas diperbarui tanpa duplikat.
             </p>
           </div>
           <div className="row row--wrap">
-            <Badge tone="neutral">{pendingRequests.length} menunggu</Badge>
+            <Badge tone="neutral">{pendingRequests.length} legacy</Badge>
           </div>
         </div>
 
@@ -529,8 +623,8 @@ export function ProductionAllocationPage() {
         ) : (
           <div className="empty-state">
             <div className="empty-state__icon"><Split size={22} /></div>
-            <strong>Tidak ada permintaan menunggu</strong>
-            <p>Scan Collect atau Supply berikutnya akan muncul di halaman ini untuk ditinjau Admin.</p>
+            <strong>Tidak ada permintaan legacy menunggu</strong>
+            <p>Antrean scan baru muncul di bagian atas; permintaan ProductionRequest lama tetap ditangani di sini.</p>
           </div>
         )}
       </section>
@@ -539,8 +633,8 @@ export function ProductionAllocationPage() {
         <section className="card">
           <div className="section-head">
             <div>
-              <h2 className="section-title">Alokasi terbaru</h2>
-              <p className="section-sub">Permintaan yang sudah diteruskan ke antrean produksi</p>
+              <h2 className="section-title">Alokasi legacy terbaru</h2>
+              <p className="section-sub">Permintaan ProductionRequest yang sudah diteruskan ke antrean produksi</p>
             </div>
           </div>
           <div className="stack-sm">

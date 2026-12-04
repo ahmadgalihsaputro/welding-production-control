@@ -171,6 +171,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       ...(result.value.planStatus ? { planStatus: result.value.planStatus } : {}),
       ...(result.value.targetShift ? { targetShift: result.value.targetShift } : {}),
       ...(result.value.collectDate ? { collectDate: result.value.collectDate } : {}),
+      ...(result.value.line ? { line: result.value.line } : {}),
     }
     await deps.audit(
       actor,
@@ -220,6 +221,7 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
     requestCode: result.value.code,
     source: principal.source,
     at: new Date(input.now).toISOString(),
+    line: null,
   }
   await deps.audit(actor, auditDetail(actor, `${result.value.partNumber} · request ${result.value.code} · ${actor.name}`))
   deps.publish(event)

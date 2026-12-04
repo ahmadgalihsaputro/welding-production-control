@@ -5,7 +5,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
-import { publishScanEvent, publishQueueEvent } from '../lib/scanEvents.js'
+import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
 import { createQueueItemsForRequest } from '../lib/queue.js'
 import {
   AllocationConflictError,
@@ -14,6 +14,7 @@ import {
   type ShiftNumber,
 } from '../lib/allocation.js'
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
+import { queueAllocationError } from '../lib/queueAllocation.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
@@ -113,6 +114,10 @@ router.get('/requests', authenticate, async (req, res, next) => {
 
 const allocateSchema = z.object({
   targetShift: z.number().int().min(1).max(2).optional(),
+})
+
+const allocateQueueSchema = z.object({
+  targetShift: z.number().int().min(1).max(2),
 })
 
 router.post(
@@ -227,6 +232,66 @@ router.post(
         loads: decision.loads,
         warnings: decision.warnings,
       })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+// Allocates a scanned collect QueueItem that has no target shift yet. The
+// update is conditional so two Admins cannot allocate the same item twice.
+router.post(
+  '/queue/:id/allocate',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const { targetShift } = allocateQueueSchema.parse(req.body)
+      const item = await prisma.queueItem.findUnique({
+        where: { id: String(req.params.id) },
+      })
+      if (!item) return res.status(404).json({ message: 'Queue item not found.' })
+      const visible = visibleQueueItems(req.user!.role, [item], req.user!.areas)
+      if (visible.length !== 1) {
+        return res.status(403).json({ message: 'Kanban di luar area kerja tidak dapat dialokasikan.' })
+      }
+      const conflict = queueAllocationError(item)
+      if (conflict) {
+        return res.status(409).json({ message: conflict })
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.queueItem.updateMany({
+          where: { id: item.id, targetShift: null, status: { not: 'complete' } },
+          data: { targetShift },
+        })
+        if (claimed.count !== 1) return null
+        await tx.auditLog.create({
+          data: {
+            title: `Antrean ${item.partNumber} dialokasikan ke Shift ${targetShift}`,
+            detail: `${item.partNumber} · ${item.taken} pcs · ${item.line ?? 'tanpa line'} · oleh ${req.user!.name}`,
+            type: item.type,
+            line: item.line,
+            process: item.process,
+          },
+        })
+        return tx.queueItem.findUniqueOrThrow({ where: { id: item.id } })
+      })
+      if (!updated) {
+        return res.status(409).json({ message: 'Antrean sudah dialokasikan oleh proses lain. Muat ulang daftar.' })
+      }
+
+      publishQueueEvent({
+        kind: 'updated',
+        id: updated.id,
+        queueType: queueEventCategory(updated.type),
+        partNumber: updated.partNumber,
+        line: updated.line,
+        targetShift: updated.targetShift,
+        targetDate: updated.collectDate?.toISOString().slice(0, 10) ?? null,
+        at: new Date().toISOString(),
+      })
+      return res.json({ ok: true, item: updated })
     } catch (error) {
       next(error)
     }
@@ -491,6 +556,15 @@ router.post(
       const authorization = authorizePrint(req.user!.role, item, req.user!.areas)
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
+      }
+      const directPrintJob = await prisma.queuePrintJob.findFirst({
+        where: { queueItemId: item.id },
+        select: { id: true },
+      })
+      if (directPrintJob) {
+        return res.status(409).json({
+          message: 'Antrean ini memakai alur cetak label. Selesaikan lewat label, bukan cetak produksi, agar stok tidak tercatat dua kali.',
+        })
       }
 
       const part = await prisma.productionPart.findUnique({

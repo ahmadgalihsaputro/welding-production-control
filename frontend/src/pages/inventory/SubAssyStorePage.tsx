@@ -146,7 +146,7 @@ export function SubAssyStorePage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Sub Assy Store"
-        subtitle="Stok Sub Assy dengan parameter safety stock & Max Store per part number. Kebutuhan replenishment mengikuti pengambilan aktual Team Supply."
+        subtitle="Stok Sub Assy dengan safety stock dan Max Store per part number."
         meta={
           <>
             <span className="page-meta__item">
@@ -294,10 +294,6 @@ export function SubAssyStorePage() {
               <span className="info-value">{parameterItem?.location ?? '—'}</span>
             </div>
           </div>
-          <Callout tone="info" className="callout" style={{ marginTop: 14 }}>
-            Stok gabungan untuk PN yang digunakan beberapa model tetap dihitung sebagai satu
-            saldo store.
-          </Callout>
         </section>
       </div>
     </div>

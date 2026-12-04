@@ -458,6 +458,17 @@ export async function allocateProductionRequest(
   return mapQueueItem(result.item)
 }
 
+export async function allocateQueueItem(
+  id: string,
+  targetShift: ShiftNumber,
+): Promise<QueueItem> {
+  const result = await api.post<{ ok: boolean; item: ApiQueueItem }>(
+    `/production/queue/${id}/allocate`,
+    { targetShift },
+  )
+  return mapQueueItem(result.item)
+}
+
 export async function printProductionKanban(id: string, operator: string): Promise<ApiPrintResult> {
   return api.post<ApiPrintResult>(`/production/queue/${id}/print`, { operator })
 }

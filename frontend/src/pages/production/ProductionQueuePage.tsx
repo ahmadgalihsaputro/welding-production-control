@@ -151,6 +151,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const [processFilter, setProcessFilter] = useState(t('Semua proses', 'All Processes'))
 
   useEffect(() => {
+    if (!canPrint) return
     void listRegisteredPrinters()
       .then((rows) => {
         setPrinters(rows)
@@ -163,7 +164,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           tone: 'error',
         })
       })
-  }, [addToast, t])
+  }, [addToast, canPrint, t])
 
   useEffect(() => {
     setProcessFilter(t('Semua proses', 'All Processes'))
@@ -315,7 +316,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         eyebrow={t('Production Control', 'Production Control')}
         title={t(meta.titleId, meta.titleEn)}
         subtitle={isAdmin
-          ? t(`Mode pemantauan: lihat progres antrean ${activeLine === 'all' ? 'semua robot' : activeLine} ${type}.`, `Monitoring mode: view queue progress for ${activeLine === 'all' ? 'all robots' : activeLine} ${type}.`)
+          ? t(`Pantau progres antrean ${activeLine === 'all' ? 'semua robot' : activeLine} ${type}.`, `Monitor ${type} queue progress for ${activeLine === 'all' ? 'all robots' : activeLine}.`)
           : t(meta.subtitleId, meta.subtitleEn)}
         meta={
           <>
@@ -337,19 +338,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         )}
       />
 
-      {isOperator && activeShift && (
-        <Callout tone="info" title={t('Mode Operator', 'Operator Mode')}>
-          {t('Anda dapat mencetak label Kanban untuk grup antrean yang ditugaskan ke shift ini.', 'You can print Kanban labels for queue groups allocated to this shift.')}
-        </Callout>
-      )}
       {isOperator && !activeShift && (
-        <Callout tone="warning" title={t('Non-shift Operator', 'Non-shift Operator')}>
-          {t('Anda tidak sedang dijadwalkan pada Shift 1 atau Shift 2. Aksi produksi dinonaktifkan.', 'You are not scheduled for Shift 1 or Shift 2. Production actions are disabled.')}
-        </Callout>
-      )}
-      {isAdmin && (
-        <Callout tone="info" title={t('Mode Pemantauan', 'Monitoring Mode')}>
-          {t('Anda dapat melihat status dan progres produksi, tetapi tidak dapat mencetak label Kanban.', 'You can view production status and progress, but cannot print Kanban labels.')}
+        <Callout tone="warning" title={t('Aksi dinonaktifkan', 'Actions disabled')}>
+          {t('Anda tidak dijadwalkan pada Shift 1 atau Shift 2.', 'You are not scheduled for Shift 1 or Shift 2.')}
         </Callout>
       )}
 
@@ -564,10 +555,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             </div>
 
             <div className="stack">
-              <Callout tone="info" title={isAdmin ? t('Informasi progres produksi', 'Production Progress Info') : t('Cetak label Kanban', 'Print Kanban Label')}>
+              <Callout tone="info" title={isAdmin ? t('Mode pantau', 'Monitoring') : t('Cetak label Kanban', 'Print Kanban Label')}>
                 {isAdmin
-                  ? t('Status cetak label dicatat terpisah dari status produksi. Admin hanya memantau progresnya.', 'Label print status is tracked separately from production status. Admin only monitors progress.')
-                  : t('Satu klik Cetak mengirim satu label Kanban ke Windows Spooler. Status produksi dan pencatatan hasil tetap terpisah.', 'One click Print sends one Kanban label to the Windows Spooler. Production status and result recording remain separate.')}
+                  ? t('Status cetak dicatat terpisah dari status produksi.', 'Print status is tracked separately from production status.')
+                  : t('Satu klik Cetak mengirim satu label Kanban ke Windows Spooler.', 'One click Print sends one Kanban label to the Windows Spooler.')}
               </Callout>
               <div className="glass-inset" style={{ padding: 14 }}>
                 <div className="info-grid">

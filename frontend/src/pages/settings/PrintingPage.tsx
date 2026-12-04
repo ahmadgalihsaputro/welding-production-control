@@ -506,8 +506,8 @@ export function PrintingPage() {
             </div>
           </section>
 
-          <Callout tone="info" title={t('Tersinkron dengan Kanban', 'Synced with Kanban')}>
-            {t('Printer yang dipilih pada Kanban Configuration tersimpan di database. Jika sebuah Kanban tidak memilih printer, printer default dari Device Management yang dipakai.', 'The printer selected in Kanban Configuration is stored in the database. If a Kanban does not select a printer, the default printer from Device Management is used.')}
+          <Callout tone="info" title={t('Sinkron dengan Kanban', 'Synced with Kanban')}>
+            {t('Printer pilihan Kanban Configuration dipakai lebih dulu; jika kosong, printer default dari Device Management.', 'The Kanban Configuration printer is used first; otherwise the default printer from Device Management.')}
           </Callout>
         </div>
       </div>

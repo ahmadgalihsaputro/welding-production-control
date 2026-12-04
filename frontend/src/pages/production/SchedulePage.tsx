@@ -267,8 +267,8 @@ export function SchedulePage() {
         eyebrow={t('Production Control', 'Production Control')}
         title={t('Jadwal Produksi Assy', 'Assy Production Schedule')}
         subtitle={t(
-          `Jadwal Assy dari database untuk ${lineLabel}. Perubahan pada halaman ini langsung tersimpan dan dipakai bersama dashboard serta produksi Assy.`,
-          `Assy schedule from the database for ${lineLabel}. Changes on this page are saved immediately and shared with the dashboard and Assy production.`,
+          `Jadwal Assy ${lineLabel}. Perubahan tersimpan dan dipakai dashboard serta produksi Assy.`,
+          `Assy schedule for ${lineLabel}. Changes are saved and shared with the dashboard and Assy production.`,
         )}
         meta={
           <>
@@ -309,8 +309,8 @@ export function SchedulePage() {
       {isReadOnly && (
         <Callout tone="info" title={t('Akses pemantauan saja', 'Monitoring Access Only')}>
           {t(
-            'Jadwal dan progres dapat dilihat, tetapi role ini tidak dapat menambah, menghapus, atau memulai pekerjaan dari halaman ini.',
-            'Schedules and progress can be viewed, but this role cannot add, delete, or start jobs from this page.',
+            'Jadwal hanya dapat dilihat. Perubahan memerlukan role lain.',
+            'Schedules are read-only for this role.',
           )}
         </Callout>
       )}

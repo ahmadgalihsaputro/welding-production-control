@@ -273,7 +273,6 @@ export function MachinesPage() {
         titleId="machine-form-title"
         title={form.machineIds.length > 0 ? 'Ubah mesin / line' : 'Mesin / line baru'}
         subtitle="Satu baris mewakili satu mesin produksi, bukan jenis proses."
-        badge={<Badge tone="success">Terhubung database</Badge>}
       >
         {error && <Callout tone="danger" title="Aksi gagal">{error}</Callout>}
         <form className="form-grid master-machine-form" onSubmit={(event) => void saveMachine(event)}>

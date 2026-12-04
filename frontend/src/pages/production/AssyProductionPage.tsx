@@ -405,7 +405,7 @@ export function AssyProductionPage() {
             </div>
             <Callout tone="info" className="callout" style={{ marginTop: 14 }}>
               <span className="row" style={{ gap: 6 }}>
-                <Info size={13} /> {t('Jangan membuat Kanban ganda untuk box yang sama.', 'Do not create duplicate Kanban for the same box.')}
+                <Info size={13} /> {t('Jangan buat Kanban ganda untuk box yang sama.', 'Do not create duplicate Kanban for the same box.')}
               </span>
             </Callout>
           </SectionCard>

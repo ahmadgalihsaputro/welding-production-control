@@ -44,9 +44,12 @@ test('spool route uses fallback helpers for quantity and storeLocation', () => {
   assert.ok(block.includes('getStoreLocation'), 'spool must use getStoreLocation fallback')
 })
 
-test('spool event mapping uses queueItem.type directly (no ternary collapsing Supplier)', () => {
+test('spool event mapping propagates the original queue type (no ternary collapsing Supplier)', () => {
   const block = printSource.slice(printSource.indexOf('publishQueueEvent({'), printSource.indexOf('return res.json({ ok: true, job: completed })'))
-  assert.ok(block.includes('queueType: queueItem.type'), 'event must propagate original queue type')
+  assert.ok(
+    block.includes('queueType: queueEventCategory(queueItem.type)'),
+    'event must propagate original queue type',
+  )
   assert.ok(!block.includes('queueItem.type ==='), 'must not use ternary that collapses types')
 })
 

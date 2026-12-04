@@ -271,13 +271,6 @@ export function NotificationsPage() {
         </section>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <Callout tone="info" title={t('Notifikasi dalam aplikasi', 'In-app notifications')}>
-            {t(
-              'Notifikasi muncul pada ikon lonceng di topbar dan halaman ini. Data dihitung langsung dari stok serta pemakaian material di database, sehingga tersambung dengan menu Inventory Control dan Material.',
-              'Notifications appear on the bell icon in the topbar and this page. Data is calculated directly from stock and material consumption in the database, connecting with Inventory Control and Material menus.',
-            )}
-          </Callout>
-
           {!canEdit && (
             <Callout tone="warning" title={t('Hanya baca', 'Read-only')}>
               {t('Hanya Admin dan Leader yang dapat mengubah pengaturan notifikasi.', 'Only Admins and Leaders can change notification settings.')}

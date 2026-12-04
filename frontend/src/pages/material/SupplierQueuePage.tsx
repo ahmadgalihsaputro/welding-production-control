@@ -210,7 +210,7 @@ export function SupplierQueuePage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Antrian Supplier"
-        subtitle="Hasil scan scanner masuk ke sini otomatis. Waktu mutasi stok bergantung pada jenis request; konfirmasi Tandai Selesai menampilkan detailnya."
+        subtitle="Scan Supply masuk otomatis. Tandai Selesai menampilkan dampak stok."
         meta={<span className="page-meta__item"><Truck size={12} /> {requests.length} kanban menunggu</span>}
         actions={
           <Button variant="secondary" leftIcon={<RefreshCw size={15} />} loading={loading} onClick={() => void loadData()}>

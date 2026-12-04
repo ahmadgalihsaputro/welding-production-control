@@ -1,6 +1,5 @@
 import { Boxes, Layers3, Plus, RefreshCw, Search, Shapes, ToggleLeft } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
 import { DataTable, type Column } from '../../components/ui/DataTable'
@@ -261,7 +260,7 @@ export function ModelsPage() {
       <PageHeader
         eyebrow={t('Master Data', 'Master Data')}
         title="Model"
-        subtitle={t('Daftar model produksi yang tersimpan di database. Model menghubungkan part number, BOM, dan routing produksi.', 'List of production models stored in the database. Models link part numbers, BOM, and production routing.')}
+        subtitle={t('Model menghubungkan part number, BOM, dan routing produksi.', 'Models link part numbers, BOM, and production routing.')}
         meta={
           <span className="page-meta__item">
             <Shapes size={12} /> {models.length} {t('model terdaftar', 'registered models')}
@@ -301,7 +300,7 @@ export function ModelsPage() {
           suffix="model"
           icon={Shapes}
           tone="orange"
-          note={t('Terdaftar di database', 'Registered in the database')}
+          note={t('Model produksi', 'Production models')}
         />
         <StatCard
           label={t('Model aktif', 'Active models')}
@@ -335,7 +334,6 @@ export function ModelsPage() {
         titleId="model-form-title"
         title={form.id ? t('Ubah model', 'Edit model') : t('Model baru', 'New model')}
         subtitle={t('Kode model tidak dapat diubah setelah dibuat karena dipakai part, routing, dan jadwal.', 'The model code cannot be changed after creation because it is used by parts, routings, and schedules.')}
-        badge={<Badge tone="success">{t('Terhubung database', 'Connected to database')}</Badge>}
       >
         {error && (
           <Callout tone="danger" title={t('Aksi gagal', 'Action failed')}>
@@ -389,7 +387,7 @@ export function ModelsPage() {
             </Field>
           </div>
           <Callout tone="info" style={{ marginTop: 12 }}>
-            {t('Model yang masih dipakai part, routing, atau jadwal tidak dapat dihapus. Gunakan status inactive agar histori tetap utuh.', 'Models still used by parts, routings, or schedules cannot be deleted. Use inactive status to keep the history intact.')}
+            {t('Model yang masih dipakai tidak dapat dihapus. Gunakan status inactive agar histori tetap utuh.', 'Models still in use cannot be deleted. Use inactive status to keep history intact.')}
           </Callout>
           <div className="form-actions master-model-form__actions">
             <Button variant="secondary" onClick={closeForm} disabled={saving}>

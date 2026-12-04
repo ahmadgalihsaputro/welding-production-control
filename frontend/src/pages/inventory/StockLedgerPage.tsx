@@ -102,7 +102,7 @@ export function StockLedgerPage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Mutasi Stok"
-        subtitle="Semua transaksi masuk dan keluar dapat ditelusuri sampai user, Kanban, work order, dan lokasi asal-tujuan."
+        subtitle="Jejak transaksi masuk dan keluar sampai user, Kanban, dan lokasi."
         meta={
           <span className="page-meta__item">
             <FileClock size={12} /> {entries.length} transaksi

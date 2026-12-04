@@ -152,9 +152,9 @@ export function StockOverviewPage() {
       <PageHeader
         eyebrow="Inventory Control"
         title={t('Ringkasan Stok', 'Stock Overview')}
-        subtitle={`${t('Sumber kebenaran stok untuk', 'Single source of truth for stock in')} ${lineLabel}. ${t(
-          'Buffer dan Store dipisahkan, lengkap dengan standard packaging, safety stock, dan Max Store per part number.',
-          'Buffer and Store are kept separate, complete with standard packaging, safety stock, and Max Store per part number.',
+        subtitle={`${lineLabel}. ${t(
+          'Buffer dan Store dipisah per part number, lengkap dengan safety stock dan Max Store.',
+          'Buffer and Store are kept separate per part number, with safety stock and Max Store.',
         )}`}
         meta={
           <>

@@ -347,13 +347,6 @@ export function SubAssyProductionPage() {
                 </button>
               ))}
             </div>
-
-            <Callout tone="info" className="callout" style={{ marginTop: 12 }}>
-              {t(
-                'PN Sub Assy diambil langsung dari Master Data → Part Number di database.',
-                'Sub Assy part numbers come directly from Master Data → Part Number in the database.',
-              )}
-            </Callout>
           </SectionCard>
 
           <SectionCard title="Alur produksi Sub Assy" subtitle="Sesuai antrian dan Kanban shift">
@@ -370,12 +363,6 @@ export function SubAssyProductionPage() {
                 </div>
               ))}
             </div>
-            <Callout tone="info" className="callout" style={{ marginTop: 12 }}>
-              {t(
-                'Line proses diambil dari Master Data. Qty OK berasal dari Kanban yang diselesaikan.',
-                'Process lines come from Master Data. OK qty comes from completed kanban.',
-              )}
-            </Callout>
           </SectionCard>
         </div>
       </div>

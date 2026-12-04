@@ -14,6 +14,7 @@ import { useShiftConfig } from './ShiftConfigContext'
 import { ApiError, describeApiError } from '../lib/api'
 import {
   allocateProductionRequest,
+  allocateQueueItem as allocateQueueItemRequest,
   loadProductionState,
   mapCompletedBox,
   printProductionKanban,
@@ -23,6 +24,7 @@ import {
 } from '../lib/productionApi'
 import { getShiftNumberAt } from '../data/productionPlanning'
 import { openScanStream } from '../lib/scanStream'
+import { canShowScanNotification } from '../lib/scanNotifications'
 import type {
   CompletedBox,
   ProductionRequest,
@@ -61,6 +63,11 @@ interface QueueContextValue extends QueueState {
     error?: string
     suggestedShift?: ShiftNumber
   }>
+  allocateQueue: (
+    id: string,
+    targetShift: ShiftNumber,
+    role: Role,
+  ) => Promise<{ ok: boolean; item?: QueueItem; error?: string }>
   printKanban: (
     id: string,
     operator: string,
@@ -176,6 +183,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       onFrame(frame) {
         // 'ready' follows every (re)connect, so missed events trigger one refetch.
         if (frame.name === 'queue' || frame.name === 'ready') void refreshQuietly()
+        if (frame.name === 'scan' && canShowScanNotification(user.role)) {
+          window.dispatchEvent(new CustomEvent('wpc:scan-notification', { detail: frame.data }))
+        }
       },
       onUnauthorized: () => {},
       onError: () => {},
@@ -234,6 +244,26 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           ok: false,
           error: describeApiError(error, t('Permintaan gagal dialokasikan.', 'Request failed to allocate.')),
           suggestedShift,
+        }
+      }
+    },
+    [t],
+  )
+
+  const allocateQueue = useCallback(
+    async (id: string, targetShift: ShiftNumber, role: Role) => {
+      if (role !== 'admin' && role !== 'leader') {
+        return { ok: false, error: 'Hanya Admin atau Leader yang dapat mengalokasikan antrean.' }
+      }
+      try {
+        const item = await allocateQueueItemRequest(id, targetShift)
+        const next = await loadProductionState()
+        setState({ ...next, loading: false, error: '' })
+        return { ok: true, item }
+      } catch (error) {
+        return {
+          ok: false,
+          error: describeApiError(error, t('Antrean gagal dialokasikan.', 'Queue item failed to allocate.')),
         }
       }
     },
@@ -361,12 +391,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ...state,
       addFromScan,
       allocateRequest,
+      allocateQueue,
       printKanban,
       moveItem,
       cyclePriority,
       refresh,
     }),
-    [state, addFromScan, allocateRequest, printKanban, moveItem, cyclePriority, refresh],
+    [state, addFromScan, allocateRequest, allocateQueue, printKanban, moveItem, cyclePriority, refresh],
   )
 
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>

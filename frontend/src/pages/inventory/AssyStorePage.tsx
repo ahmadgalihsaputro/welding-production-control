@@ -92,7 +92,7 @@ export function AssyStorePage() {
       <PageHeader
         eyebrow="Inventory Control"
         title="Assy Store"
-        subtitle="Stok Assy siap kirim atau diambil Collect. Saldo per part number, safety stock, dan riwayat Store In maupun pickup tercatat di sini."
+        subtitle="Stok Assy siap kirim atau diambil Collect, lengkap dengan safety stock dan riwayat mutasi."
         meta={
           <>
             <span className="page-meta__item">

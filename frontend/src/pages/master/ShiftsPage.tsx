@@ -299,25 +299,6 @@ export function ShiftsPage() {
         </section>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <section className="card section-card">
-            <div className="section-head">
-              <div>
-                <h2 className="section-title">Dasar alokasi permintaan</h2>
-                <p className="section-sub">Beban kerja memakai cycle time aktual</p>
-              </div>
-            </div>
-            <Callout tone="info">
-              Aplikasi tidak memakai rasio target asumsi. Admin membagi permintaan berdasarkan
-              estimasi cycle time per pcs dan waktu tersedia pada proses/sumber daya masing-masing.
-            </Callout>
-          </section>
-
-          <Callout tone="info" title="Aturan shift pada prototipe">
-            Shift aktif mengikuti jam lokal perangkat dan hari kerja yang dipilih. Jam istirahat serta
-            hari libur dianggap di luar shift; waktu setelah tengah malam pada shift malam mengikuti
-            hari mulai shift. Input produksi dan aksi antrean dinonaktifkan di luar shift aktif.
-          </Callout>
-
           <Callout tone="warning" title="Perubahan jam kerja">
             Mengubah jam shift akan memengaruhi perhitungan downtime dan achievement. Lakukan
             hanya saat pergantian hari produksi.

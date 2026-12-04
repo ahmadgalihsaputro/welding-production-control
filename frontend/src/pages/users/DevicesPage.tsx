@@ -432,11 +432,9 @@ export function DevicesPage() {
 
       {tab === 'Scanner' && (
         <Callout tone="info" title={t('Cara pairing scanner', 'Scanner pairing')}>
-          {t('Salin kode pada kolom Pairing, lalu set sebagai prefix di scanner (misalnya ', 'Copy the code in the Pairing column and set it as the scanner prefix (for example ')}
+          {t('Salin kode Pairing dan set sebagai prefix scanner, contoh ', 'Copy the Pairing code and set it as the scanner prefix, for example ')}
           <span className="mono">SCN-XXXXXXXX|</span>
-          {t('). Status online hanya membuka penerimaan. Terakhir aktif adalah scan terakhir yang benar-benar diterima. WiFi, Bluetooth, atau kabel tidak dibuktikan oleh tombol status. Scan dikirim memakai sesi pengguna yang sedang login.', '). Online status only opens intake. Last seen is the last scan actually received. WiFi, Bluetooth, or cable is not proven by the status button. Scans use the signed-in user session.')}
-          {' '}
-          {t('Code To PC adalah emulasi keyboard, bukan API: tab WPC harus fokus, akhiri dengan Enter (Tab juga diterima untuk prefix pairing), dan lihat panel Diagnostik di bawah bila scan tidak masuk.', 'Code To PC is keyboard emulation, not an API: the WPC tab must have focus, end with Enter (Tab is also accepted for a pairing prefix), and check the Diagnostics panel below when a scan does not arrive.')}
+          {t('. Akhiri scan dengan Enter dan periksa panel Diagnostik bila scan tidak masuk.', '. End scans with Enter and check the Diagnostics panel when a scan does not arrive.')}
         </Callout>
       )}
 
@@ -444,7 +442,7 @@ export function DevicesPage() {
 
       {tab === 'Printer' && (
         <Callout tone="info" title={t('Cara kerja printer', 'How printers work')}>
-          {t('Printer kanban dikirim lewat antrean printer Windows di PC backend. Pilih nama printer yang sudah terpasang di Windows, termasuk printer jaringan yang sudah ditambahkan sebagai antrean. Test print mengirim halaman nyata ke spooler; status online di sini hanya status administratif, bukan bukti kertas tercetak.', 'Kanban printers print through the Windows spooler on the backend PC. Pick a printer already installed in Windows, including a network printer added as a queue. Test print sends a real page to the spooler; online status here is administrative only, not proof that paper printed.')}
+          {t('Cetak lewat antrean printer Windows di PC backend. Status online hanya administratif, bukan bukti kertas tercetak.', 'Printing uses the Windows spooler on the backend PC. Online status is administrative only, not proof that paper printed.')}
         </Callout>
       )}
 

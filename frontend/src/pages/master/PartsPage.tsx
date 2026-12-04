@@ -439,7 +439,7 @@ export function PartsPage() {
       <PageHeader
         eyebrow="Master Data"
         title="Part Number"
-        subtitle="Mapping part ke line / nama supplier, proses, dan model. Data tersimpan di database dan menjadi dasar routing serta transaksi produksi."
+        subtitle="Mapping part ke line atau supplier, proses, dan model. Menjadi dasar routing serta transaksi produksi."
         meta={
           <>
             <span className="page-meta__item">
@@ -530,7 +530,6 @@ export function PartsPage() {
             </p>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <Badge tone="success">Terhubung database</Badge>
             <Button variant="ghost" size="sm" onClick={closeForm} aria-label="Tutup">
               <X size={16} />
             </Button>
@@ -723,7 +722,7 @@ export function PartsPage() {
           </form>
 
           <Callout tone="info" style={{ marginTop: 12 }}>
-            Press Part, Child Part, Bolt, dan Nut adalah komponen BOM. Isi Nama supplier dan pilih model agar part number mengikuti supplier. Assy dan Sub Assy saja yang memiliki proses dan antrean produksi.
+            Press Part, Child Part, Bolt, dan Nut adalah komponen BOM. Assy dan Sub Assy memiliki proses dan antrean produksi.
           </Callout>
       </dialog>
 

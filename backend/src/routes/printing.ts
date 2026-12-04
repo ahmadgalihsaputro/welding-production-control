@@ -6,7 +6,8 @@ import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
 import { PrintDeviceNotAllowedError, requirePrintDevice } from '../lib/printRegistration.js'
 import { getPrintingSettings } from '../lib/printingSettings.js'
 import { listWindowsPrinters, printTestPageToPrinter, spoolPngToPrinter } from '../lib/printSpool.js'
-import { publishQueueEvent } from '../lib/scanEvents.js'
+import { publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
+import { finalizeQueuePrint } from '../lib/queuePrint.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { printLimiter } from '../middleware/rateLimit.js'
 
@@ -166,42 +167,19 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
     }
 
     try {
-      const completed = await prisma.$transaction(async (tx) => {
-        const nextPrintedQty = Math.min(queueItem!.taken, queueItem!.printedQty + labelQuantity)
-        const nextPrintStatus = nextPrintedQty >= queueItem!.taken ? 'printed' : 'pending'
-        const updated = await tx.queueItem.updateMany({
-          where: {
-            id: queueItem!.id,
-            printStatus: 'printing',
-            printedQty: queueItem!.printedQty,
-          },
-          data: {
-            printedQty: nextPrintedQty,
-            printedKanbans: { increment: 1 },
-            printStatus: nextPrintStatus,
-          },
-        })
-        if (updated.count !== 1) throw new Error('Queue item changed while finalizing its print job.')
-
-        const job = await tx.queuePrintJob.update({
-          where: { id: printJob!.id },
-          data: { spoolStatus: 'spooled', failureReason: null },
-        })
-        await tx.auditLog.create({
-          data: {
-            title: `Kanban ${queueItem!.partNumber} berhasil dikirim ke spooler`,
-            detail: `Queue Item ${queueItem!.id} · 1 Kanban · ${labelQuantity} pcs · ${printer} · ${req.user!.name}`,
-            type: queueItem!.type,
-            line: queueItem!.line,
-            process: queueItem!.process,
-          },
-        })
-        return job
-      })
+      const completed = await prisma.$transaction((tx) =>
+        finalizeQueuePrint(tx, {
+          queueItem: queueItem!,
+          printJob: printJob!,
+          labelQuantity,
+          printer,
+          user: { id: req.user!.id, name: req.user!.name },
+        }),
+      )
       publishQueueEvent({
         kind: 'printed',
         id: queueItem.id,
-        queueType: queueItem.type,
+        queueType: queueEventCategory(queueItem.type),
         partNumber: queueItem.partNumber,
         line: queueItem.line,
         targetShift: queueItem.targetShift,

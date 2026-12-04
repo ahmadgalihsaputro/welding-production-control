@@ -336,10 +336,6 @@ export function BackupPage() {
               </div>
             </div>
           </section>
-
-          <Callout tone="info" title={t('Uji restore', 'Test restore')}>
-            {t('File .sql dapat diunduh dari daftar di bawah. Uji restore ke environment staging secara berkala untuk memastikan backup dapat dipulihkan.', '.sql files can be downloaded from the list below. Test restores to a staging environment regularly to ensure backups can be recovered.')}
-          </Callout>
         </div>
       </div>
 

@@ -311,12 +311,6 @@ export function PreferencesPage() {
                 </span>
               </div>
             </div>
-            <Callout tone="info" className="callout" style={{ marginTop: 14 }}>
-              <span className="row" style={{ gap: 6 }}>
-                <Monitor size={13} />{' '}
-                {t('Preferensi tersimpan pada akun Anda.', 'Preferences are saved to your account.')}
-              </span>
-            </Callout>
           </section>
 
           <section className="card settings-card">

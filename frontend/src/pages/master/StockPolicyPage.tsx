@@ -342,9 +342,8 @@ export function StockPolicyPage() {
         <Callout tone="info">Memuat packaging & policy dari server…</Callout>
       )}
 
-      <Callout tone="info" title="Safety stock dapat diedit">
-        Ubah data melalui tombol Edit pada baris part number. Perubahan standar qty dan max store
-        tetap disinkronkan dengan data part produksi.
+      <Callout tone="info">
+        Safety stock dan lokasi diubah lewat tombol Edit pada baris part number.
       </Callout>
 
       <div className="kpi-grid">
@@ -391,7 +390,6 @@ export function StockPolicyPage() {
           subtitle={form.editingPartNumber
             ? 'Part number tetap; kategori, standar qty, max store, safety stock, dan lokasi dapat diperbarui.'
             : 'Part number dibuat sekali dan tidak dapat diubah setelah tersimpan.'}
-          badge={<Badge tone="success">Terhubung database</Badge>}
         >
           {error && (
             <Callout tone="danger" title="Aksi gagal">

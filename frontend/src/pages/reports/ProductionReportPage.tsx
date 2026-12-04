@@ -194,8 +194,8 @@ export function ProductionReportPage() {
       )}
       <Callout tone="info" title={t('Target dan tren masih data demo', 'Targets and trends are still demo data')}>
         {t(
-          'Hasil OK/NG yang disimpan operator muncul per shift. Baris dengan tanggal "Data demo" dan grafik tren berasal dari data contoh; target FSS belum terhubung ke hasil aktual frontend.',
-          'OK/NG results saved by operators appear per shift. Rows dated "Demo data" and the trend chart come from sample data; FSS targets are not yet connected to actual frontend results.',
+          'Baris "Data demo", grafik tren, dan target FSS belum memakai hasil produksi aktual.',
+          'Rows marked "Demo data", the trend chart, and FSS targets do not use actual production results yet.',
         )}
       </Callout>
 

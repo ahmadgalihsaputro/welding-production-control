@@ -561,10 +561,6 @@ export function KanbanConfigPage() {
           <KanbanLabelPreview data={kanbanLabelData} />
         </section>
       ) : null}
-
-      <Callout tone="info" title="Barcode tanpa nomor cetak unik">
-        Barcode membawa PN, line, jumlah, operator, shift, model, lokasi, tipe KD/Reguler, jenis part, proses, dan next process. Cetakan dengan data yang sama memakai payload yang sama.
-      </Callout>
     </div>
   )
 }

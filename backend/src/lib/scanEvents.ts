@@ -13,6 +13,7 @@ export interface ScanEvent {
   planStatus?: string
   targetShift?: number
   collectDate?: string
+  line?: string | null
 }
 
 type ScanEventListener = (event: ScanEvent) => void

@@ -191,14 +191,8 @@ export function RolesPermissionsPage() {
         />
       </section>
 
-      <Callout tone="info" title="Sumber data">
-        Jumlah akun per role dibaca langsung dari tabel User. Untuk mengubah role atau area kerja
-        user, gunakan menu User List. Matriks permission di atas hanya dokumentasi referensi.
-      </Callout>
-
       <Callout tone="warning" title="Prinsip least privilege">
-        Berikan akses minimum yang dibutuhkan. Perubahan pada role Admin sebaiknya disetujui dua
-        orang dan dicatat pada audit log.
+        Berikan akses minimum yang dibutuhkan dan catat perubahan role pada audit log.
       </Callout>
     </div>
   )

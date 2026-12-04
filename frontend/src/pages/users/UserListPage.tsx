@@ -544,9 +544,8 @@ export function UserListPage() {
         subtitle={
           form.id
             ? 'Perbarui data akun. Employee ID dan username tidak dapat diubah.'
-            : 'Akun yang dibuat di sini langsung tersimpan di database dan dapat dipakai login.'
+            : 'Akun yang dibuat di sini langsung dapat dipakai login.'
         }
-        badge={<Badge tone="success">Terhubung database</Badge>}
       >
         {error && (
           <Callout tone="danger" title="Aksi gagal">
