@@ -31,8 +31,10 @@ export function visibleQueueItems<T extends QueueAccessItem>(
   areas: AreaKey[],
 ): T[] {
   if (role === 'admin' || role === 'leader' || role === 'management') return items
-  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) return []
-  return items.filter((item) => matchesOperatorArea(role, item, areas))
+  if (role === 'operator_assy') return items.filter((item) => item.type === 'Assy')
+  if (role === 'operator_sub_assy') return items.filter((item) => item.type === 'Sub_Assy')
+  if (role === 'operator_both') return items.filter((item) => item.type === 'Assy' || item.type === 'Sub_Assy')
+  return []
 }
 
 export function authorizePrint(

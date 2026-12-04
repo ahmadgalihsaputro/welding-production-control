@@ -1322,24 +1322,48 @@
 
 .production-queue-card__actions {
   display: flex;
-  align-items: end;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
-  padding-top: 2px;
+  padding-top: 4px;
 }
 
 .production-queue-card__quantity {
-  display: grid;
-  gap: 4px;
-  width: min(100%, 120px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(100%, 140px);
   color: var(--muted);
   font-size: 10px;
 }
 
+.production-queue-card__quantity input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: var(--input-bg);
+  color: var(--fg);
+  font-size: 13px;
+  box-sizing: border-box;
+  width: 70px;
+}
+
+.production-queue-card__quantity input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
 .production-queue-card__actions .btn {
-  width: auto;
+  height: 36px;
   min-width: 100px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .production-queue-card__block-reason {
@@ -1375,6 +1399,7 @@
   .production-queue-card__actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: center;
   }
 
   .production-queue-card__block-reason {
@@ -1383,6 +1408,12 @@
 
   .production-queue-card__quantity {
     width: 100%;
+    justify-content: stretch;
+  }
+
+  .production-queue-card__quantity input {
+    flex: 1;
+    min-width: 0;
   }
 
   .production-queue-card__actions .btn {

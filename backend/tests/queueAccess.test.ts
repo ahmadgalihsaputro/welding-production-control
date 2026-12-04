@@ -18,9 +18,19 @@ const assyItem = {
 const otherLineItem = { ...assyItem, id: '2', line: 'Robot H' }
 const subAssyItem = { ...assyItem, id: '3', type: 'Sub_Assy' as const }
 
-test('visible queue items limits operators to assigned line and type', () => {
+test('visible queue items lets operator_assy see all Assy items', () => {
   const visible = visibleQueueItems('operator_assy', [assyItem, otherLineItem, subAssyItem], [assyArea])
-  assert.deepEqual(visible.map((item) => item.id), ['1'])
+  assert.deepEqual(visible.map((item) => item.id).sort(), ['1', '2'])
+})
+
+test('visible queue items lets operator_sub_assy see all Sub_Assy items', () => {
+  const visible = visibleQueueItems('operator_sub_assy', [assyItem, otherLineItem, subAssyItem], [assyArea])
+  assert.deepEqual(visible.map((item) => item.id), ['3'])
+})
+
+test('visible queue items lets operator_both see all Assy and Sub_Assy items', () => {
+  const visible = visibleQueueItems('operator_both', [assyItem, otherLineItem, subAssyItem], [assyArea])
+  assert.deepEqual(visible.map((item) => item.id).sort(), ['1', '2', '3'])
 })
 
 test('visible queue items lets admin see all lines', () => {

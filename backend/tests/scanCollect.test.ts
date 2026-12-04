@@ -61,7 +61,7 @@ async function createFixture(planPcs?: number, partType: ScanPartType = 'Assy'):
       partNumber,
       description: `Test part ${suffix}`,
       category: partType,
-      store: 0,
+      store: 1000,
       packaging: QTY_PER_KANBAN,
       location: storeLocation,
     },
@@ -136,6 +136,7 @@ async function cleanupFixture(fixture: Fixture): Promise<void> {
   await prisma.queueItem.deleteMany({ where: { partNumber: fixture.partNumber } })
   await prisma.productionRequest.deleteMany({ where: { partNumber: fixture.partNumber } })
   await prisma.collectPlan.deleteMany({ where: { partNumber: fixture.partNumber } })
+  await prisma.ledgerEntry.deleteMany({ where: { partNumber: fixture.partNumber } })
   await prisma.auditLog.deleteMany({ where: { title: { contains: fixture.partNumber } } })
   await prisma.kanbanPartConfig.deleteMany({ where: { partNumber: fixture.partNumber } })
   await prisma.productionPart.deleteMany({ where: { partNumber: fixture.partNumber } })

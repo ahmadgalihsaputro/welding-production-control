@@ -31,6 +31,7 @@ async function createFixture(models: string[]): Promise<Fixture> {
       partNumber,
       description: `PN test ${suffix}`,
       category: 'Assy',
+      store: 250,
       packaging: 25,
       location,
     },
@@ -53,6 +54,7 @@ async function createFixture(models: string[]): Promise<Fixture> {
     async cleanup() {
       await prisma.kanbanScanEvent.deleteMany({ where: { partNumber } })
       await prisma.queueItem.deleteMany({ where: { partNumber } })
+      await prisma.ledgerEntry.deleteMany({ where: { partNumber } })
       await prisma.auditLog.deleteMany({ where: { detail: { contains: partNumber } } })
       await prisma.productionPart.deleteMany({ where: { partNumber } })
       await prisma.stockItem.deleteMany({ where: { partNumber } })

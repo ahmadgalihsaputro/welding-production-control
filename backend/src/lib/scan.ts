@@ -10,6 +10,7 @@ import {
 import { resolveSupplierLine } from './materialScan.js'
 import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 import { resolveCollectTargetShift } from './collectShift.js'
+import { applyStockMovement } from './stock.js'
 import type { ProductionPartType, ScanPartType } from './scanAccess.js'
 
 export const productionPartTypes = [
@@ -226,10 +227,14 @@ interface CollectScanInput {
   // Canonical JSON payload only exists for legacy full-payload kanbans. A plain
   // part-number QR has no card identity, so it must never use payload dedupe.
   legacySourcePayload: string | null
+  storeLocation: string
   actor: ScanActor
   now: Date
   idempotencyKey?: string | null
 }
+
+/** Store Out di Store Assy gagal karena stok kurang atau item stok tidak ada. */
+class InsufficientStoreStockError extends Error {}
 
 async function createCollectScan(input: CollectScanInput): Promise<ScanResult<ProductionScanValue>> {
   const { partNumber, model, line, partType, qty, kanbanId, barcodePayload, legacySourcePayload, actor, now } = input
@@ -312,6 +317,33 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
         ) {
           throw new DuplicateKanbanError()
         }
+      }
+
+      // Store Out: satu scan collect mengambil satu paket Kanban dari Store Assy.
+      // applyStockMovement menolak dengan atomic conditional update, jadi scan
+      // bersamaan tidak bisa membuat stok negatif.
+      try {
+        await applyStockMovement(tx, {
+          partNumber,
+          delta: -qty,
+          type: 'Collect Pickup',
+          location: input.storeLocation,
+          reference: `SCAN:${kanbanId}`,
+          user: actor.name,
+        })
+      } catch (error) {
+        if (error instanceof Error && /tidak cukup|tidak ditemukan/.test(error.message)) {
+          const stock = await tx.stockItem.findUnique({
+            where: { partNumber },
+            select: { store: true },
+          })
+          throw new InsufficientStoreStockError(
+            stock
+              ? `Stok Store Assy tidak mencukupi untuk Part Number ${partNumber}. Stok tersedia: ${stock.store}, kebutuhan satu Kanban: ${qty}.`
+              : `Stok Store Assy untuk Part Number ${partNumber} tidak ditemukan di Master Data.`,
+          )
+        }
+        throw error
       }
 
       await tx.$queryRaw`SELECT "id" FROM "CollectPlan" WHERE "collectDate" = ${targetDate} AND "collectShift" = ${target.targetShift} AND "line" = ${line} AND "partNumber" = ${partNumber} FOR UPDATE`
@@ -416,6 +448,9 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
       },
     }
   } catch (error) {
+    if (error instanceof InsufficientStoreStockError) {
+      return { ok: false, status: 409, message: error.message }
+    }
     if (isUniqueViolation(error)) {
       // A concurrent retry with the same idempotency key may have won the insert.
       const replayedAfterRace = await replay()
@@ -509,6 +544,7 @@ export async function createProductionScanRequest(
     kanbanId: barcode.kanbanId.trim(),
     barcodePayload: canonicalBarcode,
     legacySourcePayload: canonicalBarcode,
+    storeLocation: barcode.storeLocation,
     actor,
     now,
   })
@@ -583,6 +619,7 @@ export async function createProductionScanFromPartNumber(
     kanbanId: randomUUID(),
     barcodePayload: partNumber,
     legacySourcePayload: null,
+    storeLocation,
     actor,
     now,
     idempotencyKey,
