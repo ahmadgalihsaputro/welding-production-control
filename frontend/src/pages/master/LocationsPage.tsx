@@ -232,14 +232,16 @@ export function LocationsPage() {
       key: 'action',
       header: 'Aksi',
       render: (stock) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Pencil size={14} />}
-          onClick={() => startEdit(stock)}
-        >
-          Edit stok
-        </Button>
+        (user?.role === 'admin' || user?.role === 'leader') && (
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil size={14} />}
+            onClick={() => startEdit(stock)}
+          >
+            Edit stok
+          </Button>
+        )
       ),
     },
   ]

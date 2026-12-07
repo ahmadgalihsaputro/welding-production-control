@@ -297,6 +297,9 @@ model QueueItem {
   time           String
   priority       String      @default("normal")
   status         QueueStatus @default(waiting)
+  archived       Boolean     @default(false)
+  archivedAt     DateTime?
+  archivedBy     String?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 

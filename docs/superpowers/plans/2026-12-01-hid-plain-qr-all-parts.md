@@ -15,7 +15,7 @@
 - Workspace utama: `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
 - Database: `postgresql://postgres:123456@localhost:5432/wpc?schema=public`.
 - Layanan normal: backend `http://127.0.0.1:4000/api`, frontend `http://127.0.0.1:5173/`.
-- Dilarang memakai `wpc_audit`, worktree/branch trial, port `4100`, port `5273`, atau skrip probe baru di temp.
+- Dilarang memakai `wpc_audit`, worktree/branch trial, port `4100`, port `5123`, atau skrip probe baru di temp.
 - Dilarang push/upload ke GitHub. Commit lokal boleh.
 - TDD wajib: test gagal dulu, lalu implementasi minimal.
 - Commit per task. Review task sebelum task berikutnya mulai.

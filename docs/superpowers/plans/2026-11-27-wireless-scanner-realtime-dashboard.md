@@ -14,7 +14,7 @@
 
 - Work only in `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
 - Use `postgresql://postgres:123456@localhost:5432/wpc?schema=public` for backend tests.
-- Do not use `wpc_audit`, port `4100`, port `5273`, worktrees, or trial branches.
+- Do not use `wpc_audit`, port `4100`, port `5123`, worktrees, or trial branches.
 - Do not push to GitHub. Local commits are allowed.
 - TDD order: write failing test, run it red, implement minimal code, run it green, commit.
 - Device Management remains the only scanner registry. No new scanner menu, page, supplier/assy scanner split, DB column, or migration.

@@ -107,15 +107,6 @@ export interface ApiNgShiftRecord {
   updatedAtEpoch: number | string | null
 }
 
-export interface ApiPrintResult {
-  ok: boolean
-  box: ApiCompletedBox
-  totalQty: number
-  completedKanbans: number
-  totalKanbans: number
-  printedQty: number
-}
-
 export function toUiType(type: ApiQueueType): QueueType {
   switch (type) {
     case 'Assy': return 'Assy'
@@ -300,15 +291,6 @@ export function mapScheduleItem(item: ApiScheduleItem): ScheduleItem {
   }
 }
 
-export interface ScheduleInput {
-  partNumber: string
-  model: string
-  target: number
-  shift: 1 | 2
-  dueTime: string
-  line: string
-}
-
 export interface ApiCollectPlan {
   id: string
   collectDate: string
@@ -407,23 +389,6 @@ export async function listSchedules(params?: { line?: string; shift?: number }):
   return items.map(mapScheduleItem)
 }
 
-export async function createSchedule(input: ScheduleInput): Promise<ScheduleItem> {
-  const item = await api.post<ApiScheduleItem>('/production/schedules', input)
-  return mapScheduleItem(item)
-}
-
-export async function updateSchedule(
-  id: string,
-  input: Partial<ScheduleInput> & { actual?: number; status?: ProdStatus },
-): Promise<ScheduleItem> {
-  const item = await api.patch<ApiScheduleItem>(`/production/schedules/${id}`, input)
-  return mapScheduleItem(item)
-}
-
-export async function deleteSchedule(id: string): Promise<void> {
-  await api.delete(`/production/schedules/${id}`)
-}
-
 export async function loadProductionState() {
   const [requests, queue, completed, audit] = await Promise.all([
     api.get<ApiProductionRequest[]>('/production/requests'),
@@ -445,32 +410,6 @@ export async function scanProductionKanban(scan: ScannedKanban): Promise<Product
     sourceShift: scan.sourceShift,
   })
   return mapRequest(created)
-}
-
-export async function allocateProductionRequest(
-  id: string,
-  targetShift: ShiftNumber,
-): Promise<QueueItem> {
-  const result = await api.post<{ ok: boolean; item: ApiQueueItem }>(
-    `/production/requests/${id}/allocate`,
-    { targetShift },
-  )
-  return mapQueueItem(result.item)
-}
-
-export async function allocateQueueItem(
-  id: string,
-  targetShift: ShiftNumber,
-): Promise<QueueItem> {
-  const result = await api.post<{ ok: boolean; item: ApiQueueItem }>(
-    `/production/queue/${id}/allocate`,
-    { targetShift },
-  )
-  return mapQueueItem(result.item)
-}
-
-export async function printProductionKanban(id: string, operator: string): Promise<ApiPrintResult> {
-  return api.post<ApiPrintResult>(`/production/queue/${id}/print`, { operator })
 }
 
 export interface QueueLabelData {
@@ -503,6 +442,18 @@ export async function updateQueuePriority(id: string, priority: QueuePriority): 
 
 export async function reorderProductionQueue(ids: string[]): Promise<void> {
   await api.put('/production/queue/order', { ids })
+}
+
+export async function cancelQueueItem(id: string): Promise<void> {
+  await api.patch(`/production/queue/${id}/cancel`)
+}
+
+export async function restoreQueueItem(id: string): Promise<void> {
+  await api.patch(`/production/queue/${id}/restore`)
+}
+
+export async function deleteQueueItem(id: string): Promise<void> {
+  await api.delete(`/production/queue/${id}`)
 }
 
 export async function loadShiftResults(params?: {

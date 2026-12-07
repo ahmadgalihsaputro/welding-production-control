@@ -142,11 +142,11 @@ export function RolesPermissionsPage() {
                 <Badge tone={roleTone[role]}>{role}</Badge>
               </div>
               <p style={{ marginTop: 10 }}>
-                {role === 'operator_assy' && 'Antrian Assy, print kanban, input produksi, lihat jadwal.'}
-                {role === 'operator_sub_assy' && 'Antrian Sub Assy, print kanban, input produksi, lihat jadwal.'}
+                {role === 'operator_assy' && 'Antrian Assy, print kanban, input produksi.'}
+                {role === 'operator_sub_assy' && 'Antrian Sub Assy, print kanban, input produksi.'}
                 {role === 'operator_both' && 'Antrian dan produksi Assy serta Sub Assy Robot G.'}
                 {role === 'leader' && 'Monitoring penuh, approval, master data, laporan.'}
-                {role === 'admin' && 'Kelola sistem, alokasikan permintaan ke shift, dan pantau produksi; tidak dapat mencetak kanban atau input hasil produksi.'}
+                {role === 'admin' && 'Kelola sistem, alokasikan permintaan ke shift, pantau produksi, cetak kanban lintas area dan shift, batalkan antrean, kelola stok, master data, dan pengguna.'}
                 {role === 'management' && 'Read-only dashboard dan seluruh laporan.'}
               </p>
               <div className="device-card__foot">

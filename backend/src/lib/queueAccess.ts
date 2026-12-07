@@ -8,6 +8,7 @@ export interface QueueAccessItem {
   line: string | null
   type: string
   partNumber: string
+  targetShift?: number | null
 }
 
 export type AuthorizationResult = { ok: true } | { ok: false; status: number; message: string }
@@ -41,13 +42,25 @@ export function authorizePrint(
   role: string,
   item: QueueAccessItem,
   areas: AreaKey[],
+  effectiveShift: 1 | 2 | null,
 ): AuthorizationResult {
-  if (role === 'leader') return { ok: true }
-  if (!['operator_assy', 'operator_sub_assy', 'operator_both'].includes(role)) {
+  if (!['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'].includes(role)) {
     return denied('Role ini tidak memiliki izin untuk mencetak kanban.')
   }
-  if (!matchesOperatorArea(role, item, areas)) {
+  // Admin is superuser: any area, any shift. Stock and status validation still run downstream.
+  if (role === 'admin') return { ok: true }
+  // Leader keeps the area bypass but loses the cross-shift print bypass.
+  if (role !== 'leader' && !matchesOperatorArea(role, item, areas)) {
     return denied('Kanban ini berada di luar area kerja operator.')
+  }
+  if (effectiveShift !== 1 && effectiveShift !== 2) {
+    return denied('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.')
+  }
+  if (item.targetShift !== 1 && item.targetShift !== 2) {
+    return denied('Antrean belum memiliki target shift dan tidak dapat dicetak.')
+  }
+  if (item.targetShift !== effectiveShift) {
+    return denied(`Khusus operator Shift ${item.targetShift}.`)
   }
   return { ok: true }
 }
@@ -59,8 +72,8 @@ export function authorizeQueueMutation(
   fields: string[],
 ): AuthorizationResult {
   const privileged = role === 'admin' || role === 'leader'
-  if (fields.some((field) => field === 'status' || field === 'targetShift')) {
-    if (!privileged) return denied('Hanya admin atau leader yang dapat mengubah shift atau status.')
+  if (fields.some((field) => field === 'status')) {
+    if (!privileged) return denied('Hanya admin atau leader yang dapat mengubah status.')
     return { ok: true }
   }
   if (role === 'leader') return { ok: true }

@@ -38,7 +38,7 @@ HP + Code to PC hanya perangkat uji. Desain ini memakai jalur keyboard/HID gener
 
 - Backend berjalan di `http://127.0.0.1:4000/api`, frontend di `http://127.0.0.1:5173/`.
 - Database sumber nyata: `postgresql://postgres:123456@localhost:5432/wpc?schema=public`.
-- Tidak memakai `wpc_audit`, port `4100`, port `5273`, worktree, atau branch trial.
+- Tidak memakai `wpc_audit`, port `4100`, port `5123`, worktree, atau branch trial.
 - Tidak push ke GitHub. Commit lokal boleh.
 - TDD: test gagal lebih dulu, lalu implementasi, lalu verifikasi penuh.
 - `POST /api/scan` sudah memakai JWT dan `scanRoles`. Tidak diubah menjadi publik.

@@ -43,51 +43,9 @@ export function hasLegacyCompletedSource(
   )
 }
 
-export function shouldQueueDirectly(partType: string): boolean {
-  return partType === 'Sub_Assy' || partType === 'Sub Assy'
-}
-
-export function productionScanRouting(partType: string): {
-  directQueue: boolean
-  status: 'allocated' | 'pending'
-  auditTitle: string
-} {
-  if (shouldQueueDirectly(partType)) {
-    return {
-      directQueue: true,
-      status: 'allocated',
-      auditTitle: 'Kanban Sub Assy langsung masuk antrean produksi',
-    }
-  }
-  return {
-    directQueue: false,
-    status: 'pending',
-    auditTitle: 'Permintaan produksi menunggu alokasi',
-  }
-}
-
-interface QueueRequestInput {
-  partNumber: string
-  model: string
-  type: 'Assy' | 'Sub_Assy'
-  process: string | null
-  sourceShift: number | null
-  qty: number
-  scannedAt: Date
-  code: string
-  barcodePayload: string | null
-}
-
 interface QueuePartInput {
   line: string
   process: string
-}
-
-export interface CreateQueueItemsInput {
-  request: QueueRequestInput
-  part: QueuePartInput
-  targetShift: number
-  sourceBarcodePayload?: string | null
 }
 
 export interface CreateCollectQueueItemInput {
@@ -112,8 +70,7 @@ export interface CreateCollectQueueItemInput {
   sourceBarcodePayload: string | null
 }
 
-// One collect kanban becomes exactly one queue item. BOM explosion stays
-// in the legacy Sub_Assy path so collect scans never add implicit child items.
+// One collect kanban becomes exactly one queue item.
 export async function createCollectQueueItem(
   tx: Prisma.TransactionClient,
   input: CreateCollectQueueItemInput,
@@ -145,70 +102,4 @@ export async function createCollectQueueItem(
       status: 'waiting',
     },
   })
-}
-
-export async function createQueueItemsForRequest(
-  tx: Prisma.TransactionClient,
-  input: CreateQueueItemsInput,
-): Promise<QueueItem> {
-  const { request, part, targetShift, sourceBarcodePayload } = input
-  const bom = await tx.bomComponent.findMany({ where: { parentPartNumber: request.partNumber } })
-  const componentParts = bom.length
-    ? await tx.productionPart.findMany({
-        where: { partNumber: { in: bom.map((component) => component.componentPartNumber) } },
-      })
-    : []
-  const componentMap = new Map(componentParts.map((component) => [component.partNumber, component]))
-  const subComponents = bom.filter(
-    (component) => componentMap.get(component.componentPartNumber)?.type === 'Sub_Assy',
-  )
-
-  const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
-  let no = (aggregate._max.no ?? 0) + 1
-
-  const mainItem = await tx.queueItem.create({
-    data: {
-      no,
-      partNumber: request.partNumber,
-      model: request.model,
-      type: request.type,
-      line: part.line,
-      process: request.type === 'Sub_Assy' ? (request.process ?? part.process) : null,
-      sourceShift: request.sourceShift,
-      targetShift,
-      kanban: request.code,
-      barcodePayload: request.barcodePayload,
-      sourceBarcodePayload: sourceBarcodePayload ?? request.barcodePayload,
-      taken: request.qty,
-      stock: 0,
-      time: request.scannedAt.toISOString(),
-      priority: 'normal',
-      status: 'waiting',
-    },
-  })
-
-  for (const component of subComponents) {
-    const componentPart = componentMap.get(component.componentPartNumber)!
-    no += 1
-    await tx.queueItem.create({
-      data: {
-        no,
-        partNumber: componentPart.partNumber,
-        model: request.model,
-        type: 'Sub_Assy',
-        line: componentPart.line,
-        process: componentPart.process,
-        sourceShift: request.sourceShift,
-        targetShift,
-        kanban: `AUTO-${request.code}-${componentPart.partNumber}`,
-        taken: request.qty * component.quantityPerAssy,
-        stock: 0,
-        time: request.scannedAt.toISOString(),
-        priority: 'normal',
-        status: 'waiting',
-      },
-    })
-  }
-
-  return mainItem
 }

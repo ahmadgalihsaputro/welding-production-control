@@ -2604,13 +2604,12 @@ export const ngReasonRows = [
 /* ------------------------------------------------------------------ */
 
 export const permissionMatrix = [
-  { feature: 'Lihat jadwal produksi', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'yes' },
+  { feature: 'Lihat antrian produksi', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'yes' },
   { feature: 'Antrian Assy', operator_assy: 'yes', operator_sub_assy: 'no', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'no' },
   { feature: 'Antrian Sub Assy', operator_assy: 'no', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'no' },
   { feature: 'Print kanban & selesai 1 box', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
   { feature: 'Ubah urutan & prioritas antrian', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
   { feature: 'Input produksi', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
-  { feature: 'Alokasi permintaan ke shift', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'no', admin: 'yes', management: 'no' },
   { feature: 'Store In / mutasi stok', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'yes', admin: 'yes', management: 'no' },
   { feature: 'Stock adjustment', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'limited', admin: 'yes', management: 'no' },
   { feature: 'Ubah master data', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'limited', admin: 'yes', management: 'no' },

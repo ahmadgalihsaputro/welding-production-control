@@ -67,7 +67,7 @@ const quickActionEn: Record<string, string> = {
 
 const quickRoutes: Record<string, string> = {
   'qa-1': '/material/supplier-queue',
-  'qa-2': '/production/assy',
+  'qa-2': '/production/assy-queue',
   'qa-3': '/inventory/buffer',
   'qa-4': '/inventory/overview',
 }
@@ -308,7 +308,7 @@ export function DashboardPage() {
                     onClick={() =>
                       navigate(
                         action.id === 'qa-2' && activeWorkArea?.type === 'Sub Assy'
-                          ? '/production/sub-assy'
+                          ? '/production/queue'
                           : quickRoutes[action.id] ?? '/',
                       )
                     }

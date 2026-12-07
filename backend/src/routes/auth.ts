@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { prisma } from '../lib/prisma.js'
 import { env } from '../config/env.js'
-import { currentUserShift } from '../lib/userShift.js'
+import { effectiveShiftForUser } from '../lib/effectiveShift.js'
 import { loginLimiter } from '../middleware/rateLimit.js'
 
 const router = Router()
@@ -80,7 +80,7 @@ function toPublicUser(user: {
     shiftMode: user.shiftMode,
     shiftBase: user.shiftBase,
     shiftAnchorDate: user.shiftAnchorDate?.toISOString().slice(0, 10) ?? null,
-    currentShift: currentUserShift(user),
+    currentShift: effectiveShiftForUser(user),
     workAreas: groupedAreas.size > 0
       ? Array.from(groupedAreas.values())
       : user.workAreas.map((assignment) => ({

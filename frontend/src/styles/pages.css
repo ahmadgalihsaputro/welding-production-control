@@ -1397,16 +1397,18 @@
   }
 
   .production-queue-card__actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
   }
 
   .production-queue-card__block-reason {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .production-queue-card__quantity {
+    flex: 1 1 100%;
     width: 100%;
     justify-content: stretch;
   }
@@ -1417,7 +1419,8 @@
   }
 
   .production-queue-card__actions .btn {
-    width: 100%;
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
     min-width: 0;
   }
 }

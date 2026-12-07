@@ -86,7 +86,7 @@ Uji bisa lolos sementara nilai tersimpan masih salah. Juga memperbesar kontrak A
 1. Tulis atau ubah test lebih dulu sampai gagal.
 2. Implementasikan perubahan paling kecil sampai test lulus.
 3. Jalankan backend test, frontend test, typecheck keduanya, dan build frontend.
-4. Uji langsung dengan akun leader di server worktree port `5273`: simpan ukuran, uji cetak, ukur kertas dengan penggaris, hitung lembar.
+4. Uji langsung dengan akun leader di server worktree port `5123`: simpan ukuran, uji cetak, ukur kertas dengan penggaris, hitung lembar.
 5. Agent tidak mengklaim ukuran fisik PASS. Pengguna mengukur sendiri.
 
 ## Yang masih jadi keputusan pelaksana

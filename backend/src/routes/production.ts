@@ -1,20 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { prisma } from '../lib/prisma.js'
-import { applyStockMovement } from '../lib/stock.js'
 import { createProductionScanRequest } from '../lib/scan.js'
 import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
-import { createQueueItemsForRequest } from '../lib/queue.js'
-import {
-  AllocationConflictError,
-  chooseAllocationShift,
-  resolveShiftSlots,
-  type ShiftNumber,
-} from '../lib/allocation.js'
 import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
-import { queueAllocationError } from '../lib/queueAllocation.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
@@ -116,192 +106,6 @@ router.get('/requests', authenticate, async (req, res, next) => {
   }
 })
 
-const allocateSchema = z.object({
-  targetShift: z.number().int().min(1).max(2).optional(),
-})
-
-const allocateQueueSchema = z.object({
-  targetShift: z.number().int().min(1).max(2),
-})
-
-router.post(
-  '/requests/:id/allocate',
-  authenticate,
-  requireRole('admin', 'leader'),
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      const { targetShift } = allocateSchema.parse(req.body)
-      const request = await prisma.productionRequest.findUnique({
-        where: { id: String(req.params.id) },
-      })
-      if (!request || request.status !== 'pending') {
-        return res.status(404).json({ message: 'Request not found or already allocated.' })
-      }
-
-      const part = await prisma.productionPart.findUnique({
-        where: { partNumber: request.partNumber },
-      })
-      if (!part) return res.status(400).json({ message: 'Part not found.' })
-
-      const [shiftRows, queueItems] = await Promise.all([
-        prisma.shiftConfig.findMany({ where: { active: true }, orderBy: { start: 'asc' } }),
-        prisma.queueItem.findMany({
-          where: {
-            line: part.line,
-            status: { not: 'complete' },
-            printStatus: { not: 'printed' },
-            targetShift: { in: [1, 2] },
-          },
-          select: { partNumber: true, targetShift: true, taken: true, printedQty: true },
-        }),
-      ])
-      const shifts = resolveShiftSlots(shiftRows).map((row) => ({
-        shift: row.shift,
-        active: row.active,
-        workHours: row.workHours,
-        maxOvertimeMinutes: row.maxOvertimeMinutes,
-        start: row.start,
-        end: row.end,
-        breakStart: row.breakStart,
-        breakEnd: row.breakEnd,
-      }))
-      const partNumbers = Array.from(
-        new Set([request.partNumber, ...queueItems.map((item) => item.partNumber)]),
-      )
-      const parts = await prisma.productionPart.findMany({
-        where: { partNumber: { in: partNumbers } },
-        select: { partNumber: true, cycleTime: true },
-      })
-      const cycleTimes = new Map(parts.map((row) => [row.partNumber, row.cycleTime]))
-
-      let decision
-      try {
-        decision = chooseAllocationShift({
-          shifts,
-          loads: queueItems
-            .filter((item) => item.targetShift)
-            .map((item) => ({
-              shift: item.targetShift as ShiftNumber,
-              remainingQty: Math.max(item.taken - (item.printedQty ?? 0), 0),
-              cycleTime: cycleTimes.get(item.partNumber) ?? null,
-            })),
-          newQty: request.qty,
-          newCycleTime: part.cycleTime ?? null,
-          requestedShift: (targetShift as ShiftNumber | undefined) ?? null,
-        })
-      } catch (error) {
-        if (error instanceof AllocationConflictError) {
-          return res.status(409).json({
-            message: error.message,
-            suggestedShift: error.suggestedShift,
-          })
-        }
-        throw error
-      }
-      const allocatedShift = decision.shift
-      const loadDetail = decision.loads
-        .map((load) => `Shift ${load.shift} ${Math.round(load.loadMinutes)}/${Math.round(load.capacityMinutes)} menit`)
-        .join(' · ')
-
-      const queueItem = await prisma.$transaction(async (tx) => {
-        const mainItem = await createQueueItemsForRequest(tx, {
-          request: { ...request, type: request.type as 'Assy' | 'Sub_Assy' },
-          part,
-          targetShift: allocatedShift,
-          sourceBarcodePayload: request.barcodePayload,
-        })
-
-        await tx.productionRequest.update({
-          where: { id: request.id },
-          data: { status: 'allocated', targetShift: allocatedShift },
-        })
-
-        await tx.auditLog.create({
-          data: {
-            title: `Permintaan ${request.code} dialokasikan ke Shift ${allocatedShift}`,
-            detail: `${request.partNumber} · ${request.qty} pcs · ${loadDetail}${decision.warnings.length ? ` · ${decision.warnings.join('; ')}` : ''}`,
-            type: request.type,
-            line: part.line,
-            process: request.type === 'Sub_Assy' ? (request.process ?? part.process) : null,
-          },
-        })
-
-        return mainItem
-      })
-
-      res.json({
-        ok: true,
-        item: queueItem,
-        targetShift: allocatedShift,
-        loads: decision.loads,
-        warnings: decision.warnings,
-      })
-    } catch (error) {
-      next(error)
-    }
-  },
-)
-
-// Allocates a scanned collect QueueItem that has no target shift yet. The
-// update is conditional so two Admins cannot allocate the same item twice.
-router.post(
-  '/queue/:id/allocate',
-  authenticate,
-  requireRole('admin', 'leader'),
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      const { targetShift } = allocateQueueSchema.parse(req.body)
-      const item = await prisma.queueItem.findUnique({
-        where: { id: String(req.params.id) },
-      })
-      if (!item) return res.status(404).json({ message: 'Queue item not found.' })
-      const visible = visibleQueueItems(req.user!.role, [item], req.user!.areas)
-      if (visible.length !== 1) {
-        return res.status(403).json({ message: 'Kanban di luar area kerja tidak dapat dialokasikan.' })
-      }
-      const conflict = queueAllocationError(item)
-      if (conflict) {
-        return res.status(409).json({ message: conflict })
-      }
-
-      const updated = await prisma.$transaction(async (tx) => {
-        const claimed = await tx.queueItem.updateMany({
-          where: { id: item.id, targetShift: null, status: { not: 'complete' } },
-          data: { targetShift },
-        })
-        if (claimed.count !== 1) return null
-        await tx.auditLog.create({
-          data: {
-            title: `Antrean ${item.partNumber} dialokasikan ke Shift ${targetShift}`,
-            detail: `${item.partNumber} · ${item.taken} pcs · ${item.line ?? 'tanpa line'} · oleh ${req.user!.name}`,
-            type: item.type,
-            line: item.line,
-            process: item.process,
-          },
-        })
-        return tx.queueItem.findUniqueOrThrow({ where: { id: item.id } })
-      })
-      if (!updated) {
-        return res.status(409).json({ message: 'Antrean sudah dialokasikan oleh proses lain. Muat ulang daftar.' })
-      }
-
-      publishQueueEvent({
-        kind: 'updated',
-        id: updated.id,
-        queueType: queueEventCategory(updated.type),
-        partNumber: updated.partNumber,
-        line: updated.line,
-        targetShift: updated.targetShift,
-        targetDate: updated.collectDate?.toISOString().slice(0, 10) ?? null,
-        at: new Date().toISOString(),
-      })
-      return res.json({ ok: true, item: updated })
-    } catch (error) {
-      next(error)
-    }
-  },
-)
-
 router.delete(
   '/requests/:id',
   authenticate,
@@ -331,6 +135,7 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
     const targetShift = typeof req.query.targetShift === 'string' ? Number(req.query.targetShift) : undefined
     const items = await prisma.queueItem.findMany({
       where: {
+        archived: false,
         ...(type ? { type } : {}),
         ...(line ? { line } : {}),
         ...(targetShift ? { targetShift } : {}),
@@ -424,14 +229,19 @@ async function buildQueueLabel(item: {
 router.get(
   '/queue/:id/label',
   authenticate,
-  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),
+  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const item = await prisma.queueItem.findUnique({ where: { id: String(req.params.id) } })
       if (!item || item.status === 'complete' || item.printStatus !== 'pending') {
         return res.status(404).json({ message: 'Queue item not found.' })
       }
-      const authorization = authorizePrint(req.user!.role, item, req.user!.areas)
+      const authorization = authorizePrint(
+        req.user!.role,
+        item,
+        req.user!.areas,
+        req.user!.effectiveShift,
+      )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
       }
@@ -450,7 +260,6 @@ router.post('/queue/:id/label-print', authenticate, requireRole('leader'), (_req
 
 const updateQueueSchema = z.object({
   priority: z.enum(['urgent', 'normal', 'low']).optional(),
-  targetShift: z.number().int().min(1).max(2).nullable().optional(),
   status: z.enum(['waiting', 'running', 'complete']).optional(),
 })
 
@@ -493,7 +302,7 @@ router.put(
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const { ids } = orderSchema.parse(req.body)
-      const found = await prisma.queueItem.findMany({ where: { id: { in: ids } } })
+      const found = await prisma.queueItem.findMany({ where: { id: { in: ids }, archived: false } })
       if (found.length !== ids.length) {
         return res.status(400).json({ message: 'One or more queue items were not found.' })
       }
@@ -513,8 +322,8 @@ router.put(
   },
 )
 
-router.delete(
-  '/queue/:id',
+router.patch(
+  '/queue/:id/cancel',
   authenticate,
   requireRole('admin', 'leader'),
   async (req: AuthenticatedRequest, res, next) => {
@@ -523,10 +332,20 @@ router.delete(
         where: { id: String(req.params.id) },
       })
       if (!item) return res.status(404).json({ message: 'Queue item not found.' })
-      if (item.printedQty > 0) {
-        return res.status(400).json({ message: 'Antrean yang sudah dicetak tidak dapat dihapus.' })
+      if (item.archived) {
+        return res.status(400).json({ message: 'Antrean sudah dibatalkan.' })
       }
-      await prisma.queueItem.delete({ where: { id: item.id } })
+      if (item.printedQty > 0) {
+        return res.status(400).json({ message: 'Antrean yang sudah dicetak tidak dapat dibatalkan.' })
+      }
+      await prisma.queueItem.update({
+        where: { id: item.id },
+        data: {
+          archived: true,
+          archivedAt: new Date(),
+          archivedBy: req.user!.name,
+        },
+      })
       res.json({ ok: true })
     } catch (error) {
       next(error)
@@ -534,14 +353,38 @@ router.delete(
   },
 )
 
-const printSchema = z.object({
-  operator: z.string().min(1).optional(),
-})
+router.patch(
+  '/queue/:id/restore',
+  authenticate,
+  requireRole('admin', 'leader'),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const item = await prisma.queueItem.findUnique({
+        where: { id: String(req.params.id) },
+      })
+      if (!item) return res.status(404).json({ message: 'Queue item not found.' })
+      if (!item.archived) {
+        return res.status(400).json({ message: 'Antrean tidak dalam status dibatalkan.' })
+      }
+      await prisma.queueItem.update({
+        where: { id: item.id },
+        data: {
+          archived: false,
+          archivedAt: null,
+          archivedBy: null,
+        },
+      })
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 router.post(
   '/queue/print-kanbans',
   authenticate,
-  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'),
+  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'),
   (_req, res) => {
     res.status(410).json({ message: 'Route cetak lama dinonaktifkan. Gunakan cetak label melalui Windows Spooler.' })
   },
@@ -550,149 +393,9 @@ router.post(
 router.post(
   '/queue/:id/print',
   authenticate,
-  async (req: AuthenticatedRequest, res, next) => {
-    try {
-      printSchema.parse(req.body ?? {})
-      const item = await prisma.queueItem.findUnique({
-        where: { id: String(req.params.id) },
-      })
-      if (!item || item.status === 'complete') {
-        return res.status(404).json({ message: 'Queue item not found.' })
-      }
-      const authorization = authorizePrint(req.user!.role, item, req.user!.areas)
-      if (!authorization.ok) {
-        return res.status(authorization.status).json({ message: authorization.message })
-      }
-      const directPrintJob = await prisma.queuePrintJob.findFirst({
-        where: { queueItemId: item.id },
-        select: { id: true },
-      })
-      if (directPrintJob) {
-        return res.status(409).json({
-          message: 'Antrean ini memakai alur cetak label. Selesaikan lewat label, bukan cetak produksi, agar stok tidak tercatat dua kali.',
-        })
-      }
-
-      const part = await prisma.productionPart.findUnique({
-        where: { partNumber: item.partNumber },
-      })
-      const kanbanConfig = await prisma.kanbanPartConfig.findUnique({
-        where: { partNumber_model: { partNumber: item.partNumber, model: item.model } },
-      })
-      if (!part || !kanbanConfig) {
-        return res.status(400).json({
-          message: `Konfigurasi Kanban untuk ${item.partNumber} · ${item.model} belum tersedia.`,
-        })
-      }
-      if (!kanbanConfig.quantity) {
-        return res.status(400).json({
-          message: `Jumlah Kanban untuk ${item.partNumber} · ${item.model} belum dikonfigurasi.`,
-        })
-      }
-      const location = await prisma.inventoryLocation.findUnique({
-        where: { code: kanbanConfig.storeLocation },
-      })
-      if (!location || location.status !== 'active') {
-        return res.status(400).json({
-          message: `Store Location ${kanbanConfig.storeLocation} tidak aktif atau tidak terdaftar.`,
-        })
-      }
-
-      const remainingQty = Math.max(item.taken - item.printedQty, 0)
-      if (remainingQty === 0) {
-        return res.status(400).json({
-          message: `All kanban for ${item.partNumber} have already been printed.`,
-        })
-      }
-      const stock = await prisma.stockItem.findUnique({
-        where: { partNumber: item.partNumber },
-      })
-      if (!stock) {
-        return res.status(400).json({
-          message: `Stock item ${item.partNumber} belum terdaftar. Tambahkan di Master Data → Inventory Location.`,
-        })
-      }
-
-      const totalQty = Math.min(kanbanConfig.quantity, remainingQty)
-      const completedKanbans = item.printedKanbans + 1
-      const totalKanbans = Math.ceil(item.taken / kanbanConfig.quantity)
-      const completedAt = new Date()
-      const operatorName = req.user!.name
-      const shift = item.targetShift
-      if (shift !== 1 && shift !== 2) {
-        return res.status(400).json({ message: 'Antrean harus dialokasikan ke shift sebelum cetak.' })
-      }
-      const kanbanId = randomUUID()
-      const barcodePayload = JSON.stringify({
-        version: 1,
-        kanbanId,
-        partNumber: item.partNumber,
-        line: item.line ?? part.line,
-        qty: totalQty,
-        operator: operatorName,
-        shift,
-        model: item.model,
-        storeLocation: kanbanConfig.storeLocation,
-        kanbanType: kanbanConfig.kanbanType,
-        partType: item.type,
-        process: part.process,
-        nextProcess: kanbanConfig.nextProcess,
-      })
-
-      const { box, nextPrintedQty } = await prisma.$transaction(async (tx) => {
-        const createdBox = await tx.completedBox.create({
-          data: {
-            partNumber: item.partNumber,
-            type: item.type,
-            line: item.line,
-            qty: totalQty,
-            kanban: barcodePayload,
-            kanbanId,
-            sourceBarcodePayload: item.sourceBarcodePayload ?? item.barcodePayload,
-            completedAt,
-            completedAtEpoch: BigInt(completedAt.getTime()),
-            date: dateKey(completedAt),
-            operator: operatorName,
-            shift: item.targetShift ?? undefined,
-            operatorUserId: req.user!.id,
-          },
-        })
-
-        const printedQty = item.printedQty + totalQty
-        await tx.queueItem.update({
-          where: { id: item.id },
-          data: {
-            printedQty,
-            printedKanbans: completedKanbans,
-            status: printedQty >= item.taken ? 'complete' : 'running',
-          },
-        })
-
-        await applyStockMovement(tx, {
-          partNumber: item.partNumber,
-          delta: totalQty,
-          type: 'Store In',
-          reference: createdBox.kanban,
-          user: operatorName,
-        })
-
-        await tx.auditLog.create({
-          data: {
-            title: `Kanban ${item.partNumber} dicetak (${completedKanbans}/${totalKanbans})`,
-            detail: `${item.partNumber} · ${totalQty} pcs selesai produksi`,
-            type: item.type,
-            line: item.line,
-            process: item.process,
-          },
-        })
-
-        return { box: createdBox, nextPrintedQty: printedQty }
-      })
-
-      res.json({ ok: true, box, totalQty, completedKanbans, totalKanbans, printedQty: nextPrintedQty })
-    } catch (error) {
-      next(error)
-    }
+  requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'),
+  (_req, res) => {
+    res.status(410).json({ message: 'Route cetak produksi lama dinonaktifkan. Gunakan cetak label melalui Windows Spooler.' })
   },
 )
 

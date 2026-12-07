@@ -47,4 +47,4 @@
 - Perbaikan belum diuji dengan ponsel fisik pada sesi ini.
 - Add Scanner redesign, discovery, dan gateway Wi-Fi belum dikerjakan; menunggu
   bukti jalur HID di perangkat nyata.
-- Port 5273 masih dipakai proses lain; frontend dijalankan di 5173 sesuai aturan WPC.
+- Port 5123 masih dipakai proses lain; frontend dijalankan di 5173 sesuai aturan WPC.

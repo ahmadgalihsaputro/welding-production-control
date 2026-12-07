@@ -48,7 +48,7 @@ HP dipakai hanya sebagai simulator sementara. Desain ini tidak mengikat ke HP, t
 - Workspace sumber nyata: `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
 - Database sumber nyata: `postgresql://postgres:123456@localhost:5432/wpc?schema=public`.
 - Service saat ini: backend `http://127.0.0.1:4000/api`, frontend `http://127.0.0.1:5173/`.
-- Tidak memakai `wpc_audit`, port `4100`, port `5273`, worktree, atau branch trial.
+- Tidak memakai `wpc_audit`, port `4100`, port `5123`, worktree, atau branch trial.
 - Tidak push ke GitHub. Commit lokal boleh.
 - TDD: test gagal lebih dulu, implementasi minimal, lalu verifikasi penuh.
 - Device Management tetap satu-satunya pusat registrasi, pairing, aktivasi, status, dan `lastSeen`.

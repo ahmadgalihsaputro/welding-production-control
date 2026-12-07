@@ -12,7 +12,6 @@ import { PreferencesProvider } from './contexts/PreferencesContext'
 import { LoginPage } from './pages/auth/LoginPage'
 import { AssyQueuePage } from './pages/production/AssyQueuePage'
 import { CollectPlanPage } from './pages/production/CollectPlanPage'
-import { ProductionAllocationPage } from './pages/production/ProductionAllocationPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { AssyStorePage } from './pages/inventory/AssyStorePage'
 import { ProductionBufferPage } from './pages/inventory/ProductionBufferPage'
@@ -32,10 +31,8 @@ import { StockPolicyPage } from './pages/master/StockPolicyPage'
 import { WorkAreasPage } from './pages/master/WorkAreasPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ScannerSimulatorPage } from './pages/tools/ScannerSimulatorPage'
-import { AssyProductionPage } from './pages/production/AssyProductionPage'
 import { ProductionResultsPage } from './pages/production/ProductionResultsPage'
-import { SchedulePage } from './pages/production/SchedulePage'
-import { SubAssyProductionPage } from './pages/production/SubAssyProductionPage'
+
 import { SubAssyQueuePage } from './pages/production/SubAssyQueuePage'
 import { InventoryReportPage } from './pages/reports/InventoryReportPage'
 import { MaterialUsagePage } from './pages/reports/MaterialUsagePage'
@@ -76,13 +73,9 @@ export default function App() {
               >
                 <Route path="/" element={<DashboardPage />} />
 
-                <Route path="/production/schedule" element={<SchedulePage />} />
-                <Route path="/production/assy" element={<AssyProductionPage />} />
                 <Route path="/production/assy-queue" element={<AssyQueuePage />} />
                 <Route path="/production/queue" element={<SubAssyQueuePage />} />
-                <Route path="/production/allocation" element={<ProductionAllocationPage />} />
                 <Route path="/production/collect-plans" element={<CollectPlanPage />} />
-                <Route path="/production/sub-assy" element={<SubAssyProductionPage />} />
                 <Route path="/production/results" element={<ProductionResultsPage />} />
 
               <Route path="/material/supplier-queue" element={<SupplierQueuePage />} />

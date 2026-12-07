@@ -63,7 +63,7 @@ export function isWorkingDate(dateKey: string, calendar: ProductionCalendar): bo
   return calendar.workdays.includes(isoWeekday(dateKey)) && !calendar.holidays.includes(dateKey)
 }
 
-function shiftDateKey(dateKey: string, days: number): string {
+export function shiftDateKey(dateKey: string, days: number): string {
   const date = new Date(`${dateKey}T00:00:00.000Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)

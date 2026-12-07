@@ -397,7 +397,7 @@ Expected: semua PASS. Catat jumlah test ke laporan.
 
 - [ ] **Step 2: Pastikan server worktree hidup**
 
-Port `4100` backend dan `5273` frontend. `DATABASE_URL=postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit`. Login `leader` harus berhasil.
+Port `4100` backend dan `5123` frontend. `DATABASE_URL=postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit`. Login `leader` harus berhasil.
 
 - [ ] **Step 3: Simpan mode A4 dan ukur payload**
 

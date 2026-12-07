@@ -103,7 +103,7 @@ frontend/tests/queueTypeMapping.test.ts         # round-trip + parser tests
 ```
 
 ## Notes
-- No `wpc_audit` schema, no trial worktree/branch, no port 4100/5273 used
+- No `wpc_audit` schema, no trial worktree/branch, no port 4100/5123 used
 - No GitHub push (local commits only)
 - 12 pre-existing frontend `.js` module-not-found failures unchanged
 - Minor deferred: scanner JSON whitespace trim, hook duplicate `'{"'` literal (predicate not exported)

@@ -18,7 +18,7 @@ test('assigned shift never overrides the server clock window', () => {
     new Date('2026-12-03T14:00:00.000Z'), // 21:00 Jakarta, Shift 2 window
     shifts,
   )
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-03' })
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-04' })
 })
 
 test('shift 2 after midnight keeps the scan calendar date', () => {
@@ -33,7 +33,7 @@ test('login before handover does not affect the scan after handover', () => {
   const before = resolveCollectTargetShift(new Date('2026-12-03T12:00:00.000Z'), shifts) // 19:00
   const after = resolveCollectTargetShift(new Date('2026-12-03T14:00:00.000Z'), shifts) // 21:00
   assert.deepEqual(before, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-12-03' })
-  assert.deepEqual(after, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-03' })
+  assert.deepEqual(after, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-04' })
 })
 
 test('calendar defaults to Monday-Saturday and honors holidays', () => {

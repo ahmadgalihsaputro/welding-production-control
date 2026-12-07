@@ -5,6 +5,7 @@ import {
   PackageSearch,
   Play,
   Printer,
+  Trash2,
 } from 'lucide-react'
 
 import { useEffect, useRef, useState } from 'react'
@@ -20,14 +21,16 @@ import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
 import { useQueue } from '../../contexts/QueueContext'
-import { useShiftConfig } from '../../contexts/ShiftConfigContext'
+import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { formatNumber } from '../../lib/utils'
 import {
   getProductionPart,
   matchesProductionWorkArea,
 } from '../../data/productionLines'
-import { getShiftNumberAt } from '../../data/productionPlanning'
-import { getQueueLabel } from '../../lib/productionApi'
+import {
+  getQueueLabel,
+  cancelQueueItem,
+} from '../../lib/productionApi'
 import { describeApiError } from '../../lib/api'
 import { createKanbanLabelPng, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { listRegisteredPrinters, spoolKanbanLabel, type RegisteredPrinter } from '../../lib/printingApi'
@@ -47,7 +50,7 @@ const copy: Record<
     titleEn: 'Assy Production Queue',
     subtitleId: 'Daftar box Assy yang siap dikerjakan operator Assy. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Assy boxes ready for Assy operators. Printing a Kanban label does not change production status.',
-    productionPath: '/production/assy',
+    productionPath: '/production/assy-queue',
     device: 'Tablet Assy Line 01',
   },
   'Sub Assy': {
@@ -55,7 +58,7 @@ const copy: Record<
     titleEn: 'Sub Assy Replenishment Queue',
     subtitleId: 'Antrean box Sub Assy dari pengambilan Supply. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'Sub Assy box queue from Supply picking. Printing a Kanban label does not change production status.',
-    productionPath: '/production/sub-assy',
+    productionPath: '/production/queue',
     device: 'Tablet Sub Assy 02',
   },
   'Press Part': {
@@ -63,7 +66,7 @@ const copy: Record<
     titleEn: 'Press Part Production Queue',
     subtitleId: 'Daftar box Press Part yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Press Part boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/production/allocation',
+    productionPath: '/material/supplier-queue',
     device: 'Tablet Press Line',
   },
   'Child Part': {
@@ -71,7 +74,7 @@ const copy: Record<
     titleEn: 'Child Part Production Queue',
     subtitleId: 'Daftar box Child Part yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Child Part boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/production/allocation',
+    productionPath: '/material/supplier-queue',
     device: 'Tablet Child Part Line',
   },
   Bolt: {
@@ -79,7 +82,7 @@ const copy: Record<
     titleEn: 'Bolt Production Queue',
     subtitleId: 'Daftar box Bolt yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Bolt boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/production/allocation',
+    productionPath: '/material/supplier-queue',
     device: 'Tablet Bolt Line',
   },
   Nut: {
@@ -87,7 +90,7 @@ const copy: Record<
     titleEn: 'Nut Production Queue',
     subtitleId: 'Daftar box Nut yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Nut boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/production/allocation',
+    productionPath: '/material/supplier-queue',
     device: 'Tablet Nut Line',
   },
 }
@@ -124,26 +127,23 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t } = usePreferences()
-  const { shifts } = useShiftConfig()
   const { items, audit, refresh } = useQueue()
   const { addToast } = useToast()
+  const { confirm } = useConfirmation()
   const isAdmin = user?.role === 'admin'
   const isLeader = user?.role === 'leader'
   const isManagement = user?.role === 'management'
   const isOperator = user?.role === 'operator_assy' || user?.role === 'operator_sub_assy' || user?.role === 'operator_both'
   const userLine: RobotLine = user?.productionLine ??
     (user?.line.includes('Robot H') ? 'Robot H' : 'Robot G')
-  const activeShift = isLeader
-    ? undefined
-    : user?.shiftMode === 'rotating'
-      ? user.currentShift ?? undefined
-      : getShiftNumberAt(undefined, shifts)
-  const canPrint = Boolean(user && (isLeader || (isOperator && activeShift !== undefined)))
+  // The backend resolves the effective shift. Browser time never picks it.
+  const activeShift = user?.currentShift ?? undefined
+  const canPrint = Boolean(user && (isLeader || isOperator || isAdmin) && (isAdmin || activeShift))
   const canOperateQueue = Boolean(
     user &&
       user.role !== 'admin' &&
       user.role !== 'management' &&
-      (isLeader || activeShift) &&
+      activeShift &&
       (activeWorkArea?.type === type || user.role === 'leader'),
   )
   const [printers, setPrinters] = useState<RegisteredPrinter[]>([])
@@ -247,8 +247,16 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       addToast({ message: t('Daftarkan printer online terlebih dahulu.', 'Register an online printer first.'), tone: 'warning' })
       return
     }
+    if (!isAdmin && !activeShift) {
+      addToast({ message: t('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.', 'Your shift could not be determined. Contact Admin to fix the shift configuration.'), tone: 'warning' })
+      return
+    }
     if (!group.targetShift) {
       addToast({ message: t('Antrean belum dialokasikan ke shift.', 'Queue not allocated to a shift.'), tone: 'warning' })
+      return
+    }
+    if (!isAdmin && group.targetShift !== activeShift) {
+      addToast({ message: t(`Khusus operator Shift ${group.targetShift}.`, `Only Shift ${group.targetShift} operators may print.`), tone: 'warning' })
       return
     }
     if (qty < 1 || qty > group.availableKanbans) {
@@ -325,10 +333,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         meta={
           <>
             <span className="page-meta__item">
-              <Flame size={12} /> {isAdmin ? (activeLine === 'all' ? t('Semua robot', 'All Robots') : activeLine) : isManagement ? t('Semua robot', 'All Robots') : activeWorkArea?.label ?? userLine} — {type}{!isAdmin && !isManagement && activeShift ? ` · ${t('Shift', 'Shift')} ${activeShift}` : ''}
+              <Flame size={12} /> {isAdmin ? (activeLine === 'all' ? t('Semua robot', 'All Robots') : activeLine) : isManagement ? t('Semua robot', 'All Robots') : activeWorkArea?.label ?? userLine} — {type}{!isAdmin && !isManagement && activeShift ? ` · ${t('Akun Anda', 'Your account')} ${t('Shift', 'Shift')} ${activeShift}` : ''}
             </span>
             <span className="page-meta__item">
-              <ListOrdered size={12} /> {canOperateQueue ? t('Antrean operasional', 'Operational queue') : t('Mode pemantauan', 'Monitoring mode')}
+              <ListOrdered size={12} /> {isAdmin ? t('Akses penuh', 'Full access') : canOperateQueue ? t('Antrean operasional', 'Operational queue') : t('Mode pemantauan', 'Monitoring mode')}
             </span>
             <span className="page-meta__item">
               <Clock3 size={12} /> {t('Update', 'Update')} {queue[0]?.time ?? '—'}
@@ -342,9 +350,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         )}
       />
 
-      {isOperator && !activeShift && (
+      {(isOperator || isLeader) && !activeShift && (
         <Callout tone="warning" title={t('Aksi dinonaktifkan', 'Actions disabled')}>
-          {t('Anda tidak dijadwalkan pada Shift 1 atau Shift 2.', 'You are not scheduled for Shift 1 or Shift 2.')}
+          {t('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.', 'Your shift could not be determined. Contact Admin to fix the shift configuration.')}
         </Callout>
       )}
 
@@ -394,15 +402,19 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             const unknownCount = group.items.filter((item) => item.printStatus === 'unknown').length
             const printBlockedReason = !selectedPrinter
               ? t('Pilih printer online untuk mencetak.', 'Select an online printer to print.')
-              : !group.targetShift
-                ? t('Antrean belum dialokasikan ke shift.', 'Queue is not allocated to a shift.')
-                : availableKanbans === 0
-                  ? unknownCount > 0
-                    ? t('Periksa printer sebelum mencoba ulang item yang hasilnya belum pasti.', 'Check the printer before retrying items with uncertain results.')
-                    : printingCount > 0
-                      ? t('Cetak sedang diproses. Tunggu pembaruan status.', 'Print is in progress. Wait for the status to update.')
-                      : t('Tidak ada Kanban yang siap dicetak.', 'No Kanban labels are ready to print.')
-                  : null
+              : !isAdmin && !activeShift
+                ? t('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.', 'Your shift could not be determined. Contact Admin to fix the shift configuration.')
+                : !isAdmin && group.targetShift && group.targetShift !== activeShift
+                  ? t(`Khusus operator Shift ${group.targetShift}.`, `Only Shift ${group.targetShift} operators may print.`)
+                  : !group.targetShift
+                    ? t('Antrean belum dialokasikan ke shift.', 'Queue is not allocated to a shift.')
+                    : availableKanbans === 0
+                      ? unknownCount > 0
+                        ? t('Periksa printer sebelum mencoba ulang item yang hasilnya belum pasti.', 'Check the printer before retrying items with uncertain results.')
+                        : printingCount > 0
+                          ? t('Cetak sedang diproses. Tunggu pembaruan status.', 'Print is in progress. Wait for the status to update.')
+                          : t('Tidak ada Kanban yang siap dicetak.', 'No Kanban labels are ready to print.')
+                      : null
 
             return (
               <article key={group.key} className="queue-card production-queue-card">
@@ -493,12 +505,39 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           variant="primary"
                           size="sm"
                           leftIcon={<Printer size={15} />}
-                          disabled={isPrinting || !selectedPrinter || !group.targetShift || availableKanbans === 0}
+                          disabled={isPrinting || !selectedPrinter || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}
                           title={printBlockedReason ?? undefined}
                           onClick={() => void handlePrintGroup(group, currentQty)}
                         >
                           {isPrinting ? t('Mengirim…', 'Sending…') : t('Cetak', 'Print')}
                         </Button>
+                        {isAdmin && group.totalPrintedQty === 0 && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            leftIcon={<Trash2 size={15} />}
+                            onClick={async () => {
+                              const confirmed = await confirm({
+                                title: t('Batalkan antrean?', 'Cancel queue?'),
+                                message: t('Semua item antrean ini akan diarsipkan. Dapat dipulihkan nanti jika perlu.', 'All queue items will be archived. Can be restored later if needed.'),
+                                confirmLabel: t('Batalkan', 'Cancel'),
+                                tone: 'danger',
+                              })
+                              if (!confirmed) return
+                              try {
+                                for (const item of group.items) {
+                                  await cancelQueueItem(item.id)
+                                }
+                                addToast({ message: t('Antrean dibatalkan (diarsipkan).', 'Queue cancelled (archived).'), tone: 'success' })
+                                await refresh()
+                              } catch (error) {
+                                addToast({ message: `${t('Gagal membatalkan', 'Cancel failed')}: ${describeApiError(error)}`, tone: 'error' })
+                              }
+                            }}
+                          >
+                            {t('Batalkan', 'Cancel')}
+                          </Button>
+                        )}
                       </>
                     )}
                   </footer>
@@ -516,7 +555,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
               {queue.length === 0
                 ? type === 'Sub Assy'
                   ? t('Belum ada box yang menunggu. Kanban Sub Assy masuk antrean langsung saat scan.', 'No boxes waiting yet. Sub Assy kanbans enter queue directly on scan.')
-                  : t('Belum ada box yang menunggu. Kanban Assy masuk antrean setelah Admin mengalokasikan permintaan.', 'No boxes waiting yet. Assy kanbans enter queue after admin allocates request.')
+                  : t('Belum ada box yang menunggu. Kanban Assy masuk antrean langsung saat scan.', 'No boxes waiting yet. Assy kanbans enter the queue directly on scan.')
                 : t(`Tidak ada antrian Sub Assy untuk line proses ${processFilter}.`, `No Sub Assy queue for process line ${processFilter}.`)}
             </p>
           </div>
@@ -558,14 +597,14 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             <div className="section-head">
               <div>
                 <h2 className="section-title">{t('Aturan antrean', 'Queue Rules')} {type}</h2>
-                <p className="section-sub">{isAdmin ? t('Mode pemantauan saja', 'Monitoring only') : t('Cetak label tidak mengubah status produksi', 'Printing a label does not change production status')}</p>
+                <p className="section-sub">{isAdmin ? t('Akses penuh: cetak lintas area dan shift, batalkan antrean.', 'Full access: print across areas and shifts, cancel queues.') : t('Cetak label tidak mengubah status produksi', 'Printing a label does not change production status')}</p>
               </div>
             </div>
 
             <div className="stack">
-              <Callout tone="info" title={isAdmin ? t('Mode pantau', 'Monitoring') : t('Cetak label Kanban', 'Print Kanban Label')}>
+              <Callout tone="info" title={isAdmin ? t('Akses Admin', 'Admin Access') : t('Cetak label Kanban', 'Print Kanban Label')}>
                 {isAdmin
-                  ? t('Status cetak dicatat terpisah dari status produksi.', 'Print status is tracked separately from production status.')
+                  ? t('Admin dapat mencetak Kanban lintas area dan shift, serta membatalkan antrean yang belum tercetak.', 'Admin can print Kanban labels across areas and shifts, and cancel queues that have not been printed.')
                   : t('Satu klik Cetak mengirim satu label Kanban ke Windows Spooler.', 'One click Print sends one Kanban label to the Windows Spooler.')}
               </Callout>
               <div className="glass-inset" style={{ padding: 14 }}>
@@ -573,7 +612,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                   <div className="info-item"><span className="info-label">{t('Operator', 'Operator')}</span><span className="info-value info-value--strong">{user?.name ?? t('Operator', 'Operator')}</span></div>
                   <div className="info-item"><span className="info-label">{t('Device', 'Device')}</span><span className="info-value">{meta.device}</span></div>
                   <div className="info-item"><span className="info-label">{t('Line', 'Line')}</span><span className="info-value">{isAdmin || isManagement ? t('Semua robot', 'All Robots') : userLine} — {type}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Akses', 'Access')}</span><span className="info-value">{isAdmin || isManagement ? t('Pemantauan saja', 'Monitoring only') : `${t('Aksi antrian', 'Queue Actions')} ${type}`}</span></div>
+                  <div className="info-item"><span className="info-label">{t('Akses', 'Access')}</span><span className="info-value">{isAdmin ? t('Akses penuh', 'Full access') : isManagement ? t('Pemantauan saja', 'Monitoring only') : `${t('Aksi antrian', 'Queue Actions')} ${type}`}</span></div>
                 </div>
               </div>
             </div>

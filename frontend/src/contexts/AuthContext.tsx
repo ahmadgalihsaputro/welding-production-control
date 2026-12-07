@@ -113,26 +113,10 @@ function lineOf(value: string | undefined): RobotLine {
   return value || 'Robot G'
 }
 
-function calculatedShift(apiUser: ApiUser, now = new Date()): 1 | 2 | null {
-  if (apiUser.shiftMode !== 'rotating' || !apiUser.shiftAnchorDate) return null
-  const dateParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now)
-  const dateValues = Object.fromEntries(dateParts.map((part) => [part.type, part.value]))
-  const date = new Date(`${dateValues.year}-${dateValues.month}-${dateValues.day}T00:00:00.000Z`)
-  const anchor = new Date(`${apiUser.shiftAnchorDate}T00:00:00.000Z`)
-  const weekStart = (value: Date) => {
-    const result = new Date(value)
-    result.setUTCDate(result.getUTCDate() - ((result.getUTCDay() + 6) % 7))
-    return result
-  }
-  const weeks = Math.floor(
-    (weekStart(date).getTime() - weekStart(anchor).getTime()) / 604_800_000,
-  )
-  return (((apiUser.shiftBase - 1 + ((weeks % 2) + 2) % 2) % 2) + 1) as 1 | 2
+// The backend resolves the effective shift from stored rotation or the
+// Jakarta server clock. Browser time is never used to pick a shift.
+function calculatedShift(apiUser: ApiUser): 1 | 2 | null {
+  return apiUser.currentShift ?? null
 }
 
 function toSessionUser(apiUser: ApiUser, workArea?: ProductionWorkArea): SessionUser {
@@ -228,47 +212,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!getToken()) return
     let active = true
-    api
-      .get<ApiUser>('/auth/me')
-      .then((fresh) => {
-        if (!active) return
-        setSession((current) => {
-          if (!current) return current
-          const areas = allowedWorkAreas(fresh)
-          const selected =
-            areas.find((area) => area.id === current.workAreaId) ??
-            areas.find((area) => area.id === current.user.productionWorkAreaId)
-          const nextUser = isOperatorRole(fresh.role as Role)
-            ? selected
-              ? toSessionUser(fresh, selected)
-              : null
-            : toSessionUser(fresh)
-          if (!nextUser) return null
-          return { user: nextUser, apiUser: fresh, workAreaId: selected?.id }
+    const refresh = () => {
+      api
+        .get<ApiUser>('/auth/me')
+        .then((fresh) => {
+          if (!active) return
+          setSession((current) => {
+            if (!current) return current
+            const areas = allowedWorkAreas(fresh)
+            const selected =
+              areas.find((area) => area.id === current.workAreaId) ??
+              areas.find((area) => area.id === current.user.productionWorkAreaId)
+            const nextUser = isOperatorRole(fresh.role as Role)
+              ? selected
+                ? toSessionUser(fresh, selected)
+                : null
+              : toSessionUser(fresh)
+            if (!nextUser) return null
+            return { user: nextUser, apiUser: fresh, workAreaId: selected?.id }
+          })
         })
-      })
-      .catch((error) => {
-        if (!active) return
-        if (error instanceof ApiError && error.status === 401) setSession(null)
-      })
+        .catch((error) => {
+          if (!active) return
+          if (error instanceof ApiError && error.status === 401) setSession(null)
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 60_000)
+    const onFocus = () => refresh()
+    window.addEventListener('focus', onFocus)
     return () => {
       active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
     }
-  }, [])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSession((current) => {
-        if (!current) return current
-        const currentShift = calculatedShift(current.apiUser)
-        if (current.user.currentShift === currentShift) return current
-        return {
-          ...current,
-          user: { ...current.user, currentShift },
-        }
-      })
-    }, 60_000)
-    return () => window.clearInterval(timer)
   }, [])
 
   const login = useCallback(async (identifier: string, password: string): Promise<LoginResult> => {

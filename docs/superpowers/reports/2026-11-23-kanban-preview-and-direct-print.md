@@ -7,11 +7,11 @@ Status akhir: **DONE_WITH_CONCERNS** — kode, test, API live, dan preview brows
 
 ## Ringkasan Eksekutif
 
-Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 79/79, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing`, `/master/kanban`, dan form Kanban Configuration memakai komponen yang sama, QR di kanan, logo di kanan atas. Bukti browser dari server worktree port `5273` tersedia di screenshot `09`, `10`, `11`.
+Verifikasi lama memakai commit `3eebbac`: backend 63/63, frontend 16/16. Verifikasi HEAD saat ini: backend 79/79, frontend 20/20, typecheck backend dan frontend PASS, build frontend PASS. Preview di `/settings/printing`, `/master/kanban`, dan form Kanban Configuration memakai komponen yang sama, QR di kanan, logo di kanan atas. Bukti browser dari server worktree port `5123` tersedia di screenshot `09`, `10`, `11`.
 
 Cacat lama sudah teratasi di kode: batas body Express 2mb dan pendaftaran handler PowerShell memakai `$doc.add_PrintPage({ ... })`. Allowlist printer hardcode sudah dihapus; printer kini harus terdaftar di `Device` dengan `windowsPrinterName` hasil auto-detect Windows.
 
-Server yang dipakai pengguna di port 4000 dan 5173 berasal dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`, bukan worktree ini. Itu sebabnya browser masih menampilkan preview lama tanpa logo. Semua bukti cetak fisik di bawah berasal dari server lama dan tidak membuktikan perilaku HEAD saat ini. Untuk melihat perbaikan, jalankan backend dan frontend dari worktree ini dengan port cadangan 4100 dan 5273.
+Server yang dipakai pengguna di port 4000 dan 5173 berasal dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`, bukan worktree ini. Itu sebabnya browser masih menampilkan preview lama tanpa logo. Semua bukti cetak fisik di bawah berasal dari server lama dan tidak membuktikan perilaku HEAD saat ini. Untuk melihat perbaikan, jalankan backend dan frontend dari worktree ini dengan port cadangan 4100 dan 5123.
 
 Uji cetak langsung **berhasil secara digital**. Kedua `POST /api/printing/spool` mengembalikan `HTTP 200 {"ok":true}` tanpa stderr PowerShell. `Get-PrintJob` merekam job nyata: RICOH job 117 (Spooling → Printing, Retained → selesai) dan EPSON job 118 (Spooling → Printing, Retained → selesai). Event `Microsoft-Windows-PrintService/Operational` ID 307 mencatat `Document 117 ... was printed on RICOH MP C4504 ... Pages printed: 1` dan `Document 118 ... was printed on EPSON L360 Series ... Pages printed: 1`. Tidak ada job di `Microsoft Print to PDF`.
 
@@ -23,12 +23,12 @@ Caveat: agent tidak dapat melihat kertas atau memindai QR fisik. Bukti yang ada 
 |---|---|
 | Database | `postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit` |
 | Password DB | `123456` (nilai di brief `postgres` ditolak oleh server: `Authentication failed`) |
-| Backend | `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5273` |
-| Frontend | `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5273` |
+| Backend | `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5123` |
+| Frontend | `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5123` |
 | Penyimpangan port | Port 4000 dan 5173 sudah dipakai proses milik sesi lain dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`. Proses tersebut tidak dihentikan. |
 | Perbaikan data uji | Hanya schema `wpc_audit`: `operator.assy`, `operator.subassy`, `leader` diubah ke `shiftMode='rotating'`, `shiftBase=1`, `shiftAnchorDate=2026-11-23`. Untuk run `3eebbac`, item antrean Assy segar dibuat: `cmwt011ke000110ftmom1rjfy`, `5220BA42`, 39 pcs, `waiting`, shift 1. Tidak ada perubahan kode produksi. |
 | Printer | `RICOH MP C4504` (WSD, `Normal`) dan `EPSON L360 Series` (USB002, `Normal`) |
-| Artefak verifikasi ulang | `wpc-backend-4100-rerun.log`, `wpc-frontend-5273-rerun.log`, `wpc-printjobs-3eebbac.log`, `wpc-playwright-result.json` (ditimpa dengan hasil segar) |
+| Artefak verifikasi ulang | `wpc-backend-4100-rerun.log`, `wpc-frontend-5123-rerun.log`, `wpc-printjobs-3eebbac.log`, `wpc-playwright-result.json` (ditimpa dengan hasil segar) |
 | Edge | `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` |
 | Playwright | `C:\Users\HP ENVY\AppData\Local\Temp\opencode\pw\node_modules\playwright-core` |
 
@@ -98,7 +98,7 @@ Semua screenshot di bawah ditimpa dengan tangkapan segar dari verifikasi ulang `
 - `docs/superpowers/reports/screenshots/07-generated-label-assy.png`
 - `docs/superpowers/reports/screenshots/08-generated-label-subassy.png`
 
-Dari server worktree `5273` (2026-11-24):
+Dari server worktree `5123` (2026-11-24):
 
 - `docs/superpowers/reports/screenshots/09-worktree-settings-printing.png`
 - `docs/superpowers/reports/screenshots/10-worktree-master-kanban.png`
@@ -135,11 +135,11 @@ Perubahan utama: `Device.windowsPrinterName` menyimpan nama printer Windows hasi
 | T21 | Migrasi database | `prisma db execute` dengan `DATABASE_URL=...?schema=wpc_audit`, lalu cek `information_schema` | Kolom hanya ada di `wpc_audit` | `Script executed successfully`; kueri mengembalikan `[{ table_schema: 'wpc_audit', column_name: 'windowsPrinterName' }]` | Output perintah; migration SQL tanpa `public` | PASS |
 | T22 | Ukuran kertas dan jumlah salinan fisik | Cetak label dengan `labelSize` diubah dan `copies > 1`, lalu ukur kertas dan hitung lembar | Ukuran dan jumlah lembar sesuai pengaturan | Belum diuji ulang secara fisik pada kode HEAD | Tidak ada bukti baru | BLOCKED |
 | T23 | Keterbacaan QR hasil cetak | Pindai QR pada lembar cetak dengan scanner fisik | QR terbaca | Belum ada pemindaian fisik; user sebelumnya mengonfirmasi kertas dan logo keluar | Konfirmasi user lama, bukan bukti agent | BLOCKED |
-| T24 | Preview di browser | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration di server worktree `5273` | Logo dan QR tampil di semua preview, layout sama | Terverifikasi agent dengan Edge headless: 21 teks detail di Settings dan Kanban, QR di kanan di ketiga preview, `dialog` form terbuka dan preview tampil. Screenshot `09`, `10`, `11` tersimpan. Browser pengguna sendiri belum dikonfirmasi | `wpc-preview-result.json`: `sameDetailCount=true`, `qrRightOnSettings=true`, `qrRightOnKanban=true`, `qrRightOnForm=true`, `formPreview.visible=true` | PASS (browser agent); pengguna harus membuka `http://localhost:5273` |
+| T24 | Preview di browser | Buka `/settings/printing`, `/master/kanban`, dan form Kanban Configuration di server worktree `5123` | Logo dan QR tampil di semua preview, layout sama | Terverifikasi agent dengan Edge headless: 21 teks detail di Settings dan Kanban, QR di kanan di ketiga preview, `dialog` form terbuka dan preview tampil. Screenshot `09`, `10`, `11` tersimpan. Browser pengguna sendiri belum dikonfirmasi | `wpc-preview-result.json`: `sameDetailCount=true`, `qrRightOnSettings=true`, `qrRightOnKanban=true`, `qrRightOnForm=true`, `formPreview.visible=true` | PASS (browser agent); pengguna harus membuka `http://localhost:5123` |
 
 ### Verifikasi langsung 2026-11-24 pada kode HEAD
 
-Backend worktree dijalankan dengan `DATABASE_URL=postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit`, `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5273`. Frontend worktree dijalankan dengan `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5273 --strictPort`. Skrip uji: `C:\Users\HP ENVY\AppData\Local\Temp\opencode\wpc-verify-api.ps1` dan `wpc-verify-preview.cjs`.
+Backend worktree dijalankan dengan `DATABASE_URL=postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit`, `PORT=4100`, `JWT_SECRET=wpc-audit-secret`, `CORS_ORIGIN=http://localhost:5123`. Frontend worktree dijalankan dengan `VITE_API_URL=http://localhost:4100/api`, Vite `--host 127.0.0.1 --port 5123 --strictPort`. Skrip uji: `C:\Users\HP ENVY\AppData\Local\Temp\opencode\wpc-verify-api.ps1` dan `wpc-verify-preview.cjs`.
 
 | ID | Proses | Langkah Pengujian | Hasil yang Diharapkan | Hasil Aktual | Bukti | Status |
 |---|---|---|---|---|---|---|
@@ -148,7 +148,7 @@ Backend worktree dijalankan dengan `DATABASE_URL=postgresql://postgres:123456@lo
 | T27 | Pengaturan ukuran dan salinan | `PUT /api/settings/printing` dengan `{ value: { labelSize: '60x80', copies: 2, symbology: 'qr', dpi: '203' } }` | Nilai tersimpan dan dibaca backend saat spool | `SETTINGS=label=60x80 copies=2`; readback PowerShell: `Copies=2 Paper=236x315 Valid=True` | Output skrip; perintah `Add-Type -AssemblyName System.Drawing` | PASS (kode) |
 | T28 | Spool langsung ke printer terdaftar | `POST /api/printing/spool` dengan `printerId` RICOH dan PNG 163.999 byte sebagai `operator.assy` | HTTP 200, job nyata di Windows | `SPOOL_OK=True printer=RICOH MP C4504`; event `Microsoft-Windows-PrintService/Operational` ID 307: `Document 136 ... was printed on RICOH MP C4504 ... Size in bytes: 180710. Pages printed: 1` | Output skrip; `Get-WinEvent` 307 | PASS (spooler + event); kertas tidak diamati |
 | T29 | Penolakan printer dan peran | `POST /api/printing/spool` dengan `printerId='not-a-device'` sebagai operator; request sama sebagai `admin` | Ditolak | Operator `400`; admin `403` | Output `INVALID_PRINTER=400`, `ADMIN_PRINT=403` | PASS |
-| T30 | Preview browser worktree | Login `admin` di `http://localhost:5273`, buka Settings, Kanban, dan form Edit Kanban; ukur `.kanban-label-preview` | Satu layout, QR kanan, detail sama | Settings dan Kanban masing-masing 21 teks, `sameDetailCount=true`. QR di kanan di ketiga preview. Satu-satunya beda: `RICOH MP C4504` hanya di Settings (field `PRINTER` memakai printer default nyata), Kanban dan form memakai placeholder `Printer default` | `wpc-preview-result.json`; screenshot `09-worktree-settings-printing.png`, `10-worktree-master-kanban.png`, `11-worktree-kanban-form.png` | PASS layout; T7 tetap FAIL (kosmetik) |
+| T30 | Preview browser worktree | Login `admin` di `http://localhost:5123`, buka Settings, Kanban, dan form Edit Kanban; ukur `.kanban-label-preview` | Satu layout, QR kanan, detail sama | Settings dan Kanban masing-masing 21 teks, `sameDetailCount=true`. QR di kanan di ketiga preview. Satu-satunya beda: `RICOH MP C4504` hanya di Settings (field `PRINTER` memakai printer default nyata), Kanban dan form memakai placeholder `Printer default` | `wpc-preview-result.json`; screenshot `09-worktree-settings-printing.png`, `10-worktree-master-kanban.png`, `11-worktree-kanban-form.png` | PASS layout; T7 tetap FAIL (kosmetik) |
 | T31 | Ukuran dan salinan fisik | Ukur kertas hasil spool T28 dan hitung lembar | 60×80 mm, 2 lembar | Spooler melaporkan `Pages printed: 1`; agent tidak dapat mengukur kertas atau menghitung lembar fisik | `Get-WinEvent` 307; readback `Copies=2` belum membuktikan jumlah lembar | BLOCKED |
 
 Catatan T30: perubahan nilai field `PRINTER` dari `Default belum diatur` menjadi `RICOH MP C4504` terjadi karena printer default kini terdaftar di DB uji. Kanban dan form tetap menampilkan `Printer default` karena konfigurasi contoh belum memilih printer. Ini perbedaan data, bukan perbedaan komponen atau layout.
@@ -189,14 +189,14 @@ Screenshot baru: `12-leader-settings-printing.png`, `13-admin-kanban-form.png`, 
 
 Printer `RICOH MP C4504` dan `EPSON L360 Series` sudah terdaftar di `wpc_audit` dengan `windowsPrinterName` hasil auto-detect, status `online`. `labelSize=60x80` dan `copies=2` sudah tersimpan. Registrasi, pengaturan, dan spool sudah dijalankan agent. Tindakan pengguna dimulai dari langkah 1 di bawah.
 
-1. Buka `http://localhost:5273`, bukan `http://localhost:5173`. Port `5173` masih memuat server lama dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` dan menampilkan preview tanpa perbaikan.
+1. Buka `http://localhost:5123`, bukan `http://localhost:5173`. Port `5173` masih memuat server lama dari `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control` dan menampilkan preview tanpa perbaikan.
 2. Jika server worktree sudah berhenti, jalankan backend dari folder `backend` worktree ini:
 
    ```powershell
    $env:DATABASE_URL='postgresql://postgres:123456@localhost:5432/wpc?schema=wpc_audit'
    $env:PORT='4100'
    $env:JWT_SECRET='wpc-audit-secret'
-   $env:CORS_ORIGIN='http://localhost:5273'
+   $env:CORS_ORIGIN='http://localhost:5123'
    npm run dev
    ```
 
@@ -204,7 +204,7 @@ Printer `RICOH MP C4504` dan `EPSON L360 Series` sudah terdaftar di `wpc_audit` 
 
    ```powershell
    $env:VITE_API_URL='http://localhost:4100/api'
-   npm run dev -- --host 127.0.0.1 --port 5273 --strictPort
+   npm run dev -- --host 127.0.0.1 --port 5123 --strictPort
    ```
 
 4. Login sebagai `admin`, buka Settings – Barcode & Printing, Kanban Configuration, dan form Edit Kanban. Periksa secara visual bahwa logo perusahaan ada di kanan atas dan QR di kanan. Agent tidak dapat melihat isi screenshot, jadi konfirmasi visual ini masih perlu.
@@ -303,7 +303,7 @@ Isi label sekarang: operator, jam print, line, item, quantity, store location, s
 | T73 | Renderer label baru | TDD: assertion struktur label baru gagal, lalu implementasi | Logo kiri, `WPC`, QR kanan, grid 6 field, jam `--:--` saat kosong | RED 25/28, GREEN 28/28; backend 94/94, frontend 60/60 | Commit `2346255`; `task-2-report.md` | PASS |
 | T74 | Preview ringkas | TDD: assertion CSS dan wiring operator/jam gagal, lalu implementasi | Satu label, `max-width 280px`, tanpa area kertas; operator dan jam terisi | RED 29/33, GREEN 33/33; backend 94/94, frontend 65/65 | Commit `4913c6a`; `task-3-report.md` | PASS |
 | T75 | Perbaikan hasil review | Review branch menemukan 2 Important: layout tersimpan tidak di-clamp dan uji cetak beda dari preview. Perbaikan plus migrasi layout lama | Layout tersimpan tetap dibatasi; uji cetak diblokir saat ada perubahan belum disimpan; layout default lama otomatis bermigrasi | Backend 97/97 PASS; frontend 68/68 PASS; typecheck dan build PASS; `git diff --check` bersih | Commit `80a963d`, `2580aaf`, `aae2ff1`, `ac86ead`, `c5c2f90`, `461aa94` | PASS |
-| T76 | Verifikasi manual desain baru | Login `admin` atau `leader`, buka `Pengaturan > Printing`, periksa preview, geser QR, ubah ukuran, simpan, muat ulang, lalu cek operator tidak melihat editor | Satu kanban tampil tanpa kertas kosong; QR kiri/kanan sesuai desain; perubahan tersimpan setelah reload | Belum dijalankan; menunggu konfirmasi pengguna | Server uji `http://127.0.0.1:5273`; hasil belum ada | PENDING |
+| T76 | Verifikasi manual desain baru | Login `admin` atau `leader`, buka `Pengaturan > Printing`, periksa preview, geser QR, ubah ukuran, simpan, muat ulang, lalu cek operator tidak melihat editor | Satu kanban tampil tanpa kertas kosong; QR kiri/kanan sesuai desain; perubahan tersimpan setelah reload | Belum dijalankan; menunggu konfirmasi pengguna | Server uji `http://127.0.0.1:5123`; hasil belum ada | PENDING |
 | T77 | Verifikasi cetak fisik desain baru | Leader menyimpan layout, lalu uji cetak ke EPSON L360; periksa kertas, jumlah label, dan keterbacaan QR | Sesuai pengaturan tersimpan; QR terbaca scanner | Belum dijalankan; tidak ada bukti fisik | Belum ada | BLOCKED |
 
 | T78 | Sejajarkan pasangan detail | Pengguna melaporkan `Operator` dan `Shift` tidak sejajar. Probe PNG preview lewat Edge headless: hitung band piksel gelap pada kolom kiri dan kanan | Label kiri-kanan punya baseline sama pada tiap baris | RED: `does not provide an export named 'cellRowY'`. GREEN 8/8. Sebelum: `OPERATOR` y≈465, `SHIFT` y≈539. Sesudah: kedua kolom `465–479`, `539–553`, `613–627`; nilai juga sejajar | Commit `27bd789`; `wpc-preview-probe.png`; `wpc-preview-probe.mjs` | PASS |

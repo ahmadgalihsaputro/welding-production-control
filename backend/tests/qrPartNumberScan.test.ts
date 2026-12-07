@@ -181,10 +181,10 @@ test('scan route resolves the code before role authorization', () => {
   assert.ok(lib.includes('resolveKanbanScanCode'))
 })
 
-test('print handler issues a server kanbanId and persists it on the box', () => {
-  const source = readFileSync(new URL('../src/routes/production.ts', import.meta.url), 'utf8')
-  assert.match(source, /import \{ randomUUID \} from 'node:crypto'/)
-  assert.match(source, /const kanbanId = randomUUID\(\)/)
-  assert.match(source, /version: 1,\s*\n\s*kanbanId,/)
-  assert.match(source, /completedBox\.create\(\{[\s\S]*?kanbanId,/)
+test('collect scan mints a server kanbanId and the legacy print handler is retired', () => {
+  const scan = readFileSync(new URL('../src/lib/scan.ts', import.meta.url), 'utf8')
+  assert.match(scan, /kanbanId: randomUUID\(\)/)
+  const production = readFileSync(new URL('../src/routes/production.ts', import.meta.url), 'utf8')
+  assert.ok(!production.includes('randomUUID'))
+  assert.ok(!production.includes('completedBox.create'))
 })

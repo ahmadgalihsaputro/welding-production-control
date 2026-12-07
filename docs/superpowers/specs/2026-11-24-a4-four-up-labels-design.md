@@ -106,7 +106,7 @@ Kekurangan: tidak menghasilkan satu lembar A4, dan tetap bergantung pada driver 
 1. Tulis test yang gagal lebih dulu untuk setiap perubahan.
 2. Implementasi paling kecil sampai test lulus.
 3. Jalankan backend test, frontend test, typecheck keduanya, dan build frontend.
-4. Uji langsung sebagai leader di `http://localhost:5273`: simpan mode A4, uji cetak, periksa HTTP 200 dan event 307.
+4. Uji langsung sebagai leader di `http://localhost:5123`: simpan mode A4, uji cetak, periksa HTTP 200 dan event 307.
 5. Ukur dan hitung label fisik diserahkan kepada pengguna. Agent tidak mengklaim PASS fisik.
 
 ## Yang diserahkan ke builder

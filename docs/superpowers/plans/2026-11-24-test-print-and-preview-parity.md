@@ -345,7 +345,7 @@ Expected: backend test semua PASS, frontend test semua PASS, typecheck dan build
 
 - [ ] **Step 2: Verifikasi browser worktree**
 
-Pastikan server worktree masih aktif di port `4100`/`5273`. Login sebagai `leader`, buka `/settings/printing`, ambil screenshot, buka form Kanban Configuration, ambil screenshot. Periksa geometri `.kanban-label-preview__image`: QR ada di kanan, rasio gambar mengikuti `labelSize` yang tersimpan, dan tombol "Uji cetak" tampil. Simpan screenshot baru bernomor `12` dan `13`.
+Pastikan server worktree masih aktif di port `4100`/`5123`. Login sebagai `leader`, buka `/settings/printing`, ambil screenshot, buka form Kanban Configuration, ambil screenshot. Periksa geometri `.kanban-label-preview__image`: QR ada di kanan, rasio gambar mengikuti `labelSize` yang tersimpan, dan tombol "Uji cetak" tampil. Simpan screenshot baru bernomor `12` dan `13`.
 
 - [ ] **Step 3: Uji cetak langsung sebagai leader**
 

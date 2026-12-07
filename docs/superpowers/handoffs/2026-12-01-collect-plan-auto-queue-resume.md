@@ -55,7 +55,7 @@ Jika ada yang tidak cocok, catat sebagai temuan, jangan diam-diam ubah perilaku 
 ## Aturan yang masih mengikat
 
 - Dilarang push/upload ke GitHub. User yang update GitHub sendiri.
-- Dilarang schema `wpc_audit`, worktree/branch trial, port `4100`/`5273`.
+- Dilarang schema `wpc_audit`, worktree/branch trial, port `4100`/`5123`.
 - TDD untuk perubahan perilaku. Review tiap task sebelum lanjut.
 - Jangan klaim scan scanner/kamera fisik; tidak ada pengujian hardware.
 - Jangan reset DB. Jangan restart backend tanpa perlu.

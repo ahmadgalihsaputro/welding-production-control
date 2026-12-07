@@ -15,7 +15,7 @@
 - Database: `postgresql://postgres:123456@localhost:5432/wpc?schema=public`.
 - Backend aktif: `http://127.0.0.1:4000/api`. Frontend aktif: `http://127.0.0.1:5173/`.
 - TDD wajib: test gagal dulu, lalu implementasi minimal.
-- Dilarang pakai schema `wpc_audit`, port `4100`, port `5273`, worktree/branch trial, atau skrip probe temp baru.
+- Dilarang pakai schema `wpc_audit`, port `4100`, port `5123`, worktree/branch trial, atau skrip probe temp baru.
 - Dilarang push atau upload ke GitHub. Commit lokal boleh.
 - Endpoint hapus hanya untuk `role = 'admin'`.
 - Verifikasi tidak boleh menghapus data live.

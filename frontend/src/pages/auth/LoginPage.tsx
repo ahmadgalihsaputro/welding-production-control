@@ -90,10 +90,8 @@ export function LoginPage() {
       state?.from && state.from !== '/login' && state.from !== '/'
         ? state.from
         : undefined
-    const onAssyProduction = requestedPath?.startsWith('/production/assy')
-    const onSubAssyProduction =
-      requestedPath === '/production/queue' ||
-      requestedPath?.startsWith('/production/sub-assy')
+    const onAssyProduction = requestedPath?.startsWith('/production/assy-queue')
+    const onSubAssyProduction = requestedPath === '/production/queue'
     const areaQueue =
       area?.type === 'Sub Assy' ? '/production/queue' : '/production/assy-queue'
     const target =

@@ -10,13 +10,9 @@ import {
 } from 'react'
 import { useAuth } from './AuthContext'
 import { usePreferences } from './PreferencesContext'
-import { ApiError, describeApiError } from '../lib/api'
+import { describeApiError } from '../lib/api'
 import {
-  allocateProductionRequest,
-  allocateQueueItem as allocateQueueItemRequest,
   loadProductionState,
-  mapCompletedBox,
-  printProductionKanban,
   reorderProductionQueue,
   scanProductionKanban,
   updateQueuePriority,
@@ -48,36 +44,6 @@ interface QueueContextValue extends QueueState {
   addFromScan: (scan: ScannedKanban) => Promise<{
     ok: boolean
     request?: ProductionRequest
-    error?: string
-  }>
-  allocateRequest: (
-    id: string,
-    targetShift: ShiftNumber,
-    role: Role,
-  ) => Promise<{
-    ok: boolean
-    item?: QueueItem
-    generatedSubAssy?: number
-    error?: string
-    suggestedShift?: ShiftNumber
-  }>
-  allocateQueue: (
-    id: string,
-    targetShift: ShiftNumber,
-    role: Role,
-  ) => Promise<{ ok: boolean; item?: QueueItem; error?: string }>
-  printKanban: (
-    id: string,
-    operator: string,
-    role: Role,
-    shift: ShiftNumber,
-    line: string,
-  ) => Promise<{
-    ok: boolean
-    box?: CompletedBox
-    totalQty?: number
-    completedKanbans?: number
-    totalKanbans?: number
     error?: string
   }>
   moveItem: (
@@ -208,105 +174,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     [refresh, t],
   )
 
-  const allocateRequest = useCallback(
-    async (id: string, targetShift: ShiftNumber, role: Role) => {
-      if (role !== 'admin' && role !== 'leader') {
-        return { ok: false, error: 'Hanya Admin atau Leader yang dapat membagi permintaan ke shift.' }
-      }
-      try {
-        const before = new Set(itemsRef.current.map((item) => item.id))
-        const item = await allocateProductionRequest(id, targetShift)
-        const next = await loadProductionState()
-        setState({ ...next, loading: false, error: '' })
-        const generatedSubAssy = next.items.filter(
-          (row) => !before.has(row.id) && row.type === 'Sub Assy' && row.id !== item.id,
-        ).length
-        return { ok: true, item, generatedSubAssy }
-      } catch (error) {
-        const details = error instanceof ApiError ? error.details : undefined
-        const suggested =
-          details && typeof details === 'object' && 'suggestedShift' in details
-            ? Number(Reflect.get(details, 'suggestedShift'))
-            : undefined
-        const suggestedShift: ShiftNumber | undefined =
-          suggested === 1 ? 1 : suggested === 2 ? 2 : undefined
-        return {
-          ok: false,
-          error: describeApiError(error, t('Permintaan gagal dialokasikan.', 'Request failed to allocate.')),
-          suggestedShift,
-        }
-      }
-    },
-    [t],
-  )
-
-  const allocateQueue = useCallback(
-    async (id: string, targetShift: ShiftNumber, role: Role) => {
-      if (role !== 'admin' && role !== 'leader') {
-        return { ok: false, error: 'Hanya Admin atau Leader yang dapat mengalokasikan antrean.' }
-      }
-      try {
-        const item = await allocateQueueItemRequest(id, targetShift)
-        const next = await loadProductionState()
-        setState({ ...next, loading: false, error: '' })
-        return { ok: true, item }
-      } catch (error) {
-        return {
-          ok: false,
-          error: describeApiError(error, t('Antrean gagal dialokasikan.', 'Queue item failed to allocate.')),
-        }
-      }
-    },
-    [t],
-  )
-
-  const printKanban = useCallback(
-    async (id: string, operator: string, role: Role, shift: ShiftNumber, line: string) => {
-      if (!canOperateQueue(role)) {
-        return {
-          ok: false,
-          error:
-            role === 'admin'
-              ? 'Role Admin hanya dapat memantau dan tidak dapat mencetak kanban.'
-              : 'Role ini tidak memiliki izin untuk mencetak kanban.',
-        }
-      }
-      const item = itemsRef.current.find((entry) => entry.id === id)
-      if (!item) return { ok: false, error: 'Kanban tidak ditemukan di antrian.' }
-      if (!canOperateType(role, item.type)) {
-        return { ok: false, error: `Role ini tidak memiliki izin untuk memproduksi ${item.type}.` }
-      }
-      if (item.line && item.line !== line) {
-        return { ok: false, error: `Kanban ini dialokasikan ke ${item.line}, bukan ${line}.` }
-      }
-      if (item.targetShift && item.targetShift !== shift) {
-        return {
-          ok: false,
-          error: `Kanban ini dialokasikan untuk Shift ${item.targetShift}.`,
-        }
-      }
-
-      try {
-        const result = await printProductionKanban(id, operator)
-        const box = mapCompletedBox(result.box)
-        await refresh()
-        return {
-          ok: true,
-          box,
-          totalQty: result.totalQty,
-          completedKanbans: result.completedKanbans,
-          totalKanbans: result.totalKanbans,
-        }
-      } catch (error) {
-        return {
-          ok: false,
-          error: describeApiError(error, t('Kanban gagal dicetak.', 'Kanban failed to print.')),
-        }
-      }
-    },
-    [refresh, t],
-  )
-
   const moveItem = useCallback(
     async (
       id: string,
@@ -380,14 +247,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       addFromScan,
-      allocateRequest,
-      allocateQueue,
-      printKanban,
       moveItem,
       cyclePriority,
       refresh,
     }),
-    [state, addFromScan, allocateRequest, allocateQueue, printKanban, moveItem, cyclePriority, refresh],
+    [state, addFromScan, moveItem, cyclePriority, refresh],
   )
 
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>

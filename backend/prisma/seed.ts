@@ -27,6 +27,8 @@ interface SubAssemblyRow {
   cycleTime: number | null
   bolts: Array<{ partNumber: string; packaging: number | null }>
   pressParts: Array<{ partNumber: string; packaging: number | null }>
+  boltLine: string
+  pressLine: string
 }
 
 interface AssyBlock {
@@ -36,7 +38,7 @@ interface AssyBlock {
   maxStore: number | null
   cycleTime: number | null
   subAssemblies: SubAssemblyRow[]
-  childParts: Array<{ partNumber: string; packaging: number | null }>
+  childParts: Array<{ partNumber: string; packaging: number | null; line: string }>
 }
 
 interface StockSeed {
@@ -74,17 +76,62 @@ function readComposition(): AssyBlock[] {
   let block: AssyBlock | null = null
   let sub: SubAssemblyRow | null = null
 
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index] ?? []
-    const lineProcess = text(row[0])
-    const assyModel = text(row[1])
+  // Kolom berdasarkan header row 4:
+  // 0: Line Proses (Assy)
+  // 1: Model
+  // 2: Part Number Assy
+  // 3: Standar Packaging (Assy)
+  // 4: Max Store (Assy)
+  // 5: (kosong)
+  // 6: Line Proses (Sub Assy)
+  // 7: Sub Assy
+  // 8: Standar Packaging (Sub Assy)
+  // 9: Max Store (Sub Assy)
+  // 10: (kosong)
+  // 11: Line Proses (Bolt/Nut)
+  // 12: Part Number (Bolt/Nut)
+  // 13: Standar Packaging (Bolt/Nut)
+  // 14: (kosong)
+  // 15: Line Proses (Press Part)
+  // 16: Part Number (Press Part)
+  // 17: Standar Packaging (Press Part)
+  // 18: (kosong)
+  // 19: Line Proses (Child Part/Sup)
+  // 20: Part Number (Child Part/Sup)
+  // 21: Standar Packaging (Child Part/Sup)
 
-    if ((lineProcess === 'RB.G' || !lineProcess) && assyModel && text(row[2])) {
+  for (let index = 5; index < rows.length; index += 1) { // data mulai row 5 (index 5)
+    const row = rows[index] ?? []
+    const assyLine = text(row[0])
+    const assyModel = text(row[1])
+    const assyPartNumber = text(row[2]).toUpperCase()
+    const assyPackaging = integer(row[3])
+    const assyMaxStore = integer(row[4])
+
+    const subLine = text(row[6])
+    const subPartNumber = text(row[7]).toUpperCase()
+    const subPackaging = integer(row[8])
+    const subMaxStore = integer(row[9])
+
+    const boltLine = text(row[11])
+    const boltPartNumber = text(row[12]).toUpperCase()
+    const boltPackaging = integer(row[13])
+
+    const pressLine = text(row[15])
+    const pressPartNumber = text(row[16]).toUpperCase()
+    const pressPackaging = integer(row[17])
+
+    const childLine = text(row[19])
+    const childPartNumber = text(row[20]).toUpperCase()
+    const childPackaging = integer(row[21])
+
+    // New Assy block detected
+    if ((assyLine === 'RB.G' || !assyLine) && assyModel && assyPartNumber) {
       block = {
         model: assyModel,
-        partNumber: text(row[2]).toUpperCase(),
-        packaging: integer(row[3]),
-        maxStore: integer(row[4]),
+        partNumber: assyPartNumber,
+        packaging: assyPackaging,
+        maxStore: assyMaxStore,
         cycleTime: positiveNumber(row[5]),
         subAssemblies: [],
         childParts: [],
@@ -92,36 +139,38 @@ function readComposition(): AssyBlock[] {
       blocks.push(block)
       sub = null
     }
+
     if (!block) continue
 
-    const process = text(row[7])
-    const subPartNumber = text(row[8]).toUpperCase()
-    if (process && process.toUpperCase() !== 'SUPPLIER' && subPartNumber) {
+    // New Sub Assy
+    if (subLine && subLine.toUpperCase() !== 'SUPPLIER' && subPartNumber) {
       sub = {
-        process,
+        process: subLine,
         partNumber: subPartNumber,
-        packaging: integer(row[9]),
-        maxStore: integer(row[10]),
-        cycleTime: positiveNumber(row[11]),
+        packaging: subPackaging,
+        maxStore: subMaxStore,
+        cycleTime: positiveNumber(row[10]),
         bolts: [],
         pressParts: [],
+        boltLine: boltLine,
+        pressLine: pressLine,
       }
       block.subAssemblies.push(sub)
     }
 
-    const boltPartNumber = text(row[14]).toUpperCase()
+    // Bolt/Nut - attach to currentSubAssy
     if (boltPartNumber && sub) {
-      sub.bolts.push({ partNumber: boltPartNumber, packaging: integer(row[15]) })
+      sub.bolts.push({ partNumber: boltPartNumber, packaging: boltPackaging })
     }
-    const pressPartNumber = text(row[18]).toUpperCase()
-    if (pressPartNumber) {
-      if (sub) {
-        sub.pressParts.push({ partNumber: pressPartNumber, packaging: integer(row[19]) })
-      }
+
+    // Press Part - attach to currentSubAssy
+    if (pressPartNumber && sub) {
+      sub.pressParts.push({ partNumber: pressPartNumber, packaging: pressPackaging })
     }
-    const childPartNumber = text(row[22]).toUpperCase()
+
+    // Child Part - attach to block
     if (childPartNumber) {
-      block.childParts.push({ partNumber: childPartNumber, packaging: integer(row[23]) })
+      block.childParts.push({ partNumber: childPartNumber, packaging: childPackaging, line: childLine })
     }
   }
 
@@ -387,6 +436,42 @@ function buildMasterData(blocks: AssyBlock[]) {
           store: bolt.packaging ?? 1,
           location: 'R-G/C/01',
         })
+        // Add to ProductionPart as Bolt type
+        const boltType = bolt.partNumber.includes('NUT') || bolt.partNumber.includes('MU') ? 'Nut' : 'Bolt'
+        const existingBolt = parts.get(bolt.partNumber)
+        if (existingBolt) {
+          existingBolt.models.add(block.model)
+        } else {
+          parts.set(bolt.partNumber, {
+            partNumber: bolt.partNumber,
+            line: LINE,
+            type: boltType,
+            process: sub.boltLine || 'RB.G',
+            models: new Set([block.model]),
+            packaging: bolt.packaging,
+            maxStore: (bolt.packaging ?? 1) * 2,
+            cycleTime: null,
+          })
+        }
+      }
+
+      // Press Parts - add to ProductionPart
+      for (const press of sub.pressParts) {
+        const existingPress = parts.get(press.partNumber)
+        if (existingPress) {
+          existingPress.models.add(block.model)
+        } else {
+          parts.set(press.partNumber, {
+            partNumber: press.partNumber,
+            line: LINE,
+            type: 'Press_Part',
+            process: sub.pressLine || 'RB.G',
+            models: new Set([block.model]),
+            packaging: press.packaging,
+            maxStore: (press.packaging ?? 1) * 4,
+            cycleTime: null,
+          })
+        }
       }
 
       if (!sub.partNumber) continue
@@ -421,6 +506,7 @@ function buildMasterData(blocks: AssyBlock[]) {
       addBom(block.partNumber, sub.partNumber)
     }
 
+    // Child Parts - add to ProductionPart
     for (const child of block.childParts) {
       addBom(block.partNumber, child.partNumber)
       addStock({
@@ -433,6 +519,21 @@ function buildMasterData(blocks: AssyBlock[]) {
         store: child.packaging ?? 1,
         location: 'R-G/EXT/01',
       })
+      const existingChild = parts.get(child.partNumber)
+      if (existingChild) {
+        existingChild.models.add(block.model)
+      } else {
+        parts.set(child.partNumber, {
+          partNumber: child.partNumber,
+          line: LINE,
+          type: 'Child_Part',
+          process: child.line || 'RB.G',
+          models: new Set([block.model]),
+          packaging: child.packaging,
+          maxStore: (child.packaging ?? 1) * 4,
+          cycleTime: null,
+        })
+      }
     }
   }
 
@@ -547,7 +648,7 @@ async function main() {
     return
   }
 
-  const password = await bcrypt.hash('wpc123', 10)
+  const password = await bcrypt.hash('admin123', 10)
 
   for (const user of users) {
     const existing = await prisma.user.findFirst({

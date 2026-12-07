@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { prisma } from '../lib/prisma.js'
 import type { AreaKey } from '../lib/queueAccess.js'
+import { effectiveShiftForUser } from '../lib/effectiveShift.js'
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -14,6 +15,7 @@ export interface AuthenticatedRequest extends Request {
     roleLabel: string
     line: string
     areas: AreaKey[]
+    effectiveShift: 1 | 2 | null
   }
 }
 
@@ -71,6 +73,7 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
           roleLabel: user.roleLabel,
           line: user.line,
           areas: buildAreas(user),
+          effectiveShift: effectiveShiftForUser(user),
         }
         next()
       })

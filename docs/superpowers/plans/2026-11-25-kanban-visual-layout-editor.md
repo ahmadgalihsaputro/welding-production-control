@@ -406,7 +406,7 @@ git commit -m "feat: expose kanban layout editor and use it when spooling"
 
 - [ ] **Step 1: Restart server uji**
 
-Run dengan env yang sama seperti sesi sebelumnya: backend `127.0.0.1:4100` memakai `DATABASE_URL` schema `wpc_audit`, frontend `127.0.0.1:5273` memakai `VITE_API_URL=http://127.0.0.1:4100/api`.
+Run dengan env yang sama seperti sesi sebelumnya: backend `127.0.0.1:4100` memakai `DATABASE_URL` schema `wpc_audit`, frontend `127.0.0.1:5123` memakai `VITE_API_URL=http://127.0.0.1:4100/api`.
 
 - [ ] **Step 2: Verifikasi UI satu instruksi per langkah**
 

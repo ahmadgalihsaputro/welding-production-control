@@ -404,10 +404,9 @@ export function Topbar({ onMenuClick, isMobile }: TopbarProps) {
                   onClick={() => {
                     if (typeof item === 'string') setActiveLine(item)
                       else if (setActiveWorkArea(item.id)) {
-                        const onAssyProduction = location.pathname.startsWith('/production/assy')
+                        const onAssyProduction = location.pathname.startsWith('/production/assy-queue')
                         const onSubAssyProduction =
-                          location.pathname === '/production/queue' ||
-                          location.pathname.startsWith('/production/sub-assy')
+                          location.pathname === '/production/queue'
                         if (onAssyProduction && item.type !== 'Assy') {
                           navigate('/production/queue')
                         } else if (onSubAssyProduction && item.type === 'Assy') {

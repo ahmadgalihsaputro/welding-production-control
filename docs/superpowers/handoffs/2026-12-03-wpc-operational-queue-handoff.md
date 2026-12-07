@@ -51,7 +51,7 @@ Scanner (HID/QR) ──POST /api/scan──▶ scanAgent.processScan
 
 **Database:** `postgresql://postgres:123456@localhost:5432/wpc?schema=public`  
 **Backend:** `http://127.0.0.1:4000/api`  
-**Frontend:** `http://localhost:5173` (port 5173, **bukan** 5273)
+**Frontend:** `http://localhost:5173` (port 5173, **bukan** 5123)
 
 ---
 
@@ -232,7 +232,7 @@ cd ../frontend && npm run -s typecheck && npm run -s build
 
 | Item | Dampak | Rencana |
 |------|--------|---------|
-| `vite.config.ts` port 5273 + `open: true` | Dev server konflik port | Ganti ke 5173, hapus `open` (local commit only) |
+| `vite.config.ts` port 5123 + `open: true` | Dev server konflik port | Ganti ke 5173, hapus `open` (local commit only) |
 | `shift-handover` default OFF | Operator belum punya shift → queue kosong | Assign shift via User Management, lalu enable flag |
 | `KanbanPartConfig` kosong | `qtyPerKanban` fallback ke `ProductionPart.packaging` | Isi master data saat go-live |
 | Scanner Diagnostics hanya admin | Operator tidak bisa self-diagnose | Pertimbangkan role `operator` read-only nanti |

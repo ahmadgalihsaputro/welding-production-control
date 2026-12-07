@@ -20,9 +20,9 @@ test('shift 1 scan targets shift 2 on the same calendar date', () => {
   assert.deepEqual(result, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-11-30' })
 })
 
-test('shift 2 scan targets shift 1 on the same calendar date', () => {
+test('shift 2 scan at 21:00 targets shift 1 on the next production date', () => {
   const result = resolveCollectTargetShift(new Date('2026-11-30T14:00:00.000Z'), shifts) // 21:00 Jakarta
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-11-30' })
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-01' })
 })
 
 test('07:29:59 Jakarta is still shift 2', () => {
@@ -40,9 +40,9 @@ test('20:29:59 Jakarta is still shift 1', () => {
   assert.deepEqual(result, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-11-30' })
 })
 
-test('20:30:00 Jakarta starts shift 2', () => {
+test('20:30:00 Jakarta starts shift 2 and targets the next production date', () => {
   const result = resolveCollectTargetShift(new Date('2026-11-30T13:30:00.000Z'), shifts)
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-11-30' })
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-01' })
 })
 
 test('midnight belongs to shift 2', () => {
@@ -50,9 +50,18 @@ test('midnight belongs to shift 2', () => {
   assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-01' })
 })
 
-test('shift 2 after midnight targets shift 1 on the scan calendar date', () => {
+test('shift 2 after midnight targets shift 1 on the next production date', () => {
   const result = resolveCollectTargetShift(new Date('2026-12-04T18:00:00.000Z'), shifts) // 01:00 Dec 5 Jakarta
   assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-05' })
+})
+
+test('shift 2 target date skips production calendar holidays', () => {
+  const result = resolveCollectTargetShift(
+    new Date('2026-11-30T14:00:00.000Z'), // 21:00 Jakarta
+    shifts,
+    { workdays: [1, 2, 3, 4, 5, 6], holidays: ['2026-12-01'] },
+  )
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-02' })
 })
 
 test('next-day 07:29:59 is still shift 2', () => {
@@ -78,6 +87,17 @@ test('inactive source shift is rejected', () => {
   )
   assert.equal(result.status, 400)
   assert.match(result.message, /Shift 1/)
+})
+
+test('inactive target shift is rejected', () => {
+  const result = rejected(
+    resolveCollectTargetShift(new Date('2026-11-30T02:00:00.000Z'), [
+      shifts[0],
+      { ...shifts[1], active: false },
+    ]),
+  )
+  assert.equal(result.status, 400)
+  assert.match(result.message, /Shift 2/)
 })
 
 test('no mapped active config is rejected', () => {

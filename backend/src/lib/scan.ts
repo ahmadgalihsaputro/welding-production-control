@@ -10,6 +10,7 @@ import {
 import { resolveSupplierLine } from './materialScan.js'
 import { reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
 import { resolveCollectTargetShift } from './collectShift.js'
+import { loadProductionCalendar } from './productionCalendar.js'
 import { applyStockMovement } from './stock.js'
 import type { ProductionPartType, ScanPartType } from './scanAccess.js'
 
@@ -270,9 +271,12 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
   const replayed = await replay()
   if (replayed) return replayed
 
-  const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
+  const [shifts, calendar] = await Promise.all([
+    prisma.shiftConfig.findMany({ where: { active: true } }),
+    loadProductionCalendar(),
+  ])
   // The committed scan event time in Asia/Jakarta is the only shift source.
-  const target = resolveCollectTargetShift(now, shifts)
+  const target = resolveCollectTargetShift(now, shifts, calendar)
   if (!target.ok) return { ok: false, status: target.status, message: target.message }
   const targetDate = new Date(`${target.targetDate}T00:00:00.000Z`)
 

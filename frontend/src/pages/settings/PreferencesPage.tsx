@@ -23,7 +23,6 @@ import { describeApiError } from '../../lib/api'
 
 const startPages: Array<{ path: string; id: string; en: string }> = [
   { path: '/', id: 'Dashboard', en: 'Dashboard' },
-  { path: '/production/schedule', id: 'Jadwal Produksi', en: 'Production Schedule' },
   { path: '/production/assy-queue', id: 'Antrian Assy', en: 'Assy Queue' },
   { path: '/production/queue', id: 'Antrian Sub Assy', en: 'Sub Assy Queue' },
   { path: '/inventory/overview', id: 'Stock Overview', en: 'Stock Overview' },

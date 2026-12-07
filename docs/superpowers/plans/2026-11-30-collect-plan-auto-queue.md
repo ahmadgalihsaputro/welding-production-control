@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Work only in `C:\Users\HP ENVY\Downloads\BUILD\welding-production-control`.
-- Use real DB `postgresql://postgres:123456@localhost:5432/wpc?schema=public` for backend tests/smoke. Do not use `wpc_audit`, trial worktrees/branches, or ports `4100/5273` as trial targets.
+- Use real DB `postgresql://postgres:123456@localhost:5432/wpc?schema=public` for backend tests/smoke. Do not use `wpc_audit`, trial worktrees/branches, or ports `4100/5123` as trial targets.
 - Do not push/upload to GitHub. Local commits allowed only when user asks.
 - TDD: failing test, red, minimal implementation, green, then commit.
 - No physical scanner/camera claims.

@@ -40,8 +40,6 @@ export interface NavGroup {
 
 const assyQueueRoles: Role[] = ['operator_assy', 'operator_both', 'leader', 'admin', 'management']
 const subAssyQueueRoles: Role[] = ['operator_sub_assy', 'operator_both', 'leader', 'admin', 'management']
-const assyProductionRoles: Role[] = ['operator_assy', 'operator_both', 'leader']
-const subAssyProductionRoles: Role[] = ['operator_sub_assy', 'operator_both', 'leader']
 const productionRoles: Role[] = [
   'operator_assy',
   'operator_sub_assy',
@@ -69,35 +67,19 @@ export const navigation: NavGroup[] = [
     roles: productionRoles,
     items: [
       {
-        label: 'Jadwal Assy',
-        path: '/production/schedule',
-        roles: ['operator_assy', 'operator_both', 'leader', 'admin', 'management'],
-      },
-      {
         label: 'Antrian Assy',
         path: '/production/assy-queue',
         roles: assyQueueRoles,
       },
-      { label: 'Produksi Assy', path: '/production/assy', roles: assyProductionRoles },
       {
         label: 'Antrian Sub Assy',
         path: '/production/queue',
         roles: subAssyQueueRoles,
       },
       {
-        label: 'Antrian Admin / Alokasi',
-        path: '/production/allocation',
-        roles: ['admin'],
-      },
-      {
         label: 'Rencana Collect',
         path: '/production/collect-plans',
         roles: ['admin', 'leader'],
-      },
-      {
-        label: 'Produksi Sub Assy',
-        path: '/production/sub-assy',
-        roles: subAssyProductionRoles,
       },
       {
         label: 'Hasil Produksi',
@@ -207,13 +189,9 @@ export const navigation: NavGroup[] = [
 
 export const navigationEn: Record<string, string> = {
   'Production Control': 'Production Control',
-  'Jadwal Assy': 'Assy Schedule',
   'Antrian Assy': 'Assy Queue',
-  'Produksi Assy': 'Assy Production',
   'Antrian Sub Assy': 'Sub Assy Queue',
-  'Antrian Admin / Alokasi': 'Admin Queue / Allocation',
   'Rencana Collect': 'Collect Plan',
-  'Produksi Sub Assy': 'Sub Assy Production',
   'Hasil Produksi': 'Production Results',
   'Antrian Supplier': 'Supplier Queue',
   'Inventory Control': 'Inventory Control',

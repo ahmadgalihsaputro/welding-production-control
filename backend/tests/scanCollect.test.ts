@@ -7,6 +7,7 @@ process.env.DATABASE_URL ??= 'postgresql://postgres:123456@localhost:5432/wpc?sc
 const { prisma } = await import('../src/lib/prisma.js')
 const { createProductionScanRequest } = await import('../src/lib/scan.js')
 const { resolveCollectTargetShift } = await import('../src/lib/collectShift.js')
+const { loadProductionCalendar } = await import('../src/lib/productionCalendar.js')
 type ScanActor = import('../src/lib/scan.js').ScanActor
 type ScanPartType = import('../src/lib/scanAccess.js').ScanPartType
 
@@ -43,8 +44,11 @@ async function createFixture(planPcs?: number, partType: ScanPartType = 'Assy'):
   const model = `T5-M-${suffix}`
   const storeLocation = `T5-STORE-${suffix}`
 
-  const shifts = await prisma.shiftConfig.findMany({ where: { active: true } })
-  const target = resolveCollectTargetShift(SCAN_TIME, shifts)
+  const [shifts, calendar] = await Promise.all([
+    prisma.shiftConfig.findMany({ where: { active: true } }),
+    loadProductionCalendar(),
+  ])
+  const target = resolveCollectTargetShift(SCAN_TIME, shifts, calendar)
   assert.ok(target.ok, `shift resolver failed: ${target.ok ? '' : target.message}`)
 
   await prisma.inventoryLocation.create({

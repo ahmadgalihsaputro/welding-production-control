@@ -39,7 +39,7 @@ router.get('/windows-printers', requireRole('admin', 'leader'), async (_req, res
   }
 })
 
-router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), async (_req, res, next) => {
+router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'), async (_req, res, next) => {
   try {
     const printers = await prisma.device.findMany({
       where: { type: 'Printer', status: 'online', windowsPrinterName: { not: null } },
@@ -52,7 +52,7 @@ router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'opera
   }
 })
 
-router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader'), printLimiter, async (req: AuthenticatedRequest, res, next) => {
+router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'), printLimiter, async (req: AuthenticatedRequest, res, next) => {
   let queueItem: Awaited<ReturnType<typeof prisma.queueItem.findUnique>> = null
   let printJob: Awaited<ReturnType<typeof prisma.queuePrintJob.create>> | null = null
   try {
@@ -89,7 +89,12 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
       if (!queueItem || queueItem.status === 'complete') {
         return res.status(404).json({ message: 'Queue item tidak ditemukan atau sudah tidak aktif.' })
       }
-      const authorization = authorizePrint(req.user!.role, queueItem, req.user!.areas)
+      const authorization = authorizePrint(
+        req.user!.role,
+        queueItem,
+        req.user!.areas,
+        req.user!.effectiveShift,
+      )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
       }

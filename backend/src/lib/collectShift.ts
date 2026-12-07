@@ -1,5 +1,17 @@
-import { shiftNumberFromName, type ShiftNumber } from './allocation.js'
+import {
+  DEFAULT_PRODUCTION_CALENDAR,
+  nextProductionDateKey,
+  shiftDateKey,
+  type ProductionCalendar,
+} from './productionCalendar.js'
 import { jakartaDateKey } from './userShift.js'
+
+export type ShiftNumber = 1 | 2
+
+export function shiftNumberFromName(name: string): ShiftNumber | undefined {
+  const match = name.trim().match(/^shift\s*([12])$/i)
+  return match ? (Number(match[1]) as ShiftNumber) : undefined
+}
 
 export interface CollectShiftConfig {
   name: string
@@ -33,15 +45,19 @@ function jakartaSecondOfDay(now: Date): number {
   return Number(values.hour) * 3600 + Number(values.minute) * 60 + Number(values.second)
 }
 
-function sourceShiftAt(now: Date): ShiftNumber {
+/**
+ * Shift from the server clock in Asia/Jakarta.
+ * Shift 1: 07:30:00 inclusive to 20:30:00 exclusive. Shift 2 covers the rest.
+ */
+export function shiftForJakartaClock(now: Date): ShiftNumber {
   const second = jakartaSecondOfDay(now)
-  // Shift 1: 07:30:00 inclusive to 20:30:00 exclusive. Shift 2 covers the rest.
   return second >= SHIFT_1_START_SECONDS && second < SHIFT_2_START_SECONDS ? 1 : 2
 }
 
 export function resolveCollectTargetShift(
   now: Date,
   shifts: CollectShiftConfig[],
+  calendar: ProductionCalendar = DEFAULT_PRODUCTION_CALENDAR,
 ): CollectTargetShiftResult {
   const activeShifts = new Set(
     shifts.flatMap((shift) => {
@@ -60,7 +76,7 @@ export function resolveCollectTargetShift(
   }
 
   // The server clock is the only source. Login assignment and browser time never override it.
-  const sourceShift = sourceShiftAt(now)
+  const sourceShift = shiftForJakartaClock(now)
   if (!activeShifts.has(sourceShift)) {
     return {
       ok: false,
@@ -69,10 +85,24 @@ export function resolveCollectTargetShift(
     }
   }
 
-  return {
-    ok: true,
-    sourceShift,
-    targetShift: sourceShift === 1 ? 2 : 1,
-    targetDate: jakartaDateKey(now),
+  const targetShift: ShiftNumber = sourceShift === 1 ? 2 : 1
+  if (!activeShifts.has(targetShift)) {
+    return {
+      ok: false,
+      status: 400,
+      message: `Shift ${targetShift} tidak aktif pada konfigurasi shift.`,
+    }
   }
+
+  const scanDateKey = jakartaDateKey(now)
+  // Shift 2 after midnight still belongs to the session that started the
+  // previous calendar day. Shift 1 targets the same production date.
+  const sessionStartKey =
+    sourceShift === 2 && jakartaSecondOfDay(now) < SHIFT_1_START_SECONDS
+      ? shiftDateKey(scanDateKey, -1)
+      : scanDateKey
+  const targetDate =
+    sourceShift === 1 ? scanDateKey : nextProductionDateKey(sessionStartKey, calendar)
+
+  return { ok: true, sourceShift, targetShift, targetDate }
 }
