@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   authorizePrint,
   authorizeQueueMutation,
+  operatorQueueWhere,
   visibleQueueItems,
   type AreaKey,
 } from '../src/lib/queueAccess.js'
@@ -18,19 +19,40 @@ const assyItem = {
 const otherLineItem = { ...assyItem, id: '2', line: 'Robot H' }
 const subAssyItem = { ...assyItem, id: '3', type: 'Sub_Assy' as const }
 
-test('visible queue items lets operator_assy see all Assy items', () => {
+test('visible queue items scopes operator_assy to its own area line', () => {
   const visible = visibleQueueItems('operator_assy', [assyItem, otherLineItem, subAssyItem], [assyArea])
-  assert.deepEqual(visible.map((item) => item.id).sort(), ['1', '2'])
+  assert.deepEqual(visible.map((item) => item.id), ['1'])
 })
 
-test('visible queue items lets operator_sub_assy see all Sub_Assy items', () => {
+test('visible queue items keeps operator_sub_assy inside its area', () => {
   const visible = visibleQueueItems('operator_sub_assy', [assyItem, otherLineItem, subAssyItem], [assyArea])
-  assert.deepEqual(visible.map((item) => item.id), ['3'])
+  assert.deepEqual(visible.map((item) => item.id), [])
 })
 
-test('visible queue items lets operator_both see all Assy and Sub_Assy items', () => {
+test('visible queue items keeps operator_both inside its area', () => {
   const visible = visibleQueueItems('operator_both', [assyItem, otherLineItem, subAssyItem], [assyArea])
-  assert.deepEqual(visible.map((item) => item.id).sort(), ['1', '2', '3'])
+  assert.deepEqual(visible.map((item) => item.id), ['1'])
+})
+
+test('an operator without a valid area configuration sees no queue rows', () => {
+  assert.deepEqual(visibleQueueItems('operator_assy', [assyItem, otherLineItem], []), [])
+  assert.deepEqual(visibleQueueItems('operator_both', [assyItem], []), [])
+})
+
+test('an unknown role fails closed instead of seeing every line', () => {
+  assert.deepEqual(visibleQueueItems('supplier', [assyItem, otherLineItem], []), [])
+})
+
+test('operator queue filter narrows the database query to its areas', () => {
+  const where = operatorQueueWhere('operator_assy', [assyArea]) as {
+    AND: Array<{ type?: { in: string[] } } | { OR: Array<Record<string, unknown>> }>
+  }
+  assert.deepEqual(where.AND[0], { type: { in: ['Assy'] } })
+  assert.deepEqual(where.AND[1], {
+    OR: [{ line: 'Robot G', type: 'Assy', partNumber: { in: ['5312C009'] } }],
+  })
+  assert.deepEqual(operatorQueueWhere('operator_assy', []), { id: { in: [] } })
+  assert.deepEqual(operatorQueueWhere('admin', [assyArea]), {})
 })
 
 test('visible queue items lets admin see all lines', () => {

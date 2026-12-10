@@ -31,6 +31,11 @@ export type CollectTargetShiftResult =
 const SHIFT_1_START_SECONDS = 7 * 3600 + 30 * 60
 const SHIFT_2_START_SECONDS = 20 * 3600 + 30 * 60
 
+export const OFFICIAL_SHIFT_WINDOWS: Record<ShiftNumber, { start: string; end: string }> = {
+  1: { start: '07:30', end: '20:29' },
+  2: { start: '20:30', end: '07:29' },
+}
+
 const jakartaClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Jakarta',
   hour: '2-digit',
@@ -86,13 +91,8 @@ export function resolveCollectTargetShift(
   }
 
   const targetShift: ShiftNumber = sourceShift === 1 ? 2 : 1
-  if (!activeShifts.has(targetShift)) {
-    return {
-      ok: false,
-      status: 400,
-      message: `Shift ${targetShift} tidak aktif pada konfigurasi shift.`,
-    }
-  }
+  // The active flag gates the shift that is currently scanning. The target
+  // shift may be inactive today; the queue still belongs to its next window.
 
   const scanDateKey = jakartaDateKey(now)
   // Shift 2 after midnight still belongs to the session that started the

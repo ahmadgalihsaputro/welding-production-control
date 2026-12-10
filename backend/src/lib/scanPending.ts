@@ -29,6 +29,16 @@ export interface ScanPendingClient {
 
 const latestLimit = 5
 
+/** Null means unrestricted (Admin/Leader/Management); a filter scopes operators. */
+export type ScanQueueScope = Record<string, unknown> | null
+
+// Operators never see supplier material requests, so that count stays at zero.
+const denied = { id: { in: [] } }
+
+function scoped(where: Record<string, unknown>, scope: ScanQueueScope): Record<string, unknown> {
+  return scope ? { AND: [where, scope] } : where
+}
+
 interface LatestCandidate {
   event: ScanEvent
   timestamp: number
@@ -52,57 +62,79 @@ function toCandidate(
   }
 }
 
-export async function getScanPendingCounts(client: ScanPendingClient = prisma): Promise<ScanPendingCounts> {
+export async function getScanPendingCounts(
+  client: ScanPendingClient = prisma,
+  scope: ScanQueueScope = null,
+): Promise<ScanPendingCounts> {
   const [assy, subAssy, part, supplier] = await Promise.all([
     client.queueItem.count({
-      where: {
-        type: 'Assy',
-        status: { in: ['waiting', 'running'] },
-        printStatus: { not: 'printed' },
-      },
+      where: scoped(
+        {
+          type: 'Assy',
+          status: { in: ['waiting', 'running'] },
+          printStatus: { not: 'printed' },
+        },
+        scope,
+      ),
     }),
     client.queueItem.count({
-      where: {
-        type: 'Sub_Assy',
-        status: { in: ['waiting', 'running'] },
-        printStatus: { not: 'printed' },
-        kanban: { not: { startsWith: 'AUTO-' } },
-      },
+      where: scoped(
+        {
+          type: 'Sub_Assy',
+          status: { in: ['waiting', 'running'] },
+          printStatus: { not: 'printed' },
+          kanban: { not: { startsWith: 'AUTO-' } },
+        },
+        scope,
+      ),
     }),
     client.queueItem.count({
-      where: {
-        type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] },
-        status: { in: ['waiting', 'running'] },
-        printStatus: { not: 'printed' },
-      },
+      where: scoped(
+        {
+          type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] },
+          status: { in: ['waiting', 'running'] },
+          printStatus: { not: 'printed' },
+        },
+        scope,
+      ),
     }),
     client.materialRequest.count({
-      where: { kind: 'receiving', destination: 'Supplier', status: 'waiting' },
+      where: scope
+        ? denied
+        : { kind: 'receiving', destination: 'Supplier', status: 'waiting' },
     }),
   ])
   return { assy, subAssy, part, supplier }
 }
 
-export async function getLatestScanEvent(client: ScanPendingClient = prisma): Promise<ScanEvent | null> {
+export async function getLatestScanEvent(
+  client: ScanPendingClient = prisma,
+  scope: ScanQueueScope = null,
+): Promise<ScanEvent | null> {
   const [production, material, queue] = await Promise.all([
     client.productionRequest.findMany({
+      ...(scope ? { where: scope } : {}),
       select: { code: true, partNumber: true, type: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: latestLimit,
     }),
     client.materialRequest.findMany({
+      where: scope ? denied : undefined,
       select: { code: true, partNumber: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: latestLimit,
     }),
     client.queueItem.findMany({
-      where: {
-        OR: [
-          { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
-          { type: 'Assy', kanbanId: { not: null } },
-          { type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] }, kanbanId: { not: null } },
-        ],
-      },
+      where: scoped(
+        {
+          OR: [
+            { type: 'Sub_Assy', kanban: { not: { startsWith: 'AUTO-' } } },
+            { type: 'Assy', kanbanId: { not: null } },
+            { type: { in: ['Press_Part', 'Child_Part', 'Bolt', 'Nut'] }, kanbanId: { not: null } },
+          ],
+        },
+        scope,
+      ),
       select: { kanban: true, partNumber: true, type: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: latestLimit,
@@ -132,10 +164,13 @@ export async function getLatestScanEvent(client: ScanPendingClient = prisma): Pr
   return latest?.event ?? null
 }
 
-export async function getScanSnapshot(client: ScanPendingClient = prisma): Promise<ScanSnapshot> {
+export async function getScanSnapshot(
+  client: ScanPendingClient = prisma,
+  scope: ScanQueueScope = null,
+): Promise<ScanSnapshot> {
   const [pending, latest] = await Promise.all([
-    getScanPendingCounts(client),
-    getLatestScanEvent(client),
+    getScanPendingCounts(client, scope),
+    getLatestScanEvent(client, scope),
   ])
   return { pending, latest }
 }

@@ -2565,58 +2565,6 @@ export const transactionRows: TransactionRow[] = [
   { id: 'tx-5', code: 'TX-2611-0815', time: '08:15', partNumber: '5220K814', type: 'Supply Issue', qty: -35, user: 'Supply Kiosk (scan)', location: 'Sub Assy Store → Area Assy', status: 'posted' },
 ]
 
-export const dailyProductionTrend = [
-  { date: '2026-11-06', assy: 1180, subAssy: 1050, target: 1250 },
-  { date: '2026-11-07', assy: 1200, subAssy: 1100, target: 1250 },
-  { date: '2026-11-08', assy: 1150, subAssy: 1020, target: 1250 },
-  { date: '2026-11-09', assy: 1220, subAssy: 1080, target: 1250 },
-  { date: '2026-11-10', assy: 1190, subAssy: 1040, target: 1250 },
-  { date: '2026-11-11', assy: 1210, subAssy: 1060, target: 1250 },
-  { date: '2026-11-12', assy: 980, subAssy: 850, target: 1250 },
-]
-
-export const productionReportRows = [
-  { partNumber: '75110B000P', model: 'Model RV', type: 'Assy', target: 150, actual: 150, ng: 2, ngRate: 1.3, shift: '1' },
-  { partNumber: '5220BA42', model: 'Model RN', type: 'Assy', target: 200, actual: 100, ng: 0, ngRate: 0, shift: '1' },
-  { partNumber: '5220K814', model: 'Model RV/RN', type: 'Sub Assy', target: 120, actual: 70, ng: 1, ngRate: 1.4, shift: '1' },
-  { partNumber: '50162B000P', model: 'All Models', type: 'Sub Assy', target: 140, actual: 140, ng: 2, ngRate: 1.4, shift: '1' },
-  { partNumber: '5220AU52', model: 'Model RV/RN', type: 'Sub Assy', target: 105, actual: 105, ng: 0, ngRate: 0, shift: '1' },
-  { partNumber: '5220K816', model: 'Model RV/RN', type: 'Sub Assy', target: 70, actual: 70, ng: 0, ngRate: 0, shift: '1' },
-]
-
-export const materialUsageRows = [
-  { partNumber: '75110B000P', used: 150, requisitioned: 150, returned: 0, efficiency: 100 },
-  { partNumber: '5220BA42', used: 100, requisitioned: 100, returned: 0, efficiency: 100 },
-  { partNumber: '5220K814', used: 245, requisitioned: 245, returned: 18, efficiency: 92.7 },
-  { partNumber: '50162B000P', used: 280, requisitioned: 280, returned: 0, efficiency: 100 },
-  { partNumber: '5220AU52', used: 210, requisitioned: 210, returned: 0, efficiency: 100 },
-  { partNumber: '5220K816', used: 140, requisitioned: 140, returned: 0, efficiency: 100 },
-]
-
-export const ngReasonRows = [
-  { id: 'ng-1', partNumber: '75110B000P', reason: 'Crack weld', count: 1, shift: '1', operator: 'Andri Setiawan', time: '09:15' },
-  { id: 'ng-2', partNumber: '75110B000P', reason: 'Porosity', count: 1, shift: '1', operator: 'Andri Setiawan', time: '09:35' },
-  { id: 'ng-3', partNumber: '5220K814', reason: 'Undercut', count: 1, shift: '1', operator: 'Rizky Anu', time: '08:50' },
-  { id: 'ng-4', partNumber: '50162B000P', reason: 'Spatter excess', count: 2, shift: '1', operator: 'Rizky Anu', time: '11:20' },
-]
-
-/* Permission Matrix (legacy - used by RolesPermissionsPage)         */
-/* ------------------------------------------------------------------ */
-
-export const permissionMatrix = [
-  { feature: 'Lihat antrian produksi', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'yes' },
-  { feature: 'Antrian Assy', operator_assy: 'yes', operator_sub_assy: 'no', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'no' },
-  { feature: 'Antrian Sub Assy', operator_assy: 'no', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'yes', management: 'no' },
-  { feature: 'Print kanban & selesai 1 box', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
-  { feature: 'Ubah urutan & prioritas antrian', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
-  { feature: 'Input produksi', operator_assy: 'yes', operator_sub_assy: 'yes', operator_both: 'yes', leader: 'yes', admin: 'no', management: 'no' },
-  { feature: 'Store In / mutasi stok', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'yes', admin: 'yes', management: 'no' },
-  { feature: 'Stock adjustment', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'limited', admin: 'yes', management: 'no' },
-  { feature: 'Ubah master data', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'limited', admin: 'yes', management: 'no' },
-  { feature: 'Lihat laporan', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'yes', admin: 'yes', management: 'yes' },
-  { feature: 'Kelola user & device', operator_assy: 'no', operator_sub_assy: 'no', operator_both: 'no', leader: 'no', admin: 'yes', management: 'no' },
-]
-
 /* Quick Actions                                                      */
 /* ------------------------------------------------------------------ */
 

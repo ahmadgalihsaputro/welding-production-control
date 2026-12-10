@@ -14,9 +14,17 @@ import {
   type QueueEvent,
   type ScanEvent,
 } from '../lib/scanEvents.js'
-import { getScanPendingCounts, getScanSnapshot } from '../lib/scanPending.js'
+import { getScanPendingCounts, getScanSnapshot, type ScanQueueScope } from '../lib/scanPending.js'
+import { operatorQueueWhere } from '../lib/queueAccess.js'
 
 const router = Router()
+
+/** Operators get an area filter; monitors keep the existing cross-area view. */
+function scanQueueScope(user: AuthenticatedRequest['user']): ScanQueueScope {
+  if (!user) return { id: { in: [] } }
+  if (user.role === 'admin' || user.role === 'leader' || user.role === 'management') return null
+  return operatorQueueWhere(user.role, user.areas)
+}
 
 const scanSchema = z.object({
   code: z.string().min(1),
@@ -78,7 +86,7 @@ router.get('/events', authenticate, async (req: AuthenticatedRequest, res) => {
   })
 
   try {
-    const snapshot = await getScanSnapshot()
+    const snapshot = await getScanSnapshot(prisma, scanQueueScope(user))
     res.write(encodeSseFrame('snapshot', snapshot))
     for (const frame of buffered) {
       res.write(encodeSseFrame(frame.name, frame.data))
@@ -93,9 +101,9 @@ router.get('/events', authenticate, async (req: AuthenticatedRequest, res) => {
   }
 })
 
-router.get('/pending', async (_req, res, next) => {
+router.get('/pending', authenticate, async (req: AuthenticatedRequest, res, next) => {
   try {
-    res.json(await getScanPendingCounts())
+    res.json(await getScanPendingCounts(prisma, scanQueueScope(req.user)))
   } catch (error) {
     next(error)
   }

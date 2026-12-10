@@ -1,21 +1,21 @@
 import { Router } from 'express'
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { readdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
+import {
+  BackupBusyError,
+  backupDir,
+  pruneExpiredBackups,
+  readBackupSettings,
+  runBackup,
+  withBackupLock,
+} from '../lib/backup.js'
 import { getPrintingSettings, printingSettingsSchema } from '../lib/printingSettings.js'
-import { authenticate, requireRole } from '../middleware/auth.js'
-import { env } from '../config/env.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 
 const router = Router()
-const execFileAsync = promisify(execFile)
-
-const here = dirname(fileURLToPath(import.meta.url))
-const backupDir = resolve(here, '../../backups')
 
 router.use(authenticate)
 
@@ -50,57 +50,14 @@ router.get('/backups', requireRole('admin', 'leader'), async (_req, res, next) =
   }
 })
 
-router.post('/backup', requireRole('admin'), async (_req, res, next) => {
+router.post('/backup', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
   try {
-    await mkdir(backupDir, { recursive: true })
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const file = join(backupDir, `wpc-${stamp}.sql`)
-    const candidates = [
-      process.env.PG_DUMP_PATH,
-      '/usr/lib/postgresql/16/bin/pg_dump',
-      'pg_dump',
-    ].filter((value): value is string => Boolean(value))
-    const pgDump = candidates.find((candidate) => candidate === 'pg_dump' || existsSync(candidate))
-
-    if (!pgDump) {
-      return res.status(500).json({ message: 'pg_dump tidak ditemukan. Set PG_DUMP_PATH.' })
-    }
-
-    await execFileAsync(pgDump, [env.databaseUrl, '--no-owner', '--file', file])
-    const fileStat = await stat(file)
-    const backup = {
-      file,
-      size: fileStat.size,
-      createdAt: fileStat.mtime.toISOString(),
-    }
-
-    const setting = await prisma.appSetting.findUnique({ where: { key: 'backup' } })
-    await prisma.appSetting.upsert({
-      where: { key: 'backup' },
-      update: {
-        value: {
-          ...(setting && typeof setting.value === 'object' && setting.value !== null
-            ? (setting.value as Record<string, unknown>)
-            : {}),
-          lastBackupAt: backup.createdAt,
-        },
-      },
-      create: {
-        key: 'backup',
-        value: { automatic: false, schedule: '02:00', retentionDays: 30, lastBackupAt: backup.createdAt },
-      },
-    })
-
-    await prisma.auditLog.create({
-      data: {
-        title: 'Backup database dibuat',
-        detail: `${backup.file} · ${Math.round(backup.size / 1024)} KB`,
-        type: 'system',
-      },
-    })
-
+    const backup = await withBackupLock(() =>
+      runBackup({ triggeredBy: req.user?.name ?? 'admin', reason: 'manual' }),
+    )
     res.status(201).json(backup)
   } catch (error) {
+    if (error instanceof BackupBusyError) return res.status(409).json({ message: error.message })
     next(error)
   }
 })
@@ -320,21 +277,6 @@ const backupSettingsSchema = z.object({
   retentionDays: z.number().int().min(1).max(365),
 })
 
-const defaultBackupSettings = {
-  automatic: true,
-  schedule: '02:00',
-  retentionDays: 30,
-}
-
-function readBackupSettings(value: unknown) {
-  if (!value || typeof value !== 'object') return defaultBackupSettings
-  const parsed = backupSettingsSchema.safeParse(value)
-  if (!parsed.success) return defaultBackupSettings
-  const lastBackupAt =
-    'lastBackupAt' in value && typeof value.lastBackupAt === 'string' ? value.lastBackupAt : null
-  return { ...parsed.data, lastBackupAt }
-}
-
 router.get('/backup', async (_req, res, next) => {
   try {
     const setting = await prisma.appSetting.findUnique({ where: { key: 'backup' } })
@@ -367,7 +309,7 @@ router.put('/backup', requireRole('admin'), async (req, res, next) => {
 
 const backupFilePattern = /^wpc-[0-9A-Za-z-]+\.sql$/
 
-router.get('/backups/:file/download', requireRole('admin', 'leader'), (req, res, next) => {
+router.get('/backups/:file/download', requireRole('admin'), (req, res, next) => {
   try {
     const file = String(req.params.file)
     if (!backupFilePattern.test(file)) {
@@ -385,21 +327,9 @@ router.get('/backups/:file/download', requireRole('admin', 'leader'), (req, res,
 
 router.post('/backups/cleanup', requireRole('admin'), async (_req, res, next) => {
   try {
-    if (!existsSync(backupDir)) return res.json({ deleted: 0, freedBytes: 0 })
     const setting = await prisma.appSetting.findUnique({ where: { key: 'backup' } })
     const config = readBackupSettings(setting?.value)
-    const cutoff = Date.now() - config.retentionDays * 86_400_000
-    const files = (await readdir(backupDir)).filter((file) => file.endsWith('.sql'))
-    let deleted = 0
-    let freedBytes = 0
-    for (const file of files) {
-      const filePath = join(backupDir, file)
-      const fileStat = await stat(filePath)
-      if (fileStat.mtime.getTime() >= cutoff) continue
-      await unlink(filePath)
-      deleted += 1
-      freedBytes += fileStat.size
-    }
+    const { deleted, freedBytes } = await pruneExpiredBackups(config.retentionDays)
     if (deleted > 0) {
       await prisma.auditLog.create({
         data: {

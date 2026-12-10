@@ -6,6 +6,7 @@ import {
   QrCode,
   RefreshCw,
   Save,
+  ShieldAlert,
   Tag,
 } from 'lucide-react'
 import { QRCodeCanvas } from 'qrcode.react'
@@ -26,7 +27,7 @@ import { describeApiError } from '../../lib/api'
 import { createA4SheetPng, createKanbanLabelPng, createPreviewKanbanId, kanbanQrValue } from '../../lib/kanbanLabelImage'
 import { applyLayoutPatch, clampLabelLayout, DEFAULT_LABEL_LAYOUT, type LabelLayout } from '../../lib/kanbanLabelLayout'
 import { composeLabelSize, LABEL_HEIGHT_OPTIONS, LABEL_WIDTH_OPTIONS, labelImageSize, parseLabelSize } from '../../lib/kanbanLabelSize'
-import { spoolKanbanLabel } from '../../lib/printingApi'
+import { listQueuePrintJobs, recoverQueuePrint, spoolKanbanLabel, type QueuePrintJobRecord } from '../../lib/printingApi'
 import {
   listDevices,
   listKanbanPartConfigs,
@@ -63,6 +64,9 @@ export function PrintingPage() {
   const testQrCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [printJobs, setPrintJobs] = useState<QueuePrintJobRecord[]>([])
+  const [recoveryReason, setRecoveryReason] = useState('')
+  const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null)
   const noticeTimerRef = useRef<number | null>(null)
 
   const clearNotice = useCallback(() => {
@@ -107,6 +111,57 @@ export function PrintingPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  const loadPrintJobs = useCallback(async () => {
+    if (!hasRole('admin')) return
+    try {
+      setPrintJobs(await listQueuePrintJobs())
+    } catch (loadError) {
+      setError(describeApiError(loadError, t('Riwayat job cetak gagal dimuat.', 'Print job history failed to load.')))
+    }
+  }, [hasRole, t])
+
+  useEffect(() => {
+    void loadPrintJobs()
+  }, [loadPrintJobs])
+
+  const uncertainJobs = printJobs.filter(
+    (job) => job.spoolStatus === 'sending' || job.spoolStatus === 'unknown',
+  )
+
+  async function handleRecovery(job: QueuePrintJobRecord, action: 'mark-failed' | 'confirm-printed') {
+    const reason = recoveryReason.trim()
+    if (reason.length < 5) {
+      setError(t('Alasan pemulihan wajib diisi minimal 5 karakter.', 'Recovery reason must be at least 5 characters.'))
+      return
+    }
+    const confirmed = await confirm({
+      title: action === 'confirm-printed' ? 'Konfirmasi label sudah tercetak' : 'Tandai cetak gagal',
+      message:
+        action === 'confirm-printed'
+          ? `Pastikan label fisik untuk ${job.partNumber} (${job.model}) benar-benar keluar dari ${job.printerName}. Konfirmasi ini mencatat satu Store In dan tidak bisa diulang otomatis.`
+          : `Job ${job.partNumber} (${job.model}) akan ditandai gagal dan antrean boleh dicetak ulang secara resmi. Periksa printer fisik dulu; jangan pakai opsi ini bila label mungkin sudah tercetak.`,
+      confirmLabel: action === 'confirm-printed' ? 'Ya, sudah tercetak' : 'Ya, tandai gagal',
+      tone: action === 'confirm-printed' ? 'primary' : 'danger',
+    })
+    if (!confirmed) return
+    setRecoveryBusyId(job.id)
+    setError('')
+    try {
+      await recoverQueuePrint({ queueItemId: job.queueItemId, action, reason })
+      setRecoveryReason('')
+      showNotice(
+        action === 'confirm-printed'
+          ? 'Status cetak dikonfirmasi dan Store In dicatat.'
+          : 'Job ditandai gagal. Antrean dapat dicetak ulang lewat alur resmi.',
+      )
+      await loadPrintJobs()
+    } catch (recoverError) {
+      setError(describeApiError(recoverError, t('Pemulihan cetak gagal.', 'Print recovery failed.')))
+    } finally {
+      setRecoveryBusyId(null)
+    }
+  }
 
   const current = pending ?? settings
   const { width: widthValue, height: heightValue } = parseLabelSize(current?.labelSize ?? '100x150')
@@ -651,6 +706,82 @@ export function PrintingPage() {
           </div>
         )}
       </section>
+
+      {hasRole('admin') && (
+        <section className="card">
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">{t('Pemulihan cetak (Admin)', 'Print recovery (Admin)')}</h2>
+              <p className="section-sub">
+                {t(
+                  'Hanya job yang status spooler-nya belum pasti. Periksa printer fisik sebelum memilih tindakan.',
+                  'Only jobs whose spooler status is uncertain. Check the physical printer before choosing an action.',
+                )}
+              </p>
+            </div>
+            <Badge tone={uncertainJobs.length > 0 ? 'warning' : 'neutral'}>
+              {uncertainJobs.length} {t('job', 'jobs')}
+            </Badge>
+          </div>
+          <Callout tone="warning" title={t('Tidak ada cetak ulang otomatis', 'No automatic reprint')}>
+            {t(
+              'Sistem tidak mencoba ulang job yang statusnya belum pasti. Isi alasan, lalu pilih satu tindakan setelah memeriksa printer.',
+              'The system never retries an uncertain job. Enter a reason, then choose one action after checking the printer.',
+            )}
+          </Callout>
+          {uncertainJobs.length === 0 ? (
+            <div className="empty-state" style={{ padding: '24px 12px' }}>
+              <p>{t('Tidak ada job cetak yang menunggu pemulihan.', 'No print jobs awaiting recovery.')}</p>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 12 }}>
+              <Field label={t('Alasan pemulihan', 'Recovery reason')} htmlFor="print-recovery-reason">
+                <textarea
+                  id="print-recovery-reason"
+                  className="input"
+                  rows={2}
+                  value={recoveryReason}
+                  onChange={(event) => setRecoveryReason(event.target.value)}
+                  placeholder={t('Contoh: label fisik tidak keluar setelah cek printer.', 'Example: no physical label after checking the printer.')}
+                />
+              </Field>
+              {uncertainJobs.map((job) => (
+                <div className="pickup-line" key={job.id} style={{ alignItems: 'flex-start', gap: 12 }}>
+                  <span className="row" style={{ gap: 8 }}>
+                    <ShieldAlert size={14} />
+                    <span>
+                      <strong>{job.partNumber}</strong>
+                      <span className="muted small"> · {job.model} · {job.type} · {job.printerName}</span>
+                      <span className="muted small" style={{ display: 'block' }}>
+                        {new Date(job.createdAt).toLocaleString()} · {job.printedBy} · {job.spoolStatus}
+                        {job.failureReason ? ` · ${job.failureReason}` : ''}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={recoveryBusyId === job.id}
+                      onClick={() => void handleRecovery(job, 'mark-failed')}
+                    >
+                      {t('Tandai gagal', 'Mark failed')}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={recoveryBusyId === job.id}
+                      onClick={() => void handleRecovery(job, 'confirm-printed')}
+                    >
+                      {t('Konfirmasi tercetak', 'Confirm printed')}
+                    </Button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

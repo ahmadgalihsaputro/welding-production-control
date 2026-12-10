@@ -70,12 +70,27 @@ export interface CreateCollectQueueItemInput {
   sourceBarcodePayload: string | null
 }
 
+// Queue numbers are global: order and reorder span the whole active queue.
+// One transaction-scoped advisory lock serializes both creation and reorder.
+export const QUEUE_NUMBER_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('wpc.queue.number'))"
+
+export function queueOrderPhases(ids: string[]) {
+  if (new Set(ids).size !== ids.length) {
+    throw new Error('Daftar urutan antrean berisi id duplikat.')
+  }
+  return {
+    temporary: ids.map((id, index) => ({ id, no: -(index + 1) })),
+    final: ids.map((id, index) => ({ id, no: index + 1 })),
+  }
+}
+
 // One collect kanban becomes exactly one queue item.
 export async function createCollectQueueItem(
   tx: Prisma.TransactionClient,
   input: CreateCollectQueueItemInput,
 ): Promise<QueueItem> {
   const { request, part, targetShift, sourceBarcodePayload } = input
+  await tx.$executeRawUnsafe(QUEUE_NUMBER_LOCK_SQL)
   const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
   return tx.queueItem.create({
     data: {

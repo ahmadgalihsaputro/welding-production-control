@@ -1,4 +1,4 @@
-import { ArrowDownUp, CircleCheck, Clock3, ListFilter, ReceiptText, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowDownUp, CircleCheck, Clock3, ListFilter, ReceiptText, RefreshCw, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -10,7 +10,7 @@ import { StatCard } from '../../components/ui/StatCard'
 import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
 import { describeApiError } from '../../lib/api'
-import { deleteLedgerEntry, listLedger, type LedgerEntryRecord } from '../../lib/inventoryApi'
+import { reverseLedgerEntry, listLedger, type LedgerEntryRecord } from '../../lib/inventoryApi'
 import { formatNumber } from '../../lib/utils'
 
 function formatTime(value: string) {
@@ -34,6 +34,7 @@ export function TransactionReportPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [pending, setPending] = useState<LedgerEntryRecord | null>(null)
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
@@ -85,27 +86,35 @@ export function TransactionReportPage() {
   const confirmDelete = useCallback(async () => {
     const row = pending
     if (!row || busyRef.current) return
+    if (reason.trim().length < 3) {
+      setError('Alasan koreksi wajib diisi minimal 3 karakter.')
+      return
+    }
     busyRef.current = true
     setBusy(true)
     setError('')
     try {
-      await deleteLedgerEntry(row.id)
+      await reverseLedgerEntry(row.id, reason.trim())
       await loadData()
     } catch (deleteError) {
-      setError(describeApiError(deleteError, 'Transaksi gagal dihapus.'))
+      setError(describeApiError(deleteError, 'Transaksi gagal dikoreksi.'))
     } finally {
       busyRef.current = false
       setBusy(false)
       setPending(null)
+      setReason('')
     }
-  }, [loadData, pending])
+  }, [loadData, pending, reason])
 
   const handleDialogClose = () => {
     const dialog = dialogRef.current
     const choice = dialog?.returnValue ?? ''
     if (dialog) dialog.returnValue = ''
-    if (choice === 'delete') void confirmDelete()
-    else setPending(null)
+    if (choice === 'reverse') void confirmDelete()
+    else {
+      setPending(null)
+      setReason('')
+    }
   }
 
   const columns: Column<LedgerEntryRecord>[] = [
@@ -142,14 +151,16 @@ export function TransactionReportPage() {
           <Button
             size="sm"
             variant="danger"
-            leftIcon={<Trash2 size={13} />}
+            leftIcon={<RotateCcw size={13} />}
             disabled={busy}
             onClick={() => {
               setPending(row)
+              setReason('')
+              setError('')
               dialogRef.current?.showModal()
             }}
           >
-            Hapus
+            Koreksi
           </Button>
         ) : (
           <span className="muted small">—</span>
@@ -235,14 +246,28 @@ export function TransactionReportPage() {
         aria-labelledby="delete-transaction-title"
         onClose={handleDialogClose}
       >
-        <h2 id="delete-transaction-title">Hapus transaksi trial?</h2>
+        <h2 id="delete-transaction-title">Koreksi transaksi dengan reversal?</h2>
         <p>
-          Transaksi <strong>{pending?.reference}</strong> untuk {pending?.partNumber} akan dihapus.
-          Stok dan saldo ledger setelah transaksi ini disesuaikan. Tindakan dicatat di AuditLog.
+          Transaksi <strong>{pending?.reference}</strong> untuk {pending?.partNumber} tidak dihapus.
+          Sistem membuat transaksi <strong>Reversal</strong> baru dengan qty berlawanan. Transaksi asal
+          dan seluruh histori tetap tersimpan.
         </p>
+        <Field label="Alasan koreksi" htmlFor="reversal-reason">
+          <input
+            id="reversal-reason"
+            className="input"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Contoh: salah input qty"
+            maxLength={500}
+            autoFocus
+          />
+        </Field>
         <form method="dialog" className="confirm-dialog__actions">
-          <Button type="submit" value="cancel" autoFocus>Batal</Button>
-          <Button type="submit" value="delete" variant="danger" loading={busy}>Hapus</Button>
+          <Button type="submit" value="cancel">Batal</Button>
+          <Button type="submit" value="reverse" variant="danger" loading={busy} disabled={reason.trim().length < 3}>
+            Koreksi
+          </Button>
         </form>
       </dialog>
     </div>

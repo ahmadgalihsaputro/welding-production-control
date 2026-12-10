@@ -1,6 +1,8 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
-import { deleteLedgerTransaction, LedgerDeletionError } from '../lib/ledgerDeletion.js'
+import { reverseLedgerTransaction, LedgerReversalError } from '../lib/ledgerReversal.js'
+import { buildMaterialUsage } from '../lib/reportUsage.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
 
 const router = Router()
@@ -127,24 +129,61 @@ router.get('/inventory', async (_req, res, next) => {
 
 router.get('/material-usage', async (req, res, next) => {
   try {
-    const time = dateFilter(
-      typeof req.query.from === 'string' ? req.query.from : undefined,
-      typeof req.query.to === 'string' ? req.query.to : undefined,
-    )
-    const usage = await prisma.ledgerEntry.groupBy({
-      by: ['partNumber', 'type'],
-      where: time ? { time } : undefined,
-      _sum: { qty: true },
-      _count: { _all: true },
-      orderBy: { partNumber: 'asc' },
-    })
+    const from = typeof req.query.from === 'string' ? req.query.from : undefined
+    const to = typeof req.query.to === 'string' ? req.query.to : undefined
+    const time = dateFilter(from, to)
+    const dateRange =
+      from || to
+        ? {
+            ...(from && !Number.isNaN(new Date(from).getTime()) ? { gte: new Date(from) } : {}),
+            ...(to && !Number.isNaN(new Date(to).getTime()) ? { lte: new Date(to) } : {}),
+          }
+        : undefined
+    const [ledger, plans, requests] = await Promise.all([
+      prisma.ledgerEntry.findMany({
+        where: {
+          ...(time ? { time } : {}),
+          type: { in: ['Collect Pickup', 'Return Accepted', 'Reversal'] },
+        },
+        select: { partNumber: true, type: true, qty: true, reference: true },
+      }),
+      prisma.collectPlan.groupBy({
+        by: ['partNumber'],
+        where: dateRange ? { collectDate: dateRange } : undefined,
+        _sum: { planPcs: true },
+      }),
+      prisma.materialRequest.findMany({
+        where: time ? { createdAt: time } : undefined,
+        select: { partNumber: true, boxes: true, pcsPerBox: true },
+      }),
+    ])
+    const reversalIds = ledger
+      .filter((entry) => entry.type === 'Reversal' && entry.reference?.startsWith('REVERSAL:'))
+      .map((entry) => entry.reference!.slice('REVERSAL:'.length))
+    const originals = reversalIds.length
+      ? await prisma.ledgerEntry.findMany({
+          where: { id: { in: reversalIds } },
+          select: { id: true, type: true },
+        })
+      : []
+    const originalTypeById = new Map(originals.map((entry) => [entry.id, entry.type]))
     res.json(
-      usage.map((row) => ({
-        partNumber: row.partNumber,
-        type: row.type,
-        qty: row._sum.qty ?? 0,
-        transactions: row._count._all,
-      })),
+      buildMaterialUsage(
+        ledger.map((entry) => ({
+          partNumber: entry.partNumber,
+          type: entry.type,
+          qty: entry.qty,
+          originalType:
+            entry.type === 'Reversal' && entry.reference?.startsWith('REVERSAL:')
+              ? originalTypeById.get(entry.reference.slice('REVERSAL:'.length))
+              : undefined,
+        })),
+        plans.map((plan) => ({ partNumber: plan.partNumber, pcs: plan._sum.planPcs ?? 0 })),
+        requests.map((request) => ({
+          partNumber: request.partNumber,
+          pcs: request.boxes * request.pcsPerBox,
+        })),
+      ),
     )
   } catch (error) {
     next(error)
@@ -174,16 +213,36 @@ router.get('/transactions', async (req, res, next) => {
   }
 })
 
-router.delete('/transactions/:id', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+const reversalSchema = z.object({
+  reason: z.string().trim().min(3, 'Alasan koreksi wajib diisi minimal 3 karakter.').max(500),
+})
+
+router.post('/transactions/:id/reverse', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
   try {
-    const result = await deleteLedgerTransaction(prisma, String(req.params.id), req.user!.name)
+    const body = reversalSchema.parse(req.body)
+    const result = await reverseLedgerTransaction(
+      prisma,
+      String(req.params.id),
+      req.user!.name,
+      body.reason,
+    )
     res.json(result)
   } catch (error) {
-    if (error instanceof LedgerDeletionError) {
+    if (error instanceof LedgerReversalError) {
       return res.status(error.status).json({ message: error.message })
+    }
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: error.issues[0]?.message ?? 'Permintaan tidak valid.' })
     }
     next(error)
   }
+})
+
+// The old hard-delete path is gone; operational history must be corrected by reversal.
+router.delete('/transactions/:id', requireRole('admin'), (_req, res) => {
+  res.status(410).json({
+    message: 'Hapus transaksi permanen sudah dinonaktifkan. Gunakan koreksi reversal.',
+  })
 })
 
 export default router

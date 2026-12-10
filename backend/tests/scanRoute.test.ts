@@ -73,6 +73,16 @@ test('/pending uses authoritative scan pending counts', () => {
   assert.ok(pendingBlock.includes('getScanPendingCounts'), '/pending must use getScanPendingCounts')
 })
 
+test('scan snapshots and pending counts are scoped for operators', () => {
+  assert.ok(source.includes("router.get('/pending', authenticate,"), '/pending must require a logged-in user')
+  assert.ok(source.includes('operatorQueueWhere'), 'scan scope must reuse the operator area filter')
+  assert.ok(source.includes('getScanSnapshot(prisma, scanQueueScope(user))'), 'events snapshot must be scoped')
+  assert.ok(
+    source.includes('getScanPendingCounts(prisma, scanQueueScope(req.user))'),
+    'pending counts must be scoped',
+  )
+})
+
 test('/events heartbeat write is guarded and cleans up on failure', () => {
   const eventsBlock = source.slice(source.indexOf("router.get('/events'"), source.indexOf("router.get('/pending'"))
   const hbAt = eventsBlock.indexOf('setInterval')

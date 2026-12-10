@@ -4,7 +4,9 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { createProductionScanRequest } from '../lib/scan.js'
 import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
-import { authorizePrint, authorizeQueueMutation, visibleQueueItems } from '../lib/queueAccess.js'
+import { authorizePrint, authorizeQueueMutation, operatorQueueWhere, visibleQueueItems } from '../lib/queueAccess.js'
+import { QUEUE_NUMBER_LOCK_SQL, queueOrderPhases } from '../lib/queue.js'
+import { queueCancelBlockReason, queueRestoreBlockReason } from '../lib/queueLifecycle.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 import { getKanbanQuantity, getStoreLocation } from '../lib/kanbanConfig.js'
@@ -141,6 +143,7 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
         ...(targetShift ? { targetShift } : {}),
         ...(status ? { status: status as 'waiting' | 'running' | 'complete' } : { status: { not: 'complete' } }),
         printStatus: { not: 'printed' },
+        ...operatorQueueWhere(req.user!.role, req.user!.areas),
       },
       orderBy: { no: 'asc' },
     })
@@ -310,11 +313,16 @@ router.put(
       if (visible.length !== ids.length) {
         return res.status(403).json({ message: 'Kanban di luar area kerja tidak dapat diurutkan.' })
       }
-      await prisma.$transaction(
-        ids.map((id, index) =>
-          prisma.queueItem.update({ where: { id }, data: { no: index + 1 } }),
-        ),
-      )
+      const phases = queueOrderPhases(ids)
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(QUEUE_NUMBER_LOCK_SQL)
+        for (const step of phases.temporary) {
+          await tx.queueItem.update({ where: { id: step.id }, data: { no: step.no } })
+        }
+        for (const step of phases.final) {
+          await tx.queueItem.update({ where: { id: step.id }, data: { no: step.no } })
+        }
+      })
       res.json({ ok: true })
     } catch (error) {
       next(error)
@@ -332,21 +340,54 @@ router.patch(
         where: { id: String(req.params.id) },
       })
       if (!item) return res.status(404).json({ message: 'Queue item not found.' })
-      if (item.archived) {
-        return res.status(400).json({ message: 'Antrean sudah dibatalkan.' })
-      }
-      if (item.printedQty > 0) {
-        return res.status(400).json({ message: 'Antrean yang sudah dicetak tidak dapat dibatalkan.' })
-      }
-      await prisma.queueItem.update({
-        where: { id: item.id },
-        data: {
-          archived: true,
-          archivedAt: new Date(),
-          archivedBy: req.user!.name,
-        },
+      const unresolvedJob = await prisma.queuePrintJob.findFirst({
+        where: { queueItemId: item.id, spoolStatus: { in: ['sending', 'unknown'] } },
       })
-      res.json({ ok: true })
+      if (unresolvedJob) {
+        return res.status(409).json({
+          message: 'Status cetak antrean belum pasti. Periksa printer dan selesaikan status cetak sebelum membatalkan.',
+        })
+      }
+      const blocked = queueCancelBlockReason(item)
+      if (blocked) return res.status(409).json({ message: blocked })
+
+      // Conditional state transition: print claim and cancel race on the same row.
+      const cancelled = await prisma.$transaction(async (tx) => {
+        const updated = await tx.queueItem.updateMany({
+          where: {
+            id: item.id,
+            archived: false,
+            status: { not: 'complete' },
+            printStatus: 'pending',
+            printedQty: 0,
+          },
+          data: {
+            archived: true,
+            archivedAt: new Date(),
+            archivedBy: req.user!.name,
+          },
+        })
+        if (updated.count !== 1) return false
+        await tx.auditLog.create({
+          data: {
+            title: `Antrean ${item.partNumber} dibatalkan`,
+            detail: `Queue Item ${item.id} · ${req.user!.name} · Store Out scan tidak dibalik otomatis; rekonsiliasi stok manual bila material dikembalikan.`,
+            type: item.type,
+            line: item.line,
+            process: item.process,
+          },
+        })
+        return true
+      })
+
+      if (!cancelled) {
+        const latest = await prisma.queueItem.findUnique({ where: { id: item.id } })
+        const reason = latest ? queueCancelBlockReason(latest) : 'Antrean berubah saat dibatalkan.'
+        return res.status(409).json({
+          message: reason ?? 'Antrean berubah saat dibatalkan. Muat ulang antrean dan coba lagi.',
+        })
+      }
+      res.json({ ok: true, stockReversed: false })
     } catch (error) {
       next(error)
     }
@@ -363,17 +404,43 @@ router.patch(
         where: { id: String(req.params.id) },
       })
       if (!item) return res.status(404).json({ message: 'Queue item not found.' })
-      if (!item.archived) {
-        return res.status(400).json({ message: 'Antrean tidak dalam status dibatalkan.' })
+      const pickup = item.kanbanId
+        ? await prisma.ledgerEntry.findFirst({
+            where: { type: 'Collect Pickup', reference: `SCAN:${item.kanbanId}` },
+            orderBy: { time: 'asc' },
+          })
+        : null
+      const reversedPickup = pickup
+        ? await prisma.ledgerEntry.findFirst({ where: { reference: `REVERSAL:${pickup.id}` } })
+        : null
+      const restoreBlock = queueRestoreBlockReason(item, Boolean(reversedPickup))
+      if (restoreBlock) {
+        return res.status(item.archived ? 409 : 400).json({ message: restoreBlock })
       }
-      await prisma.queueItem.update({
-        where: { id: item.id },
-        data: {
-          archived: false,
-          archivedAt: null,
-          archivedBy: null,
-        },
+      const restored = await prisma.$transaction(async (tx) => {
+        const updated = await tx.queueItem.updateMany({
+          where: { id: item.id, archived: true },
+          data: {
+            archived: false,
+            archivedAt: null,
+            archivedBy: null,
+          },
+        })
+        if (updated.count !== 1) return false
+        await tx.auditLog.create({
+          data: {
+            title: `Antrean ${item.partNumber} dipulihkan`,
+            detail: `Queue Item ${item.id} · dipulihkan oleh ${req.user!.name}`,
+            type: item.type,
+            line: item.line,
+            process: item.process,
+          },
+        })
+        return true
       })
+      if (!restored) {
+        return res.status(409).json({ message: 'Status antrean berubah. Muat ulang antrean dan coba lagi.' })
+      }
       res.json({ ok: true })
     } catch (error) {
       next(error)

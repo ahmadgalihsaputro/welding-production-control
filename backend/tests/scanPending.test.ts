@@ -238,3 +238,30 @@ test('snapshot combines pending counts with latest event', async () => {
   assert.equal(snapshot.latest?.destination, 'supplier')
   assert.equal(snapshot.latest?.source, 'snapshot')
 })
+
+test('a scoped snapshot filters queue counts and hides supplier material', async () => {
+  const scope = { AND: [{ line: 'Robot G' }, { type: { in: ['Assy'] } }] }
+  const client = createFakeClient({ assy: 2, subAssy: 1, part: 3, supplier: 9 })
+  await getScanSnapshot(client as never, scope)
+
+  for (const args of client.queueItem.countArgs) {
+    assert.ok(Array.isArray((args.where as { AND?: unknown[] }).AND), 'queue count must carry the area scope')
+    const and = (args.where as { AND: unknown[] }).AND
+    assert.ok(and.includes(scope), 'area scope must be ANDed into the pending filter')
+  }
+  assert.deepEqual(client.materialRequest.countArgs?.where, { id: { in: [] } })
+})
+
+test('a scoped snapshot drops material requests and scopes the latest queue read', async () => {
+  const scope = { AND: [{ line: 'Robot G' }] }
+  const client = createFakeClient({
+    latestRows: [
+      { table: 'materialRequest', code: 'SQ-SUP-3', partNumber: '5220BA42', createdAt: t3 },
+      { table: 'queueItem', kanban: 'SCAN-ASSY-3', partNumber: 'ASSY-3', type: 'Assy', createdAt: t4 },
+    ],
+  })
+  const latest = await getLatestScanEvent(client as never, scope)
+  assert.equal(latest?.requestCode, 'SCAN-ASSY-3')
+  assert.deepEqual(client.materialRequest.findManyArgs?.where, { id: { in: [] } })
+  assert.ok(Array.isArray((client.queueItem.findManyArgs?.where as { AND?: unknown[] }).AND))
+})

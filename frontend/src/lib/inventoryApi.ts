@@ -79,9 +79,10 @@ export function listLedger(params?: { partNumber?: string; type?: string; from?:
   return api.get<LedgerEntryRecord[]>(`/inventory/ledger${suffix}`)
 }
 
-export function deleteLedgerEntry(id: string) {
-  return api.delete<{ ok: true; id: string; partNumber: string; store: number }>(
-    `/report/transactions/${encodeURIComponent(id)}`,
+export function reverseLedgerEntry(id: string, reason: string) {
+  return api.post<{ ok: true; id: string; reversalId: string; partNumber: string; store: number }>(
+    `/report/transactions/${encodeURIComponent(id)}/reverse`,
+    { reason },
   )
 }
 

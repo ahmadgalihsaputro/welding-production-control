@@ -43,6 +43,7 @@ export async function finalizeQueuePrint(
   const updated = await tx.queueItem.updateMany({
     where: {
       id: input.queueItem.id,
+      archived: false,
       printStatus: 'printing',
       printedQty: input.queueItem.printedQty,
     },

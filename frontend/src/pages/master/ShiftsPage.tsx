@@ -11,7 +11,6 @@ import { useShiftConfig } from '../../contexts/ShiftConfigContext'
 import {
   readWorkdays,
   saveWorkdays,
-  shiftWorkMinutes,
   validateShiftConfigs,
   workingDays,
 } from '../../data/productionPlanning'
@@ -23,11 +22,21 @@ import {
 } from '../../lib/masterApi'
 import type { ShiftConfig } from '../../types'
 
+const OFFICIAL_HOURS: Record<string, { start: string; end: string }> = {
+  'Shift 1': { start: '07:30', end: '20:29' },
+  'Shift 2': { start: '20:30', end: '07:29' },
+}
+
+function officialHours(shift: ShiftConfig) {
+  return OFFICIAL_HOURS[shift.name] ?? { start: shift.start, end: shift.end }
+}
+
 function toShiftInput(shift: ShiftConfig): ShiftConfigInput {
+  const hours = officialHours(shift)
   return {
     name: shift.name,
-    start: shift.start,
-    end: shift.end,
+    start: hours.start,
+    end: hours.end,
     breakStart: shift.breakStart,
     breakEnd: shift.breakEnd,
     workHours: shift.workHours ?? 0,
@@ -48,6 +57,16 @@ function loadInitialWorkdayState(): { workdays: string[]; error: string } {
   }
 }
 
+function officialMinutes(shift: ShiftConfig): number {
+  const { start, end } = officialHours(shift)
+  const toMinutes = (value: string) => {
+    const [hours, minutes] = value.split(':').map(Number)
+    return (hours || 0) * 60 + (minutes || 0)
+  }
+  const span = toMinutes(end) - toMinutes(start)
+  return span > 0 ? span : span + 24 * 60
+}
+
 export function ShiftsPage() {
   const { shifts: savedShifts, error: loadShiftError, reload } = useShiftConfig()
   const [shiftError, setShiftError] = useState('')
@@ -64,7 +83,7 @@ export function ShiftsPage() {
     JSON.stringify(workdays) !== JSON.stringify(workdayState.workdays)
   const availableMinutes = shifts
     .filter((shift) => shift.active)
-    .reduce((sum, shift) => sum + shiftWorkMinutes(shift), 0)
+    .reduce((sum, shift) => sum + officialMinutes(shift), 0)
 
   const updateShift = (id: string, updates: Partial<ShiftConfig>) => {
     setDraftShifts(shifts.map((shift) => (shift.id === id ? { ...shift, ...updates } : shift)))
@@ -135,6 +154,11 @@ export function ShiftsPage() {
       />
 
       {notice && <Callout tone="success">{notice}</Callout>}
+      <Callout tone="info" title="Jam kerja mengikuti aturan sistem">
+        Shift 1 selalu 07:30–20:29 dan Shift 2 selalu 20:30–07:29 (Asia/Jakarta). Jam ini tidak
+        dapat diedit karena dipakai langsung oleh logika scan. Anda hanya dapat mengaktifkan atau
+        menonaktifkan shift, mengatur jumlah operator, dan batas lembur.
+      </Callout>
       {shiftMessage && (
         <Callout tone="danger" title="Konfigurasi shift bermasalah">
           {shiftMessage}
@@ -148,7 +172,7 @@ export function ShiftsPage() {
 
       <div className="kpi-grid">
         <StatCard label="Shift aktif" value={String(shifts.filter((shift) => shift.active).length)} suffix="shift" icon={Timer} tone="orange" note="Berlaku untuk Robot G & H" />
-        <StatCard label="Jam tersedia / hari" value={(availableMinutes / 60).toFixed(1)} suffix="jam" icon={Clock3} tone="sky" note="Termasuk batas lembur" />
+        <StatCard label="Jam tersedia / hari" value={(availableMinutes / 60).toFixed(1)} suffix="jam" icon={Clock3} tone="sky" note="Jam resmi sistem" />
         <StatCard label="Hari kerja" value={String(workdays.length)} suffix="hari" icon={Sun} tone="green" note="Senin–Sabtu" />
         <StatCard label="Shift terkonfigurasi" value={String(shifts.length)} suffix="shift" icon={Coffee} tone="amber" note="Shift 1 & Shift 2" />
       </div>
@@ -173,49 +197,17 @@ export function ShiftsPage() {
               <div className="shift-config-item">
                 <span>Jam kerja</span>
                 <div className="shift-time-range">
-                  <input
-                    className="input"
-                    type="time"
-                    aria-label={`${shift.name} mulai`}
-                    value={shift.start}
-                    onChange={(event) => {
-                      if (event.target.value) updateShift(shift.id, { start: event.target.value })
-                    }}
-                  />
+                  <span className="mono strong">{officialHours(shift).start}</span>
                   <span aria-hidden="true">—</span>
-                  <input
-                    className="input"
-                    type="time"
-                    aria-label={`${shift.name} selesai`}
-                    value={shift.end}
-                    onChange={(event) => {
-                      if (event.target.value) updateShift(shift.id, { end: event.target.value })
-                    }}
-                  />
+                  <span className="mono strong">{officialHours(shift).end}</span>
                 </div>
               </div>
               <div className="shift-config-item">
                 <span>Istirahat</span>
                 <div className="shift-time-range">
-                  <input
-                    className="input"
-                    type="time"
-                    aria-label={`${shift.name} mulai istirahat`}
-                    value={shift.breakStart}
-                    onChange={(event) => {
-                      if (event.target.value) updateShift(shift.id, { breakStart: event.target.value })
-                    }}
-                  />
+                  <span className="mono">{shift.breakStart}</span>
                   <span aria-hidden="true">—</span>
-                  <input
-                    className="input"
-                    type="time"
-                    aria-label={`${shift.name} selesai istirahat`}
-                    value={shift.breakEnd}
-                    onChange={(event) => {
-                      if (event.target.value) updateShift(shift.id, { breakEnd: event.target.value })
-                    }}
-                  />
+                  <span className="mono">{shift.breakEnd}</span>
                 </div>
               </div>
               <div className="shift-config-item">
@@ -261,7 +253,7 @@ export function ShiftsPage() {
             <div className="device-card__foot">
               <span>
                 {shift.active
-                  ? `${(shiftWorkMinutes(shift) / 60).toFixed(1)} jam tersedia · ${shift.operatorCount ?? 'Operator belum diatur'}`
+                  ? `${(officialMinutes(shift) / 60).toFixed(1)} jam tersedia · ${shift.operatorCount ?? 'Operator belum diatur'}`
                   : 'Target tidak dialokasikan'}
               </span>
               <Badge tone={shift.active ? 'success' : 'neutral'}>
@@ -299,9 +291,9 @@ export function ShiftsPage() {
         </section>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <Callout tone="warning" title="Perubahan jam kerja">
-            Mengubah jam shift akan memengaruhi perhitungan downtime dan achievement. Lakukan
-            hanya saat pergantian hari produksi.
+          <Callout tone="warning" title="Shift nonaktif">
+            Menonaktifkan satu shift hanya menolak scan pada shift tersebut. Shift lain tetap
+            berjalan. Shift target tetap menerima antrean pada jendela berikutnya.
           </Callout>
         </div>
       </div>

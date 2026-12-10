@@ -8,6 +8,7 @@ import { getPrintingSettings } from '../lib/printingSettings.js'
 import { listWindowsPrinters, printTestPageToPrinter, spoolPngToPrinter } from '../lib/printSpool.js'
 import { publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
 import { finalizeQueuePrint } from '../lib/queuePrint.js'
+import { PrintRecoveryError, recoverQueuePrint, type PrintRecoveryAction } from '../lib/printRecovery.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { printLimiter } from '../middleware/rateLimit.js'
 
@@ -89,6 +90,9 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
       if (!queueItem || queueItem.status === 'complete') {
         return res.status(404).json({ message: 'Queue item tidak ditemukan atau sudah tidak aktif.' })
       }
+      if (queueItem.archived) {
+        return res.status(409).json({ message: 'Antrean sudah dibatalkan dan tidak dapat dicetak.' })
+      }
       const authorization = authorizePrint(
         req.user!.role,
         queueItem,
@@ -127,6 +131,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         const claimed = await tx.queueItem.updateMany({
           where: {
             id: queueItem!.id,
+            archived: false,
             status: { not: 'complete' },
             printStatus: 'pending',
             printedQty: queueItem!.printedQty,
@@ -250,6 +255,50 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         ? 'Windows Spooler tidak memastikan hasil job. Periksa printer sebelum mencoba lagi; item ditahan untuk mencegah cetak ganda.'
         : 'Gagal menyiapkan cetak label.',
     })
+  }
+})
+
+const recoverySchema = z.object({
+  queueItemId: z.string().min(1),
+  action: z.enum(['mark-failed', 'confirm-printed']),
+  reason: z.string().trim().min(5, 'Alasan pemulihan wajib diisi minimal 5 karakter.').max(500),
+})
+
+router.post('/print/recover', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const body = recoverySchema.parse(req.body)
+    const item = await prisma.queueItem.findUnique({ where: { id: body.queueItemId } })
+    if (!item) return res.status(404).json({ message: 'Queue item tidak ditemukan.' })
+    const jobs = await prisma.queuePrintJob.findMany({
+      where: { queueItemId: item.id },
+      select: { id: true, spoolStatus: true },
+    })
+    const recovered = await prisma.$transaction((tx) =>
+      recoverQueuePrint(tx, {
+        action: body.action as PrintRecoveryAction,
+        item,
+        jobs,
+        reason: body.reason,
+        user: { id: req.user!.id, name: req.user!.name },
+      }),
+    )
+    publishQueueEvent({
+      kind: body.action === 'confirm-printed' ? 'printed' : 'updated',
+      id: item.id,
+      queueType: queueEventCategory(item.type),
+      partNumber: item.partNumber,
+      line: item.line,
+      targetShift: item.targetShift,
+      targetDate: item.collectDate?.toISOString().slice(0, 10) ?? null,
+      at: new Date().toISOString(),
+    })
+    res.json({ ok: true, item: recovered })
+  } catch (error) {
+    if (error instanceof PrintRecoveryError) {
+      return res.status(error.status).json({ message: error.message })
+    }
+    if (error instanceof ZodError) return next(error)
+    next(error)
   }
 })
 

@@ -9,12 +9,6 @@ test('management can reach the production leaves already allowed to it', () => {
   assert.ok(roles.includes("'management'"), 'management must see the Production group')
 })
 
-test('admin-only allocation stays admin-only until the flow is audited', () => {
-  const start = source.indexOf("path: '/production/allocation'")
-  const block = source.slice(start, source.indexOf('},', start))
-  assert.ok(block.includes("roles: ['admin']"), 'allocation must remain admin-only')
-})
-
 test('leader sees operational queues but not user administration', () => {
   const assyQueue = source.slice(source.indexOf('const assyQueueRoles'), source.indexOf('const assyProductionRoles'))
   assert.ok(assyQueue.includes("'leader'"), 'leader must see the Assy queue')

@@ -1,5 +1,5 @@
-import { CalendarDays, Download, Factory, FileBarChart2, Target, TrendingUp } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CalendarDays, Factory, FileBarChart2, RefreshCw, TrendingUp } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AreaChart } from '../../components/charts/AreaChart'
 import { BarChart } from '../../components/charts/BarChart'
 import { Badge } from '../../components/ui/Badge'
@@ -8,38 +8,33 @@ import { Callout } from '../../components/ui/Callout'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { Field } from '../../components/ui/Field'
 import { PageHeader } from '../../components/ui/PageHeader'
-import { ProgressBar } from '../../components/ui/ProgressBar'
 import { StatCard } from '../../components/ui/StatCard'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePreferences } from '../../contexts/PreferencesContext'
-import { dailyProductionTrend, productionReportRows } from '../../data/mock'
-import { getProductionPart, matchesProductionWorkArea } from '../../data/productionLines'
-import { readProductionShiftRecords } from '../../data/productionLog'
+import { describeApiError } from '../../lib/api'
+import { getProductionReport, type ProductionReportRecord } from '../../lib/reportApi'
 import { formatNumber, formatPercent } from '../../lib/utils'
 
 const shifts = ['all', 'Shift 1', 'Shift 2']
+const periodDays: Record<string, number> = { '7d': 7, '12d': 12, '30d': 30 }
 
-interface ProductionReportRow {
+function rangeStart(days: number): string {
+  const start = new Date()
+  start.setDate(start.getDate() - (days - 1))
+  return start.toISOString().slice(0, 10)
+}
+
+interface ProductionRow {
+  id: string
+  date: string
   partNumber: string
-  model: string
   type: string
-  target: number
+  process: string
+  line: string
+  shift: string
   actual: number
   ng: number
   ngRate: number
-  shift: string
-  date?: string
-}
-
-function loadProductionTotals(t: (id: string, en: string) => string) {
-  try {
-    return { records: readProductionShiftRecords(), error: '' }
-  } catch (error) {
-    return {
-      records: [],
-      error: error instanceof Error ? error.message : t('Hasil shift gagal dibaca.', 'Failed to read shift results.'),
-    }
-  }
 }
 
 export function ProductionReportPage() {
@@ -48,116 +43,103 @@ export function ProductionReportPage() {
   const [shift, setShift] = useState('all')
   const [part, setPart] = useState('all')
   const [period, setPeriod] = useState('7d')
-  const [productionTotals] = useState(() => loadProductionTotals(t))
+  const [records, setRecords] = useState<ProductionReportRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [updatedAt, setUpdatedAt] = useState('')
   const lineLabel = activeWorkArea?.label ?? (activeLine === 'all' ? 'All lines' : activeLine)
-  const manualRows: ProductionReportRow[] = productionTotals.records.map((record) => {
-    const partData = getProductionPart(record.partNumber)
-    const output = record.ok + record.ng
-    return {
-      partNumber: record.partNumber,
-      model: partData?.models.join('/') ?? '—',
-      type: record.type,
-      target: 0,
-      actual: record.ok,
-      ng: record.ng,
-      ngRate: output > 0 ? (record.ng / output) * 100 : 0,
-      shift: String(record.shift),
-      date: record.date,
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await getProductionReport({ from: rangeStart(periodDays[period] ?? 7) })
+      setRecords(response.records)
+      setUpdatedAt(new Date().toLocaleString())
+    } catch (loadError) {
+      setRecords([])
+      setError(describeApiError(loadError, t('Laporan produksi gagal dimuat.', 'Production report failed to load.')))
+    } finally {
+      setLoading(false)
     }
-  })
-  const manualKeys = new Set(
-    productionTotals.records.map((record) => `${record.partNumber}:${record.shift}:${record.line}`),
-  )
-  const lineRows = useMemo(
-    (): ProductionReportRow[] =>
-      [
-        ...productionReportRows.filter((row) =>
-          !manualKeys.has(
-            `${row.partNumber}:${Number(row.shift)}:${getProductionPart(row.partNumber)?.line ?? ''}`,
-          ),
-        ),
-        ...manualRows,
-      ].filter((row) => {
-        const part = getProductionPart(row.partNumber)
-        if (!part) return false
-        return activeWorkArea
-          ? matchesProductionWorkArea(activeWorkArea, {
-              line: part.line,
-              type: part.type,
-              process: part.process,
-            })
-          : activeLine === 'all' || part.line === activeLine
+  }, [period, t])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const lineRecords = useMemo(
+    () =>
+      records.filter((record) => {
+        if (!activeWorkArea) return activeLine === 'all' || record.line === activeLine
+        if (record.line !== activeWorkArea.line) return false
+        if (activeWorkArea.partNumbers.length > 0) return activeWorkArea.partNumbers.includes(record.partNumber)
+        return !activeWorkArea.process || record.process === activeWorkArea.process
       }),
-    [activeLine, activeWorkArea?.id, productionTotals.records],
+    [records, activeLine, activeWorkArea],
   )
 
   const rows = useMemo(
-    () =>
-      lineRows.filter(
-        (row) =>
-          (shift === 'all' || row.shift === shift.replace('Shift ', '')) &&
-          (part === 'all' || row.partNumber === part),
-      ),
-    [shift, part, lineRows],
+    (): ProductionRow[] =>
+      lineRecords
+        .filter(
+          (record) =>
+            (shift === 'all' || String(record.shift) === shift.replace('Shift ', '')) &&
+            (part === 'all' || record.partNumber === part),
+        )
+        .map((record) => {
+          const output = record.ok + record.ng
+          return {
+            id: record.id,
+            date: record.date,
+            partNumber: record.partNumber,
+            type: record.type,
+            process: record.process,
+            line: record.line,
+            shift: String(record.shift),
+            actual: record.ok,
+            ng: record.ng,
+            ngRate: output > 0 ? (record.ng / output) * 100 : 0,
+          }
+        }),
+    [lineRecords, shift, part],
   )
 
-  const totalTarget = rows.reduce((sum, row) => sum + row.target, 0)
   const totalActual = rows.reduce((sum, row) => sum + row.actual, 0)
   const totalNg = rows.reduce((sum, row) => sum + row.ng, 0)
-  const achievement = totalTarget ? (totalActual / totalTarget) * 100 : 0
+  const totalOutput = totalActual + totalNg
+  const ngRate = totalOutput > 0 ? (totalNg / totalOutput) * 100 : 0
 
-  const columns: Column<ProductionReportRow>[] = [
+  const columns: Column<ProductionRow>[] = [
     {
       key: 'date',
       header: t('Tanggal', 'Date'),
       render: (row) => (
         <div className="cell-stack">
-          <span className="cell-main">{row.date ? formatDate(row.date) : t('Data demo', 'Demo data')}</span>
+          <span className="cell-main">{formatDate(row.date)}</span>
+          <span className="cell-sub">{row.line} · {row.type}</span>
         </div>
       ),
     },
     { key: 'part', header: 'Part Number', render: (row) => <span className="mono strong">{row.partNumber}</span> },
-    { key: 'target', header: 'Target', align: 'right', render: (row) => <span className="mono">{formatNumber(row.target)}</span> },
-    { key: 'actual', header: 'Actual', align: 'right', render: (row) => <span className="mono strong">{formatNumber(row.actual)}</span> },
+    { key: 'shift', header: 'Shift', render: (row) => <Badge tone="neutral">Shift {row.shift}</Badge> },
+    { key: 'actual', header: 'OK', align: 'right', render: (row) => <span className="mono strong">{formatNumber(row.actual)}</span> },
     { key: 'ng', header: 'NG', align: 'right', render: (row) => <span className={`mono ${row.ng > 0 ? 'text-red' : ''}`}>{row.ng}</span> },
-    {
-      key: 'achievement',
-      header: 'Achievement',
-      render: (row) => {
-        const rowAchievement = row.target > 0 ? (row.actual / row.target) * 100 : 0
-        return (
-          <div className="stock-level">
-            <div className="stock-level__top">
-              <strong>{formatPercent(rowAchievement)}</strong>
-              <span>{rowAchievement >= 100 ? 'On target' : 'Below'}</span>
-            </div>
-            <ProgressBar value={rowAchievement} thin tone={rowAchievement >= 100 ? 'green' : 'orange'} />
-          </div>
-        )
-      },
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (row) => (
-        <Badge tone={row.actual >= row.target ? 'success' : 'warning'} dot>
-          {row.actual >= row.target ? 'Achieved' : 'Monitoring'}
-        </Badge>
-      ),
-    },
+    { key: 'ngRate', header: 'NG rate', align: 'right', render: (row) => <span className="mono">{formatPercent(row.ngRate)}</span> },
   ]
 
-  const trend = dailyProductionTrend.map((item) => ({
-    label: formatDate(item.date),
-    target: activeLine === 'Robot H' ? 0 : item.target,
-    assy: activeLine === 'Robot H' ? 0 : item.assy,
-    subAssy: activeLine === 'Robot H' ? 0 : item.subAssy,
-  }))
-  const visibleTrend = period === '7d' ? trend.slice(-7) : trend
-  const labels = visibleTrend.map((item) => item.label)
-  const target = visibleTrend.map((item) => item.target)
-  const assy = visibleTrend.map((item) => item.assy)
-  const subAssy = visibleTrend.map((item) => item.subAssy)
+  const trend = useMemo(() => {
+    const byDate = new Map<string, { assy: number; subAssy: number }>()
+    for (const record of lineRecords) {
+      const entry = byDate.get(record.date) ?? { assy: 0, subAssy: 0 }
+      if (record.type === 'Assy') entry.assy += record.ok
+      else if (record.type === 'Sub_Assy') entry.subAssy += record.ok
+      byDate.set(record.date, entry)
+    }
+    return Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, value]) => ({ date, ...value }))
+  }, [lineRecords])
 
   return (
     <div className="page">
@@ -165,45 +147,55 @@ export function ProductionReportPage() {
         eyebrow="Reports"
         title="Production Report"
         subtitle={t(
-          'Analisis output Assy dan Sub Assy per tanggal, shift, dan part number. Membandingkan target FSS dengan hasil aktual serta jumlah NG.',
-          'Output analysis for Assy and Sub Assy by date, shift, and part number. Compares FSS targets with actual results and NG counts.',
+          'Output Assy dan Sub Assy per tanggal, shift, dan part number. Semua angka berasal dari hasil produksi yang tersimpan di backend.',
+          'Assy and Sub Assy output by date, shift, and part number. Every figure comes from production results stored in the backend.',
         )}
         meta={
           <>
             <span className="page-meta__item">
-              <CalendarDays size={12} /> 01–12 November 2026
+              <CalendarDays size={12} /> {period.replace('d', '')} {t('hari terakhir', 'last days')}
             </span>
             <span className="page-meta__item">
               <Factory size={12} /> {lineLabel}
             </span>
+            {updatedAt && (
+              <span className="page-meta__item">
+                <RefreshCw size={12} /> {t('Diperbarui', 'Updated')} {updatedAt}
+              </span>
+            )}
           </>
         }
         actions={
-          <Button variant="secondary" leftIcon={<Download size={15} />} disabled title={t('Data contoh belum bisa diekspor', 'Demo data cannot be exported')}>
-            Export Excel
+          <Button
+            variant="secondary"
+            leftIcon={<RefreshCw size={15} />}
+            onClick={() => void loadData()}
+            disabled={loading}
+          >
+            {t('Muat ulang', 'Refresh')}
           </Button>
         }
       />
 
-      <Callout tone="warning">{t('Target dan tren memakai data contoh; ekspor dinonaktifkan sampai tersedia laporan dari backend.', 'Targets and trends use demo data; export is disabled until a backend report is available.')}</Callout>
-
-      {productionTotals.error && (
-        <Callout tone="danger" title={t('Hasil produksi tidak tersedia', 'Production results unavailable')}>
-          {productionTotals.error}
-        </Callout>
-      )}
-      <Callout tone="info" title={t('Target dan tren masih data demo', 'Targets and trends are still demo data')}>
+      <Callout tone="info">
         {t(
-          'Baris "Data demo", grafik tren, dan target FSS belum memakai hasil produksi aktual.',
-          'Rows marked "Demo data", the trend chart, and FSS targets do not use actual production results yet.',
+          'Target FSS belum tersedia di backend. Halaman ini hanya menampilkan hasil aktual dan NG; tidak ada angka target atau tren contoh.',
+          'FSS targets are not available from the backend. This page only shows actual output and NG; no target or demo trend numbers.',
         )}
       </Callout>
 
+      {error && (
+        <Callout tone="danger" title={t('Laporan produksi tidak tersedia', 'Production report unavailable')}>
+          {error}
+        </Callout>
+      )}
+      {loading && <Callout tone="info">{t('Memuat hasil produksi…', 'Loading production results…')}</Callout>}
+
       <div className="kpi-grid">
-        <StatCard label={t('Total target', 'Total target')} value={formatNumber(totalTarget)} suffix="pcs" icon={Target} tone="orange" note={t('Periode terpilih', 'Selected period')} />
-        <StatCard label={t('Total actual', 'Total actual')} value={formatNumber(totalActual)} suffix="pcs" icon={TrendingUp} tone="sky" trend={{ label: '+6,4%', direction: 'up' }} note={t('vs periode lalu', 'vs previous period')} />
-        <StatCard label="Achievement" value={formatPercent(achievement)} icon={FileBarChart2} tone="green" note={t('Target vs actual', 'Target vs actual')} />
-        <StatCard label="Total NG" value={String(totalNg)} suffix="pcs" icon={FileBarChart2} tone="red" note={`NG rate ${((totalNg / (totalActual || 1)) * 100).toFixed(2).replace('.', ',')}%`} />
+        <StatCard label={t('Total OK', 'Total OK')} value={formatNumber(totalActual)} suffix="pcs" icon={TrendingUp} tone="orange" note={t('Baris terfilter', 'Filtered rows')} />
+        <StatCard label="Total NG" value={String(totalNg)} suffix="pcs" icon={FileBarChart2} tone="red" note={t('Baris terfilter', 'Filtered rows')} />
+        <StatCard label="NG rate" value={formatPercent(ngRate)} icon={FileBarChart2} tone={ngRate > 1.5 ? 'red' : 'green'} note={t('NG ÷ total output', 'NG ÷ total output')} />
+        <StatCard label={t('Part number', 'Part numbers')} value={String(new Set(rows.map((row) => row.partNumber)).size)} suffix="PN" icon={Factory} tone="sky" note={lineLabel} />
       </div>
 
       <section className="card">
@@ -227,7 +219,7 @@ export function ProductionReportPage() {
           <Field label="Part number" htmlFor="prod-part">
             <select id="prod-part" className="select" value={part} onChange={(event) => setPart(event.target.value)}>
               <option value="all">{t('Semua part number', 'All part numbers')}</option>
-              {[...new Set(lineRows.map((row) => row.partNumber))].map((partNumber) => (
+              {[...new Set(lineRecords.map((record) => record.partNumber))].map((partNumber) => (
                 <option key={partNumber} value={partNumber}>
                   {partNumber}
                 </option>
@@ -245,21 +237,24 @@ export function ProductionReportPage() {
         <section className="card chart-card">
           <div className="chart-card__head">
             <div>
-              <h2 className="section-title">{t('Tren target vs actual', 'Target vs actual trend')}</h2>
-              <p className="section-sub">{t('Output harian seluruh part number (pcs)', 'Daily output for all part numbers (pcs)')}</p>
+              <h2 className="section-title">{t('Output harian', 'Daily output')}</h2>
+              <p className="section-sub">{t('OK Assy dan Sub Assy (pcs)', 'Assy and Sub Assy OK (pcs)')}</p>
             </div>
             <Badge tone="sky">Daily</Badge>
           </div>
-          <AreaChart
-            labels={labels}
-            height={270}
-            ariaLabel={t('Grafik target dan actual produksi harian', 'Daily production target and actual chart')}
-            series={[
-              { name: 'Target', color: '#38bdf8', values: target, dashed: true },
-              { name: 'Assy', color: '#f97316', values: assy, area: true },
-              { name: 'Sub Assy', color: '#10b981', values: subAssy, area: true },
-            ]}
-          />
+          {trend.length > 0 ? (
+            <AreaChart
+              labels={trend.map((item) => formatDate(item.date))}
+              height={270}
+              ariaLabel={t('Grafik output produksi harian', 'Daily production output chart')}
+              series={[
+                { name: 'Assy', color: '#f97316', values: trend.map((item) => item.assy), area: true },
+                { name: 'Sub Assy', color: '#10b981', values: trend.map((item) => item.subAssy), area: true },
+              ]}
+            />
+          ) : (
+            <p className="muted">{t('Belum ada data produksi pada periode ini.', 'No production data in this period.')}</p>
+          )}
         </section>
 
         <section className="card chart-card">
@@ -274,17 +269,17 @@ export function ProductionReportPage() {
             height={270}
             ariaLabel={t('Grafik output per shift', 'Output per shift chart')}
             series={[
-              { name: 'Target', color: '#38bdf8', values: [1, 2].map((shiftNumber) =>
-                lineRows.filter((row) => row.shift === String(shiftNumber)).reduce((sum, row) => sum + row.target, 0),
+              { name: 'OK', color: '#f97316', values: [1, 2].map((shiftNumber) =>
+                lineRecords.filter((record) => record.shift === shiftNumber).reduce((sum, record) => sum + record.ok, 0),
               ) },
-              { name: 'Actual', color: '#f97316', values: [1, 2].map((shiftNumber) =>
-                lineRows.filter((row) => row.shift === String(shiftNumber)).reduce((sum, row) => sum + row.actual, 0),
+              { name: 'NG', color: '#38bdf8', values: [1, 2].map((shiftNumber) =>
+                lineRecords.filter((record) => record.shift === shiftNumber).reduce((sum, record) => sum + record.ng, 0),
               ) },
             ]}
           />
           <div className="chart-card__foot">
             <span className="muted small">{lineLabel} · {t('dari data produksi terpilih', 'from selected production data')}</span>
-            <Badge tone="success">{rows.length} {t('item', 'items')}</Badge>
+            <Badge tone="neutral">{rows.length} {t('item', 'items')}</Badge>
           </div>
         </section>
       </div>
@@ -300,9 +295,9 @@ export function ProductionReportPage() {
         <DataTable
           columns={columns}
           rows={rows}
-          rowKey={(row) => `${row.partNumber}-${row.shift}`}
+          rowKey={(row) => row.id}
           minWidth={820}
-          footer={<span className="muted small">{t('Achievement dihitung dari total actual ÷ total target', 'Achievement is calculated from total actual ÷ total target')}</span>}
+          footer={<span className="muted small">{t('NG rate = NG ÷ (OK + NG) dari baris yang ditampilkan', 'NG rate = NG ÷ (OK + NG) for the displayed rows')}</span>}
         />
       </section>
     </div>

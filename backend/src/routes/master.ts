@@ -5,6 +5,7 @@ import { syncKanbanQuantity } from '../lib/kanbanQtySync.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { stockStatus } from '../lib/stock.js'
 import { workAreaMismatchForRole } from '../lib/workAreas.js'
+import { OFFICIAL_SHIFT_WINDOWS, shiftNumberFromName } from '../lib/collectShift.js'
 
 const router = Router()
 
@@ -1264,11 +1265,15 @@ const shiftSchema = z.object({
 router.post('/shifts', writeRoles, async (req, res, next) => {
   try {
     const body = shiftSchema.parse(req.body)
+    const shiftNumber = shiftNumberFromName(body.name)
+    // Scan windows are fixed. Never persist hours that the scan engine ignores.
+    const hours = shiftNumber ? OFFICIAL_SHIFT_WINDOWS[shiftNumber] : { start: body.start, end: body.end }
+    const data = { ...body, ...hours }
     const shift = await prisma.shiftConfig.upsert({
       where: { name: body.name },
-      update: body,
+      update: data,
       create: {
-        ...body,
+        ...data,
         workHours: body.workHours ?? 0,
         maxOvertimeMinutes: body.maxOvertimeMinutes ?? 0,
       },
@@ -1282,9 +1287,13 @@ router.post('/shifts', writeRoles, async (req, res, next) => {
 router.patch('/shifts/:id', writeRoles, async (req, res, next) => {
   try {
     const body = shiftSchema.partial().parse(req.body)
+    const existing = await prisma.shiftConfig.findUnique({ where: { id: String(req.params.id) } })
+    if (!existing) return res.status(404).json({ message: 'Konfigurasi shift tidak ditemukan.' })
+    const shiftNumber = shiftNumberFromName(body.name ?? existing.name)
+    const hours = shiftNumber ? OFFICIAL_SHIFT_WINDOWS[shiftNumber] : {}
     const shift = await prisma.shiftConfig.update({
-      where: { id: String(req.params.id) },
-      data: body,
+      where: { id: existing.id },
+      data: { ...body, ...hours },
     })
     res.json(shift)
   } catch (error) {

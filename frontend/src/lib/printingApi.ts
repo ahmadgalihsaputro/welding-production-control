@@ -33,3 +33,29 @@ export async function listWindowsPrinters(): Promise<string[]> {
 export async function listRegisteredPrinters(): Promise<RegisteredPrinter[]> {
   return api.get<RegisteredPrinter[]>('/printing/printers')
 }
+
+export interface QueuePrintJobRecord {
+  id: string
+  queueItemId: string
+  partNumber: string
+  model: string
+  type: string
+  line: string | null
+  printerName: string
+  printedBy: string
+  spoolStatus: string
+  failureReason: string | null
+  createdAt: string
+}
+
+export async function listQueuePrintJobs(): Promise<QueuePrintJobRecord[]> {
+  return api.get<QueuePrintJobRecord[]>('/production/queue/print-jobs')
+}
+
+export async function recoverQueuePrint(input: {
+  queueItemId: string
+  action: 'mark-failed' | 'confirm-printed'
+  reason: string
+}): Promise<{ ok: boolean }> {
+  return api.post<{ ok: boolean }>('/printing/print/recover', input)
+}

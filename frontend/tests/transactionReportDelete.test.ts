@@ -9,10 +9,12 @@ const page = readFileSync(
 
 const api = readFileSync(new URL('../src/lib/inventoryApi.ts', import.meta.url), 'utf8')
 
-test('deleteLedgerEntry calls the admin delete endpoint', () => {
-  assert.ok(api.includes('export function deleteLedgerEntry'))
-  assert.ok(api.includes("api.delete<"))
-  assert.ok(api.includes('/report/transactions/${encodeURIComponent(id)}'))
+test('reverseLedgerEntry posts a reason to the admin reversal endpoint', () => {
+  assert.ok(api.includes('export function reverseLedgerEntry'))
+  assert.ok(api.includes('api.post<'))
+  assert.ok(api.includes('/report/transactions/${encodeURIComponent(id)}/reverse'))
+  assert.ok(api.includes('{ reason }'))
+  assert.ok(!api.includes('deleteLedgerEntry'))
 })
 
 test('transaction report reads live ledger', () => {
@@ -21,13 +23,20 @@ test('transaction report reads live ledger', () => {
   assert.ok(!page.includes("from '../../data/mock'"))
 })
 
-test('transaction report exposes delete only to admin', () => {
+test('transaction report exposes correction only to admin', () => {
   assert.ok(page.includes('useAuth'))
   assert.ok(page.includes("user?.role === 'admin'"))
-  assert.ok(page.includes('deleteLedgerEntry'))
+  assert.ok(page.includes('reverseLedgerEntry'))
+  assert.ok(!page.includes('deleteLedgerEntry'))
 })
 
-test('delete confirmation uses a native modal dialog', () => {
+test('correction requires a reason and never promises a physical delete', () => {
+  assert.ok(page.includes('reason.trim().length < 3'))
+  assert.ok(page.includes('tidak dihapus'))
+  assert.ok(page.includes('Reversal'))
+})
+
+test('correction confirmation uses a native modal dialog', () => {
   assert.ok(page.includes('<dialog'))
   assert.ok(page.includes('className="confirm-dialog"'))
   assert.ok(page.includes('showModal()'))
@@ -37,7 +46,7 @@ test('delete confirmation uses a native modal dialog', () => {
   assert.ok(!page.includes('aria-modal'))
 })
 
-test('delete confirmation blocks concurrent submissions', () => {
+test('correction confirmation blocks concurrent submissions', () => {
   assert.ok(page.includes('busyRef.current'))
   assert.ok(page.includes('disabled={busy}'))
   assert.ok(!page.includes('busyId'))

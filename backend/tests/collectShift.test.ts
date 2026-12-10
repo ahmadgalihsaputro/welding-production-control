@@ -89,15 +89,12 @@ test('inactive source shift is rejected', () => {
   assert.match(result.message, /Shift 1/)
 })
 
-test('inactive target shift is rejected', () => {
-  const result = rejected(
-    resolveCollectTargetShift(new Date('2026-11-30T02:00:00.000Z'), [
-      shifts[0],
-      { ...shifts[1], active: false },
-    ]),
-  )
-  assert.equal(result.status, 400)
-  assert.match(result.message, /Shift 2/)
+test('inactive target shift does not stop scans during the active shift', () => {
+  const result = resolveCollectTargetShift(new Date('2026-11-30T02:00:00.000Z'), [
+    shifts[0],
+    { ...shifts[1], active: false },
+  ])
+  assert.deepEqual(result, { ok: true, sourceShift: 1, targetShift: 2, targetDate: '2026-11-30' })
 })
 
 test('no mapped active config is rejected', () => {
