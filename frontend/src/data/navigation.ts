@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Boxes,
+  Calendar,
   Database,
   Factory,
   LayoutDashboard,
@@ -104,6 +105,7 @@ export const navigation: NavGroup[] = [
     items: [
       { label: 'Antrian Supplier', path: '/material/supplier-queue', roles: inventoryRoles },
       { label: 'Stock Overview', path: '/inventory/overview', roles: inventoryRoles },
+      { label: 'Stock Baseline', path: '/inventory/baseline', roles: ['admin'] },
       { label: 'Production Buffer', path: '/inventory/buffer', roles: inventoryRoles },
       { label: 'Assy Store', path: '/inventory/assy-store', roles: inventoryRoles },
       { label: 'Sub Assy Store', path: '/inventory/sub-assy-store', roles: inventoryRoles },
@@ -160,6 +162,16 @@ export const navigation: NavGroup[] = [
     ],
   },
   {
+    id: 'weeklyPlan',
+    label: 'Weekly Production Plan',
+    icon: Calendar,
+    section: 'admin',
+    roles: ['admin'],
+    items: [
+      { label: 'Rencana Mingguan', path: '/production/weekly-plan', roles: ['admin'] },
+    ],
+  },
+  {
     id: 'users',
     label: 'User Management',
     icon: UsersRound,
@@ -211,6 +223,7 @@ export const navigationEn: Record<string, string> = {
   'Barcode & Printing': 'Barcode & Printing',
   'Backup & Maintenance': 'Backup & Maintenance',
   'Stock Overview': 'Stock Overview',
+  'Stock Baseline': 'Stock Baseline',
   'Production Buffer': 'Production Buffer',
   'Assy Store': 'Assy Store',
   'Sub Assy Store': 'Sub Assy Store',
@@ -227,6 +240,8 @@ export const navigationEn: Record<string, string> = {
   Machine: 'Machine',
   Settings: 'Settings',
   Notifications: 'Notifications',
+  'Weekly Production Plan': 'Weekly Production Plan',
+  'Rencana Mingguan': 'Weekly Plan',
 }
 
 export const sectionLabels: Record<NavGroup['section'], string> = {

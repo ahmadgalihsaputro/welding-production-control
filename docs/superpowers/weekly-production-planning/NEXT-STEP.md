@@ -1,0 +1,278 @@
+# Next Step
+
+## Posisi sekarang
+
+Stage 0 selesai. Stage 1 **Revisi 3, Ready for Approval** dengan keputusan
+A-01..A-12 difinalkan 2026-12-11. Stage 2 **Verification Complete — Known Limitation**.
+Stage 3 **Verification Complete** (2026-12-11).
+Stage 4 **teknis selesai, tetapi audit kesiapan bisnis 2026-12-12 menyatakan
+NO-GO operasional** ([STAGE4-READINESS-AUDIT.md](./STAGE4-READINESS-AUDIT.md)):
+unit 256/256, full DB suite serial 217/217 lulus (11,5 dtk), Stage 4 persistence
+5/5 di `wpc_test_20261212`, typecheck + build lulus. Yang belum siap:
+A-02/A-06/A-08 belum diputuskan, 5 part cycle time NULL, demand belum mengurangi
+stok, `productionDate = collectDate`, shift/kalender hard-code, approval/release
+belum ada. Migration produksi **belum diterapkan** — menunggu persetujuan eksplisit.
+Backup project sebelum perubahan: `C:\Users\HP ENVY\Downloads\BUILD\_backup\wpc-20261212-082254`.
+
+Lembar keputusan user: [STAGE4-USER-DECISIONS.md](./STAGE4-USER-DECISIONS.md).
+Bahan analisis lengkap: [STAGE4-BUSINESS-DECISION-PACK.md](./STAGE4-BUSINESS-DECISION-PACK.md).
+Audit & implementasi `plannedQtyPcs`: [STAGE4-PLANNED-QTY-SEMANTICS.md](./STAGE4-PLANNED-QTY-SEMANTICS.md) dan [STAGE4-PLANNED-QTY-IMPLEMENTATION-PLAN.md](./STAGE4-PLANNED-QTY-IMPLEMENTATION-PLAN.md) (PQ-01 Opsi C & PQ-02 Opsi A selesai diimplementasi 2026-12-12).
+Verifikasi end-to-end: [STAGE4-PLANNED-QTY-VERIFICATION.md](./STAGE4-PLANNED-QTY-VERIFICATION.md).
+
+### Demo UI Stage 4 (diperbarui 2026-12-12)
+UI demo dikembangkan untuk memverifikasi plannedQtyPcs:
+- **Tema welding department:** warna oranye (#ff6600) untuk banner dan button.
+- **Ringkasan Total:** demand, allocated, backlog, S1, S2, overtime, spare, status.
+- **Alokasi per hari:** kolom baru Daily demand, plannedQtyPcs, backlog, spare, serta baris validasi `✓ plannedQtyPcs = S1 + S2` dan `✓ demand = allocated + backlog`.
+- **Per part per shift:** sudah ada (Tanggal, Part, Shift, Pcs, Menit, Overtime).
+- **Draft:** simpan, daftar, baca draft di memori (maks 20).
+
+### Browser Acceptance Test (2026-12-12)
+Playwright tidak tersedia; validasi via HTTP + manual browser check:
+- Server demo start dengan `WPC_STAGE4_DEMO=1` di port 4314/4315 ✓
+- Halaman & banner "DEMO DATA — BUKAN DATA AKTUAL PRODUKSI" ✓
+- 5 part dummy (5220AU50, 5220BA42, 75110B000P, 75110C000P, 75114W000P) + cycle time ✓
+- Input demand → Calculate → hasil per hari, per part, per shift ✓
+- plannedQtyPcs = S1 + S2 terverifikasi semua baris (True) ✓
+- allocated + backlog = demand terverifikasi per hari (True) — normal & overload ✓
+- Skenario normal (650 pcs) → OK, overload (15000 pcs) → OVERLOAD + backlog ✓
+- Draft save/list/read API ✓, in-memory (hilang restart) ✓
+- Refresh halaman → draft hilang (in-memory design) ✓
+- UI responsive (desktop/mobile CSS) ✓
+- Bug UI: **tidak ada**
+- Unit 280/280 pass, typecheck/build pass, tanpa perubahan produksi, tanpa commit/push
+
+**Langkah berikutnya: menunggu keputusan bisnis user (A-08, A-02, A-06, Master Data, ShiftConfig, ProductionCalendar).** PQ-01 dan PQ-02 sudah selesai. Browser test selesai. Jangan mengubah source bisnis sebelum lembar keputusan diisi dan disetujui.
+
+1. Pertahankan `wpc_test_20261212` (2 baris `ShiftConfig` fixture). Penghapusan
+   butuh instruksi terpisah; jangan hapus lewat test.
+2. User mengisi `STAGE4-USER-DECISIONS.md`: A-08, A-02, A-06, Master Data cycle
+   time, ShiftConfig, dan ProductionCalendar.
+3. Setelah dijawab: periksa kelengkapan dan konsistensi jawaban. Jika ada yang
+   belum jelas, kembalikan ke user; jangan mengisi sendiri.
+4. Baru setelah keputusan nyata ada: perbarui `DECISIONS.md` sesuai jawaban user.
+   Jangan mengubah status Accepted yang sudah ada.
+5. Setelah keputusan dan data lengkap: siapkan konfigurasi resmi (kalender,
+   koreksi `ShiftConfig` S1 9 → 200 secara terkontrol dengan audit).
+6. Setelah itu: lakukan perubahan source yang diperlukan (kalender, shift,
+   buffer/net requirement, A-06, `operationalReady`).
+7. Verifikasi: unit golden, integration kalender/libur/shift nonaktif, buffer,
+   persistence, approval, release, lalu migration dry-run di database uji.
+8. Migration produksi `wpc` hanya setelah persetujuan eksplisit dan verifikasi.
+   UI Stage 5 dan approval/release Stage 6 menunggu persetujuan terpisah.
+9. Untuk verifikasi ulang suite DB, pakai command serial:
+   `tsx --test --test-concurrency=1 --test-timeout=120000 tests/db/*.test.ts`.
+   `npm run test:db` default paralel — jangan dipakai pada satu DB bersama.
+
+Git:
+
+- Branch `main`, commit `d1d3b6e`.
+- Perubahan belum di-commit dan belum di-push.
+- Source berubah Stage 2: `backend/src/routes/inventory.ts`,
+  `backend/src/lib/stock.ts`,
+  `backend/tests/stockAdjustment.test.ts` (baru),
+  `frontend/src/lib/inventoryApi.ts`,
+  `frontend/src/lib/stockBaseline.ts` (baru),
+  `frontend/src/pages/inventory/StockBaselinePage.tsx` (baru),
+  `frontend/tests/stockBaselineSafety.test.ts` (baru),
+  `frontend/src/App.tsx`, `frontend/src/data/navigation.ts`.
+- Source berubah Stage 3: `backend/prisma/schema.prisma`, `backend/prisma/migrations/20261211042903_add_weekly_production_plan/`,
+  `backend/src/lib/weeklyPlan.ts` (baru), `backend/tests/unit/weeklyPlan.test.ts` (baru),
+  `backend/src/routes/weeklyPlan.ts` (baru), `backend/tests/db/weeklyPlan.test.ts` (baru),
+  `backend/src/app.ts` (register route),
+  `frontend/src/types/index.ts`, `frontend/src/lib/weeklyPlanApi.ts` (baru),
+  `frontend/src/lib/weeklyPlanLib.ts` (baru), `frontend/src/lib/utils.ts`,
+  `frontend/src/data/navigation.ts`, `frontend/src/pages/production/WeeklyPlanListPage.tsx` (baru),
+  `frontend/src/pages/production/WeeklyPlanFormPage.tsx` (baru), `frontend/src/App.tsx`.
+- Dokumen berubah di `docs/superpowers/weekly-production-planning/`.
+
+## Yang berubah di Revisi 3 (tambahan dari Revisi 2)
+
+- Contoh 4 diverifikasi total 1.005 pcs/menit/101 kanban, backlog 0 terbukti.
+- Contoh 6 dikoreksi: `M = 1.300` → alokasi 1.250, backlog 50 menit = 1 kanban G + 1 kanban F = 30 pcs.
+- `M` didefinisikan eksplisit sebagai beban per tanggal produksi.
+- Overload memilih backlog dengan pcs minimum via DP/knapsack.
+- Tie-break tunggal ditetapkan dan dipakai di Contoh 4.
+- Usulan Proposed A-06: "satu hari kerja sebelumnya" (bagian 9.3a) → 11–17 Desember.
+- Usulan Proposed A-12: `Unplanned Collect` tanpa QueueItem, Store Out sekali (bagian 14.7a).
+- Rekonsiliasi revisi memetakan status queue ke tindakan (bagian 14.3).
+- Tujuh contoh (Contoh 7 load leveling ditambahkan).
+- `REVIEW FINDINGS` R-14 sampai R-20 ditambahkan.
+- Status: **Ready for Approval**.
+
+## Keputusan yang masih menunggu
+
+### Blocker (menunggu keputusan pengguna)
+
+| ID | Pertanyaan | Kenapa blocker |
+|---|---|---|
+| A-02 | Buffer 4 jam disimpan di field apa? Sudah termasuk di `safetyStock`? | memblokir kalkulasi buffer otomatis, bukan stock baseline dasar |
+| A-06 | Offset tanggal produksi terhadap tanggal collect: berapa hari, kalender atau hari kerja? Usulan Proposed: "satu hari kerja sebelumnya". | jangan mengarang lead time |
+| A-08 | Apakah cycle time sudah termasuk efisiensi 85%? | memblokir production planning engine |
+| A-12 | Scan kanban tanpa queue saat mode `store-out-only`: reject atau catat unplanned? Usulan Proposed: `Unplanned Collect`, Store Out sekali, tanpa QueueItem. | menyangkut Stage 7 |
+
+### Accepted (2026-12-11)
+
+A-01, A-03, A-04, A-05, A-07, A-09, A-10, A-11. Detail di
+[DECISIONS.md](./DECISIONS.md).
+
+### Pekerjaan data terkontrol (bukan pertanyaan bisnis)
+
+| ID | Pekerjaan |
+|---|---|
+| A-01 | Selaraskan kerja overtime S1: 200 menit resmi, sel Excel 213 menit, DB 9 menit. Perbaiki workbook/seed/config secara terkontrol dengan audit. Jangan seed sekarang. |
+
+## Stage 2 — Stock baseline (Verification Complete — Known Limitation)
+
+Yang sudah dikerjakan:
+
+1. `POST /api/inventory/adjustment` menjadi admin-only di route.
+2. Adjustment memakai `newStore` absolut (hasil hitung fisik) atau `qty`;
+   `delta = newStore − store`, `delta = 0` ditolak tanpa ledger.
+3. Semua perubahan lewat `applyStockMovement` → `LedgerEntry` + `AuditLog`
+   dalam satu transaksi.
+4. `idempotencyKey` opsional; duplikat hanya dianggap sukses bila backend
+   membuktikan part + signature sama; selain itu 409 konflik.
+5. Halaman `/inventory/baseline` (menu Admin): input kosong invalid, nol harus
+   eksplisit, pending changes dihitung dari seluruh data, key per operasi.
+6. Unit test `stockAdjustment.test.ts` (17 test), frontend safety test (8 test).
+7. Test backend dipisah: `tests/unit` (tanpa DB) dan `tests/db` (guard wajib).
+   Perintah `npm test` hanya unit; `npm run test:db` hanya DB dengan guard.
+
+Status verifikasi (dieklusikan 2026-12-11):
+
+- Database test `wpc_test_20261211_ca4e0e` dibuat, 26 migrasi repo diterapkan,
+  guard terbukti menolak tanpa `WPC_TEST_DB=1` dan menolak database `wpc`,
+  lalu database test dihapus.
+- Concurrency A–F: 7 pass. HTTP E2E: 12 pass. Backend unit 174 pass.
+  Frontend 198 pass. Typecheck/build/validate lulus.
+- Audit read-only `wpc` sebelum/sesudah: jumlah baseline sama, 0 baris baru.
+- **Gap terkonfirmasi**: skenario D (key sama untuk dua Part Number berbeda
+  secara bersamaan) membuat dua-duanya sukses (double apply).
+- Keterbatasan: dedup idempotency memakai teks `AuditLog`, tanpa unique
+  constraint global. Jaminan hanya per Part Number.
+- Rincian: [STAGE-2-FINAL-VERIFICATION-PLAN.md](./STAGE-2-FINAL-VERIFICATION-PLAN.md),
+  [TEST-REPORT.md](./TEST-REPORT.md#stage-2-verification-execution--2026-12-11).
+
+Keputusan pengguna yang masih dibutuhkan untuk menutup gap:
+
+1. Setujui tabel/kolom idempotency dengan unique constraint global
+   (rancangan ada di dokumen rencana), lalu migration terpisah.
+2. Sebelum itu, batasi key agar unik per Part Number dan jangan pakai key yang
+   sama lintas part.
+3. Opsional: Playwright untuk UI browser E2E.
+
+## Stage 3 — Weekly Customer Collect Plan (Verification Complete — 2026-12-11)
+
+Yang sudah dikerjakan:
+
+1. **Schema & Migration**: 3 model baru (`WeeklyProductionPlan`, `WeeklyProductionPlanLine`, `WeeklyProductionPlanDay`) + relasi. Migration `20261211042903_add_weekly_production_plan` applied to production `wpc`.
+2. **Core Library** (`backend/src/lib/weeklyPlan.ts`):
+   - Collect dates dari `AppSetting production-calendar` (workdays `[1..6]`, `holidays`), bukan A-06 offset
+   - Distribusi harian: `splitEvenly(total, days)` — remainder ke tanggal paling awal
+   - Validasi master data: cycle time missing → `masterDataStatus: 'MISSING_CYCLE_TIME'`, `masterDataIssues: { cycleTime: 'missing' }`; draft tetap bisa disimpan
+   - Zod schema create/edit/cancel
+   - 19 unit test pass
+3. **API Routes** (`backend/src/routes/weeklyPlan.ts`):
+   - `GET /api/weekly-plan` — list (all authenticated roles)
+   - `GET /api/weekly-plan/:id` — detail (all authenticated roles)
+   - `POST /api/weekly-plan` — create draft (admin only)
+   - `PATCH /api/weekly-plan/:id` — edit draft (admin only, status draft only)
+   - `POST /api/weekly-plan/:id/cancel` — cancel draft (admin only, min 10 char reason, status draft only)
+4. **Validation**: Hanya part Assy aktif, unique per plan, `customerCollectQty > 0`, `periodStart <= periodEnd`, min 1 working day.
+5. **Master Data Snapshot** di line: `model`, `line`, `qtyPerKanban` (dari `packaging` atau `KanbanPartConfig`), `kanbanRequired`, `cycleTimeSeconds`, `masterDataStatus`, `masterDataIssues`.
+6. **Integration Tests** (`backend/tests/db/weeklyPlan.test.ts`): 15 test, 15 pass (create, list, detail, edit, cancel, auth, validation).
+7. **Frontend**:
+   - Types: `WeeklyProductionPlan`, `WeeklyProductionPlanLine`, `WeeklyProductionPlanDay`, `PartMaster`, `CreateWeeklyPlanRequest`, `EditWeeklyPlanRequest`, `CancelWeeklyPlanRequest`, `MasterDataSnapshot`, `WeeklyPlanFilters`
+   - API client: `frontend/src/lib/weeklyPlanApi.ts`
+   - Lib: `frontend/src/lib/weeklyPlanLib.ts` (splitEvenly, generateWorkingDays), `utils.ts` (formatDateIndo, parseDateOnly)
+   - Pages: `WeeklyPlanListPage.tsx` (filter status, aksi Edit/Cancel), `WeeklyPlanFormPage.tsx` (create/edit, validasi client-side, preview distribusi)
+   - Navigation: Menu Admin "Weekly Production Plan"
+   - Routes: `/production/weekly-plan`, `/production/weekly-plan/create`, `/production/weekly-plan/edit/:id`
+8. **Verification**: Backend unit 193 pass, integration 15 pass, frontend build pass, backend typecheck pass, prisma validate pass. Test DB `wpc_test_20261211` created, tests run, dropped. Production `wpc` unchanged. Migrasi sudah diterapkan ke `wpc` sebelum persetujuan.
+9. **Production fields** (`productionDate`, `targetShift`, `plannedQtyPcs`, `allocationStatus`, `releaseKey`, `releasedAt`) nullable dan unused until Stage 4.
+10. **Audit migration produksi**: 3 tabel weekly ada, migration tercatat, 0 baris data. Cancel reason min 10 char diverifikasi. List page auth sudah benar (semua role).
+
+**Status verifikasi:**
+- Database test `wpc_test_20261211_verify` dibuat, migrasi repo diterapkan, semua test lulus, database dihapus.
+- Audit read-only `wpc`: 3 tabel weekly ada, migration tercatat, 0 baris data operasional.
+- Cancel reason min 10 karakter — sudah diterapkan di backend & frontend.
+- List page authorization — sudah benar (semua role terautentikasi bisa akses).
+
+**Status:** Verification Complete — Ready for Approval
+
+## Stage 4 — Production planning engine
+
+Setelah data cycle time terisi, A-01 diselaraskan, dan A-08 dijawab:
+
+1. Buat service engine murni di backend.
+2. Tulis unit test lebih dulu untuk 28 kasus di `STAGE-1-BUSINESS-RULES.md`
+   bagian 20.
+3. Implementasi target normal `(M+60)/2`, target overtime `(R+50)/2`,
+   subset-sum kanban utuh, load leveling, backlog.
+4. Jalankan golden case tujuh contoh.
+5. Jangan menghitung apa pun di React.
+
+### Demo sample (selesai 2026-12-12 — bukan validasi bisnis)
+
+Engine sudah ada; yang tertunda adalah keputusan bisnis dan data. Untuk melihat
+algoritma bekerja tanpa menyentuh data produksi, tersedia demo terisolasi:
+
+```powershell
+cd backend
+$env:WPC_STAGE4_DEMO = '1'
+npm run demo:stage4   # http://127.0.0.1:4300
+```
+
+- Fixture: `backend/src/demo/stage4DemoFixture.ts` (5 cycle time `DEMO_ONLY`, satu file, ganti saat data nyata disetujui).
+- Alokasi memakai `backend/src/lib/productionPlanningCore.ts` — modul murni yang sama dipakai service produksi.
+- Tanpa database, tanpa auth, tanpa route produksi; draft hanya di memori.
+- Dua bug alokasi pre-existing (per-line selalu 0; backlog berisi semua unit saat non-overload) sudah diperbaiki 2026-12-12 dengan regresi test; core demo dan produksi tetap satu modul yang sama.
+- Audit semantik `plannedQtyPcs` selesai ([STAGE4-PLANNED-QTY-SEMANTICS.md](./STAGE4-PLANNED-QTY-SEMANTICS.md)): perbaikan dihentikan sebelum perubahan kode hingga definisi disetujui user.
+- Status Stage 4 tetap **NO-GO operasional**; A-02/A-06/A-08 tetap menunggu keputusan.
+- Detail: [STAGE4-DEMO-SAMPLE.md](./STAGE4-DEMO-SAMPLE.md).
+
+### Rencana integrasi UI produksi (desain selesai 2026-12-12 — belum diimplementasi)
+
+Rancangan integrasi fitur Stage 4 ke frontend utama:
+[STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md](./STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md).
+
+- Satu halaman baru `/production/weekly-plan/:id` dengan 4 tab: Ringkasan
+  Kalkulasi, Alokasi Harian, Alokasi Part & Shift, Data Tersimpan. List dan
+  form Stage 3 dipakai ulang tanpa perubahan.
+- Endpoint yang dipakai sudah ada semua, termasuk
+  `POST /weekly-plan/:id/calculate` dengan persist opt-in dan penanganan 409
+  untuk overwrite. Backend tidak diubah.
+- Role: `admin` saja, sesuai `requireRole('admin')` backend; tanpa permission
+  baru.
+- Approval overload dan release dirancang visual saja (tombol disabled) sampai
+  endpoint dan kesiapan bisnis lengkap.
+- Gap frontend yang dicatat untuk fase implementasi: tipe `DailyAllocation`
+  di `types/index.ts` belum memuat `s1Pcs`/`s2Pcs`/`backlogPcs`/`warnings`/
+  `partShiftAllocations`, dan union `allocationStatus` belum lengkap.
+- Invarian yang dijaga UI: `plannedQtyPcs = S1 + S2`, `allocated + backlog =
+  demand`, backlog kolom terpisah, demand harian tidak terduplikasi (PQ-01
+  Opsi C, PQ-02 Opsi A).
+- Implementasi 7 fase bertahap; belum dimulai. Demo tetap di port terpisah.
+
+## Stage 6–7 — Release dan transisi
+
+Rancangan tabel, idempotensi, feature flag, dan rekonsiliasi revisi ada di
+`STAGE-1-BUSINESS-RULES.md` bagian 14–15. Migration hanya setelah rancangan
+disetujui dan database uji tersedia.
+
+## Perintah baseline
+
+```powershell
+cd backend
+npm run typecheck
+npm run build
+npm test
+
+cd ../frontend
+npm run typecheck
+npm run build
+npm test
+```
+
+Jangan menjalankan test yang menulis ke schema `public`.

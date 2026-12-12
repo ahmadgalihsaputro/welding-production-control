@@ -2,7 +2,12 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
-import { applyStockMovement, stockStatus } from '../lib/stock.js'
+import {
+  adjustmentSignature,
+  applyStockMovement,
+  isSameAdjustmentOperation,
+  stockStatus,
+} from '../lib/stock.js'
 import { jakartaDateKey } from '../lib/userShift.js'
 
 const router = Router()
@@ -115,6 +120,7 @@ const adjustmentSchema = z
     qty: z.number().int().optional(),
     reason: z.string().min(1),
     location: z.string().optional(),
+    idempotencyKey: z.string().optional(),
   })
   .refine((body) => body.newStore !== undefined || body.qty !== undefined, {
     message: 'Isi newStore atau qty.',
@@ -122,20 +128,45 @@ const adjustmentSchema = z
 
 router.post(
   '/adjustment',
-  requireRole('admin', 'leader'),
+  requireRole('admin'),
   async (req: AuthenticatedRequest, res, next) => {
     try {
       const body = adjustmentSchema.parse(req.body)
       const partNumber = body.partNumber.trim().toUpperCase()
-
+      const idempotencyKey = body.idempotencyKey?.trim()
+      // Sidik jari operasi: target absolut atau delta eksplisit. Dipakai untuk membuktikan
+      // bahwa key duplikat memang menunjuk operasi yang sama.
+      const signature = adjustmentSignature(body)
       const result = await prisma.$transaction(async (tx) => {
         // Kunci baris dulu agar newStore dihitung dari stok yang tidak berubah saat transaksi lain masuk.
         const locked = await tx.$queryRaw<Array<{ store: number }>>`
           SELECT "store" FROM "StockItem" WHERE "partNumber" = ${partNumber} FOR UPDATE
         `
-        if (!locked.length) return null
-        const delta = body.newStore !== undefined ? body.newStore - locked[0].store : body.qty!
-        if (delta === 0) return null
+        if (!locked.length) return { kind: 'notFound' as const }
+
+        // Cek idempotency di dalam transaksi setelah row lock, supaya request duplikat
+        // yang masuk bersamaan tidak lolos dua-duanya.
+        if (idempotencyKey) {
+          const existing = await tx.auditLog.findFirst({
+            where: { type: 'inventory', detail: { contains: `idem:${idempotencyKey}` } },
+            select: { id: true, title: true, detail: true },
+          })
+          if (existing) {
+            return {
+              kind: 'duplicate' as const,
+              sameOperation: isSameAdjustmentOperation(existing, partNumber, signature),
+            }
+          }
+        }
+
+        const currentStore = locked[0].store
+        const delta = body.newStore !== undefined ? body.newStore - currentStore : body.qty!
+        if (delta === 0) return { kind: 'noChange' as const }
+
+        // Validasi: hasil akhir tidak boleh negatif
+        if (currentStore + delta < 0) {
+          return { kind: 'negative' as const, currentStore, delta }
+        }
 
         const movement = await applyStockMovement(tx, {
           partNumber,
@@ -145,20 +176,47 @@ router.post(
           location: body.location,
           user: req.user!.name,
         })
+
+        // Audit log menyimpan signature operasi + idempotency key untuk dedup yang bisa dibuktikan.
+        const auditDetail = idempotencyKey
+          ? `${delta > 0 ? '+' : ''}${delta} pcs · ${body.reason} · sig:${signature} · idem:${idempotencyKey}`
+          : `${delta > 0 ? '+' : ''}${delta} pcs · ${body.reason}`
         await tx.auditLog.create({
           data: {
             title: `Stock adjustment ${partNumber}`,
-            detail: `${delta > 0 ? '+' : ''}${delta} pcs · ${body.reason}`,
+            detail: auditDetail,
             type: 'inventory',
           },
         })
-        return movement
+        return { kind: 'ok' as const, movement }
       })
 
-      if (!result) {
-        return res.status(400).json({ message: 'Stock item tidak ditemukan atau tidak ada perubahan stok.' })
+      if (result.kind === 'duplicate') {
+        return res.status(409).json(
+          result.sameOperation
+            ? {
+                code: 'DUPLICATE_SAME_OPERATION',
+                message: 'Operasi dengan idempotency key ini sudah tersimpan sebelumnya.',
+              }
+            : {
+                code: 'IDEMPOTENCY_CONFLICT',
+                message:
+                  'Idempotency key sudah dipakai untuk operasi lain. Muat ulang data lalu ulangi dengan key baru.',
+              },
+        )
       }
-      res.json(result)
+      if (result.kind === 'notFound') {
+        return res.status(404).json({ message: `Stock item ${partNumber} tidak ditemukan.` })
+      }
+      if (result.kind === 'noChange') {
+        return res.status(400).json({ message: 'Tidak ada perubahan stok (fisik sama dengan sistem).' })
+      }
+      if (result.kind === 'negative') {
+        return res.status(400).json({
+          message: `Hasil adjustment akan membuat stok negatif (sekarang ${result.currentStore}, delta ${result.delta}).`,
+        })
+      }
+      res.json(result.movement)
     } catch (error) {
       next(error)
     }

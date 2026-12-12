@@ -7,6 +7,20 @@ export function stockStatus(store: number, safetyStock: number, maxStore: number
   return 'safe' as const
 }
 
+// Sidik jari operasi adjustment untuk membuktikan bahwa idempotency key duplikat
+// menunjuk operasi yang sama, bukan operasi lain yang kebetulan memakai key sama.
+export function adjustmentSignature(input: { newStore?: number; qty?: number }) {
+  return input.newStore !== undefined ? `store-${input.newStore}` : `qty-${input.qty}`
+}
+
+export function isSameAdjustmentOperation(
+  existing: { title: string; detail: string },
+  partNumber: string,
+  signature: string,
+) {
+  return existing.title === `Stock adjustment ${partNumber}` && existing.detail.includes(`sig:${signature} ·`)
+}
+
 interface StockMovementInput {
   partNumber: string
   delta: number

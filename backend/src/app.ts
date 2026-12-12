@@ -13,6 +13,7 @@ import scanRoutes from './routes/scan.js'
 import masterRoutes from './routes/master.js'
 import reportRoutes from './routes/report.js'
 import printingRoutes from './routes/printing.js'
+import weeklyPlanRoutes from './routes/weeklyPlan.js'
 import { errorHandler, notFoundHandler } from './middleware/error.js'
 import { env } from './config/env.js'
 import { parseCorsOrigins } from './lib/securityConfig.js'
@@ -49,6 +50,7 @@ app.use('/api/scan', scanRoutes)
 app.use('/api/master', masterRoutes)
 app.use('/api/report', reportRoutes)
 app.use('/api/printing', printingRoutes)
+app.use('/api/weekly-plan', weeklyPlanRoutes)
 
 app.use(notFoundHandler)
 app.use(errorHandler)

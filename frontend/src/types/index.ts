@@ -434,3 +434,207 @@ export interface RoutingMaster {
   effectiveDate: string
   steps: RoutingStep[]
 }
+
+export type WeeklyPlanStatus = 'draft' | 'cancelled'
+
+export interface WeeklyPlanDay {
+  id: string
+  lineId: string
+  collectDate: string
+  customerCollectQty: number
+  plannedKanban: number
+  partialPcs: number
+  cumulativeQty: number
+}
+
+export interface WeeklyPlanLine {
+  id: string
+  planId: string
+  partNumber: string
+  model: string
+  line: string
+  customerCollectQty: number
+  qtyPerKanban: number
+  qtyPerKanbanSource: string
+  kanbanRequired: number
+  remainderPcs: number
+  cycleTimeSeconds: number | null
+  cycleTimeUnit: string
+  masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
+  masterDataIssues: string[] | null
+  days: WeeklyPlanDay[]
+  part?: {
+    partNumber: string
+    line: string
+    type: string
+    packaging: number
+    cycleTime: number | null
+    status: string
+  }
+}
+
+export interface WeeklyProductionPlan {
+  id: string
+  planNumber: string
+  revision: number
+  periodStart: string
+  periodEnd: string
+  workingDays: number
+  status: WeeklyPlanStatus
+  notes: string | null
+  cancelReason: string | null
+  cancelledAt: string | null
+  cancelledByName: string | null
+  createdById: string
+  createdByName: string
+  createdAt: string
+  updatedAt: string
+  lines: WeeklyPlanLine[]
+}
+
+export interface WeeklyPlanListResponse {
+  data: WeeklyProductionPlan[]
+  page: number
+  take: number
+  total: number
+  totalPages: number
+}
+
+export interface WeeklyPlanCreateInput {
+  planNumber?: string
+  periodStart: string
+  periodEnd: string
+  notes?: string | null
+  lines: {
+    partNumber: string
+    customerCollectQty: number
+  }[]
+}
+
+export interface WeeklyPlanCancelInput {
+  reason: string
+}
+
+export interface WeeklyPlanFilters {
+  status?: 'draft' | 'cancelled'
+  search?: string
+}
+
+// Production Planning Engine types
+// Mirrors backend/src/lib/productionPlanningCore.ts and the response of
+// POST /weekly-plan/:id/calculate (backend/src/routes/weeklyPlan.ts).
+export type AllocationStatus =
+  | 'OK'
+  | 'MASTER_DATA_MISSING'
+  | 'KANBAN_FORCED_OVERTIME'
+  | 'OVERLOAD'
+  | 'NO_ACTIVE_SHIFT'
+
+export interface KanbanUnitView {
+  partNumber: string
+  sequence: number
+  pcs: number
+  durationMinutes: number
+  isPartial: boolean
+}
+
+export interface PartShiftAllocation {
+  partNumber: string
+  shift: 1 | 2
+  totalPcs: number
+  totalMinutes: number
+  normalMinutes: number
+  overtimeMinutes: number
+}
+
+export interface DailyAllocationLine {
+  lineId: string
+  partNumber: string
+  plannedQtyPcs: number
+  totalMinutes: number
+  cycleTimeSeconds: number | null
+  masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
+  s1Pcs: number
+  s2Pcs: number
+  backlogPcs: number
+}
+
+export interface DailyAllocation {
+  collectDate: string
+  productionDate: string
+  totalMinutes: number
+  overloadMinutes: number
+  allocationStatus: AllocationStatus
+  warnings: string[]
+  masterDataIssues: string[]
+  targetShift: 1 | 2 | null
+  normalMinutes: number
+  overtimeMinutes: number
+  normalSpareMinutes: number
+  overtimeSpareMinutes: number
+  totalSpareMinutes: number
+  s1Units: KanbanUnitView[]
+  s2Units: KanbanUnitView[]
+  backlogUnits: KanbanUnitView[]
+  partShiftAllocations: PartShiftAllocation[]
+  lines: DailyAllocationLine[]
+}
+
+export interface WeeklySummary {
+  totalMinutes: number
+  totalBacklogMinutes: number
+  totalBacklogPcs: number
+  daysWithOverload: number
+  daysWithMasterDataMissing: number
+  daysWithForcedOvertime: number
+}
+
+export interface WeeklyPlanCalculateResponse {
+  operationalReady: boolean
+  persistResult: { daysUpdated: number; hasOverload: boolean } | null
+  plan: {
+    id: string
+    planNumber: string
+    status: WeeklyPlanStatus
+    hasOverload: boolean
+    lines: {
+      id: string
+      partNumber: string
+      model: string
+      line: string
+      customerCollectQty: number
+      cycleTimeSeconds: number | null
+      masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
+      days: {
+        id: string
+        collectDate: string
+        customerCollectQty: number
+      }[]
+    }[]
+  }
+  weeklySummary: WeeklySummary
+  dailyAllocations: DailyAllocation[]
+}
+
+export interface WeeklyPlanCalculationResult {
+  plan: {
+    id: string
+    planNumber: string
+    status: 'draft' | 'cancelled'
+    lines: {
+      id: string
+      partNumber: string
+      model: string
+      line: string
+      customerCollectQty: number
+      cycleTimeSeconds: number | null
+      masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
+      days: {
+        id: string
+        collectDate: string
+        customerCollectQty: number
+      }[]
+    }[]
+  }
+  dailyAllocations: DailyAllocation[]
+}

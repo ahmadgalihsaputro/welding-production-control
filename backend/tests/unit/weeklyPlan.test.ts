@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import {
+  collectDatesInPeriod,
+  distributeDays,
+  distributionTotal,
+  isEligibleAssyPart,
+  lineMasterDataStatus,
+  splitEvenly,
+  weeklyPlanCancelSchema,
+  weeklyPlanCreateSchema,
+  type PlanCalendar,
+} from '../../src/lib/weeklyPlan.js'
+
+const calendar: PlanCalendar = {
+  workdays: [1, 2, 3, 4, 5, 6],
+  holidays: ['2026-12-14'],
+}
+
+describe('Weekly plan — periode dan working days', () => {
+  test('menolak tanggal yang tidak valid', () => {
+    assert.throws(() => collectDatesInPeriod(calendar, '2026-13-01', '2026-12-18'))
+    assert.throws(() => collectDatesInPeriod(calendar, '2026-12-01', '2026-12-32'))
+    assert.throws(() => collectDatesInPeriod(calendar, '2026-12-1', '2026-12-18'))
+  })
+
+  test('menolak periode terbalik', () => {
+    assert.throws(() => collectDatesInPeriod(calendar, '2026-12-18', '2026-12-14'))
+  })
+
+  test('hanya hari kerja kalender dan bukan hari libur', () => {
+    const dates = collectDatesInPeriod(calendar, '2026-12-14', '2026-12-18')
+    assert.deepEqual(dates, ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'])
+  })
+
+  test('hari kerja mengikuti kalender: Sabtu kerja, Minggu libur', () => {
+    assert.deepEqual(collectDatesInPeriod(calendar, '2026-12-19', '2026-12-20'), ['2026-12-19'])
+    assert.deepEqual(
+      collectDatesInPeriod({ workdays: [1, 2, 3, 4, 5], holidays: [] }, '2026-12-19', '2026-12-20'),
+      [],
+    )
+  })
+})
+
+describe('Weekly plan — distribusi quantity', () => {
+  test('distribusi rata', () => {
+    assert.deepEqual(splitEvenly(1170, 5), [234, 234, 234, 234, 234])
+  })
+
+  test('remainder dibagikan ke tanggal paling awal', () => {
+    assert.deepEqual(splitEvenly(1171, 5), [235, 234, 234, 234, 234])
+    assert.deepEqual(splitEvenly(2, 5), [1, 1, 0, 0, 0])
+  })
+
+  test('total hasil distribusi selalu sama dengan demand', () => {
+    for (const [total, days] of [
+      [1170, 5],
+      [1171, 5],
+      [1, 5],
+      [999, 7],
+    ] as const) {
+      assert.equal(distributionTotal(splitEvenly(total, days)), total)
+    }
+  })
+
+  test('menolak input distribusi tidak valid', () => {
+    assert.throws(() => splitEvenly(-1, 5))
+    assert.throws(() => splitEvenly(10, 0))
+    assert.throws(() => splitEvenly(10.5, 5))
+  })
+
+  test('daily kanban dan partial diturunkan dari qty per kanban', () => {
+    const dates = collectDatesInPeriod(calendar, '2026-12-14', '2026-12-18')
+    const days = distributeDays(1171, dates, 39)
+    assert.equal(days.length, 4)
+    assert.equal(days[0].customerCollectQty, 293)
+    assert.equal(days[0].plannedKanban, 7)
+    assert.equal(days[0].partialPcs, 20)
+    assert.deepEqual(
+      days.map((day) => day.cumulativeQty),
+      [293, 586, 879, 1171],
+    )
+    assert.equal(distributionTotal(days.map((day) => day.customerCollectQty)), 1171)
+  })
+})
+
+describe('Weekly plan — master data', () => {
+  test('cycle time kosong menghasilkan MASTER_DATA_MISSING', () => {
+    assert.deepEqual(lineMasterDataStatus(null), {
+      status: 'MASTER_DATA_MISSING',
+      issues: ['CYCLE_TIME_MISSING'],
+    })
+    assert.deepEqual(lineMasterDataStatus(undefined), {
+      status: 'MASTER_DATA_MISSING',
+      issues: ['CYCLE_TIME_MISSING'],
+    })
+    assert.deepEqual(lineMasterDataStatus(0), {
+      status: 'MASTER_DATA_MISSING',
+      issues: ['CYCLE_TIME_MISSING'],
+    })
+    assert.deepEqual(lineMasterDataStatus(-2.5), {
+      status: 'MASTER_DATA_MISSING',
+      issues: ['CYCLE_TIME_MISSING'],
+    })
+  })
+
+  test('cycle time valid menghasilkan OK', () => {
+    assert.deepEqual(lineMasterDataStatus(12.5), { status: 'OK', issues: [] })
+  })
+
+  test('hanya Assy Robot G aktif yang boleh dipakai', () => {
+    assert.equal(isEligibleAssyPart({ line: 'Robot G', type: 'Assy', status: 'active' }), true)
+    assert.equal(isEligibleAssyPart({ line: 'Robot H', type: 'Assy', status: 'active' }), false)
+    assert.equal(isEligibleAssyPart({ line: 'Robot G', type: 'Sub_Assy', status: 'active' }), false)
+    assert.equal(isEligibleAssyPart({ line: 'Robot G', type: 'Assy', status: 'inactive' }), false)
+  })
+})
+
+describe('Weekly plan — validasi input', () => {
+  const base = {
+    periodStart: '2026-12-14',
+    periodEnd: '2026-12-18',
+    lines: [{ partNumber: '5220BA42', customerCollectQty: 1170 }],
+  }
+
+  test('input valid diterima', () => {
+    const parsed = weeklyPlanCreateSchema.parse({ ...base, workingDays: 4 })
+    assert.equal(parsed.lines.length, 1)
+  })
+
+  test('quantity nol, negatif, dan pecahan ditolak', () => {
+    for (const qty of [0, -5, 1.5]) {
+      assert.equal(
+        weeklyPlanCreateSchema.safeParse({
+          ...base,
+          lines: [{ partNumber: '5220BA42', customerCollectQty: qty }],
+        }).success,
+        false,
+      )
+    }
+  })
+
+  test('part number duplikat ditolak', () => {
+    const result = weeklyPlanCreateSchema.safeParse({
+      ...base,
+      lines: [
+        { partNumber: '5220BA42', customerCollectQty: 10 },
+        { partNumber: '5220BA42', customerCollectQty: 20 },
+      ],
+    })
+    assert.equal(result.success, false)
+  })
+
+  test('daftar part kosong ditolak', () => {
+    assert.equal(weeklyPlanCreateSchema.safeParse({ ...base, lines: [] }).success, false)
+  })
+
+  test('tanggal tidak valid dan periode terbalik ditolak', () => {
+    assert.equal(weeklyPlanCreateSchema.safeParse({ ...base, periodStart: '2026-02-30' }).success, false)
+    assert.equal(
+      weeklyPlanCreateSchema.safeParse({
+        ...base,
+        periodStart: '2026-12-18',
+        periodEnd: '2026-12-14',
+      }).success,
+      false,
+    )
+  })
+
+  test('working days nol atau pecahan ditolak', () => {
+    for (const workingDays of [0, 2.5]) {
+      assert.equal(weeklyPlanCreateSchema.safeParse({ ...base, workingDays }).success, false)
+    }
+  })
+
+  test('reason cancel wajib dan minimal 10 karakter', () => {
+    assert.equal(weeklyPlanCancelSchema.safeParse({ reason: '' }).success, false)
+    assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'ok' }).success, false)
+    assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'short' }).success, false)
+    assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'This is exactly 10' }).success, true)
+    assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'salah input' }).success, true)
+  })
+})

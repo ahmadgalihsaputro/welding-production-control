@@ -91,6 +91,7 @@ export function adjustStock(input: {
   newStore: number
   reason: string
   location?: string
+  idempotencyKey?: string
 }) {
   return api.post<{ stock: StockItemRecord; ledger: LedgerEntryRecord }>(
     '/inventory/adjustment',

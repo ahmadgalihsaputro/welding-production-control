@@ -45,3 +45,20 @@ export function todayLabel(date = new Date()): string {
     year: 'numeric',
   }).format(date)
 }
+
+export function formatDateIndo(dateStr: string): string {
+  const date = new Date(`${dateStr}T00:00:00.000Z`)
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+export function parseDateOnly(dateStr: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null
+  const date = new Date(`${dateStr}T00:00:00.000Z`)
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateStr) return null
+  return date
+}

@@ -150,6 +150,7 @@ model ProductionPart {
   bomParents  BomComponent[] @relation("BomComponentParent")
   schedules   ScheduleItem[]
   routings    Routing[]
+  weeklyPlanLines WeeklyProductionPlanLine[]
 }
 
 model Machine {
@@ -240,6 +241,111 @@ model CollectPlan {
 
   @@unique([collectDate, collectShift, line, partNumber])
   @@index([collectDate, collectShift, line])
+}
+
+// Stage 3 — weekly customer collect plan
+
+model WeeklyProductionPlan {
+  id                 String    @id @default(cuid())
+  planNumber         String
+  revision           Int       @default(1)
+  periodStart        DateTime  @db.Date
+  periodEnd          DateTime  @db.Date
+  /// Stage 4 production window. Null in Stage 3; never derived from A-06.
+  productionStart    DateTime? @db.Date
+  productionEnd      DateTime? @db.Date
+  workingDays        Int
+  /// Stage 4: true when any day has overload/backlog
+  hasOverload        Boolean   @default(false)
+  status             String    @default("draft")
+  previousRevisionId String?   @unique
+  previousRevision   WeeklyProductionPlan? @relation("PlanRevision", fields: [previousRevisionId], references: [id], onDelete: Restrict)
+  nextRevision       WeeklyProductionPlan? @relation("PlanRevision")
+  notes              String?
+  cancelReason       String?
+  cancelledAt        DateTime?
+  cancelledByName    String?
+  createdById        String?
+  createdByName      String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  lines              WeeklyProductionPlanLine[]
+
+  @@unique([planNumber, revision])
+  @@index([status])
+  @@index([periodStart])
+}
+
+model WeeklyProductionPlanLine {
+  id                     String  @id @default(cuid())
+  planId                 String
+  plan                   WeeklyProductionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  partNumber             String
+  part                   ProductionPart @relation(fields: [partNumber], references: [partNumber], onDelete: Restrict)
+  model                  String
+  line                   String
+  customerCollectQty     Int
+  qtyPerKanban           Int
+  qtyPerKanbanSource     String
+  kanbanRequired         Int
+  remainderPcs           Int
+  /// Null when Master Data has no cycle time. Stage 3 never invents one.
+  cycleTimeSeconds       Float?
+  cycleTimeUnit          String  @default("seconds_per_piece")
+  masterDataStatus       String
+  masterDataIssues       Json?
+  /// Stage 4 production figures. Null in Stage 3.
+  availableStockPcs      Int?
+  safetyStockPcs         Int?
+  netRequirementPcs      Int?
+  totalProductionSeconds Float?
+  totalProductionMinutes Float?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  days                   WeeklyProductionPlanDay[]
+
+  @@unique([planId, partNumber])
+  @@index([partNumber])
+}
+
+model WeeklyProductionPlanDay {
+  id                       String  @id @default(cuid())
+  lineId                   String
+  line                     WeeklyProductionPlanLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  collectDate              DateTime @db.Date
+  customerCollectQty       Int
+  plannedKanban            Int
+  partialPcs               Int      @default(0)
+  cumulativeQty            Int
+  /// Stage 4 production allocation. Null in Stage 3.
+  productionDate           DateTime? @db.Date
+  targetShift              Int?
+  plannedQtyPcs            Int?
+  allocationStatus         String?
+  /// Stage 4 allocation detail (minutes), per Stage 1 §13: separate per shift.
+  /// Null in Stage 3. s2* null when S2 not active.
+  s1NormalMinutes        Int?
+  s1OvertimeMinutes      Int?
+  s1NormalSpareMinutes   Int?
+  s1OvertimeSpareMinutes Int?
+  s1TotalSpareMinutes    Int?
+  s2NormalMinutes        Int?
+  s2OvertimeMinutes      Int?
+  s2NormalSpareMinutes   Int?
+  s2OvertimeSpareMinutes Int?
+  s2TotalSpareMinutes    Int?
+  overloadMinutes        Int?
+  /// Stage 4 backlog quantity in pcs
+  backlogPcs             Int? @default(0)
+  releaseKey               String?  @unique
+  releasedAt               DateTime?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@unique([lineId, collectDate])
+  @@index([collectDate])
 }
 
 model KanbanScanEvent {

@@ -15,6 +15,7 @@ import { CollectPlanPage } from './pages/production/CollectPlanPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { AssyStorePage } from './pages/inventory/AssyStorePage'
 import { ProductionBufferPage } from './pages/inventory/ProductionBufferPage'
+import { StockBaselinePage } from './pages/inventory/StockBaselinePage'
 import { StockLedgerPage } from './pages/inventory/StockLedgerPage'
 import { StockOverviewPage } from './pages/inventory/StockOverviewPage'
 import { SubAssyStorePage } from './pages/inventory/SubAssyStorePage'
@@ -32,6 +33,9 @@ import { WorkAreasPage } from './pages/master/WorkAreasPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ScannerSimulatorPage } from './pages/tools/ScannerSimulatorPage'
 import { ProductionResultsPage } from './pages/production/ProductionResultsPage'
+import { WeeklyPlanDetailPage } from './pages/production/WeeklyPlanDetailPage'
+import { WeeklyPlanFormPage } from './pages/production/WeeklyPlanFormPage'
+import { WeeklyPlanListPage } from './pages/production/WeeklyPlanListPage'
 
 import { SubAssyQueuePage } from './pages/production/SubAssyQueuePage'
 import { InventoryReportPage } from './pages/reports/InventoryReportPage'
@@ -77,10 +81,15 @@ export default function App() {
                 <Route path="/production/queue" element={<SubAssyQueuePage />} />
                 <Route path="/production/collect-plans" element={<CollectPlanPage />} />
                 <Route path="/production/results" element={<ProductionResultsPage />} />
+                <Route path="/production/weekly-plan" element={<WeeklyPlanListPage />} />
+                <Route path="/production/weekly-plan/create" element={<WeeklyPlanFormPage />} />
+                <Route path="/production/weekly-plan/edit/:id" element={<WeeklyPlanFormPage />} />
+                <Route path="/production/weekly-plan/:id" element={<WeeklyPlanDetailPage />} />
 
               <Route path="/material/supplier-queue" element={<SupplierQueuePage />} />
 
               <Route path="/inventory/overview" element={<StockOverviewPage />} />
+              <Route path="/inventory/baseline" element={<StockBaselinePage />} />
               <Route path="/inventory/buffer" element={<ProductionBufferPage />} />
               <Route path="/inventory/assy-store" element={<AssyStorePage />} />
               <Route path="/inventory/sub-assy-store" element={<SubAssyStorePage />} />
