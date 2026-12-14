@@ -36,10 +36,35 @@ export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput)
   return api.post<WeeklyProductionPlan>(`/weekly-plan/${id}/cancel`, input)
 }
 
-// Preview calculation only — no write flags are sent, so the
+export interface WeeklyPlanCalculateOptions {
+  /** Persist allocation after calculating (backend: ?persist=1). */
+  persist?: boolean
+  /** Allow overwriting an already persisted allocation (backend: ?persistOverwrite=1). */
+  persistOverwrite?: boolean
+}
+
+// Without options this is preview-only — no write flags are sent, so the
 // database is untouched (Stage 4 stays non-operational until blockers close).
-export async function calculateWeeklyPlan(id: string): Promise<WeeklyPlanCalculateResponse> {
-  return api.post<WeeklyPlanCalculateResponse>(`/weekly-plan/${id}/calculate`)
+// The persist flags exist so the UI integration is ready; the production app
+// must not pass them while the Stage 4 activation gate is closed.
+export async function calculateWeeklyPlan(
+  id: string,
+  options: WeeklyPlanCalculateOptions = {},
+): Promise<WeeklyPlanCalculateResponse> {
+  const search = new URLSearchParams()
+  if (options.persist) search.set('persist', '1')
+  if (options.persistOverwrite) search.set('persistOverwrite', '1')
+  const query = search.toString()
+  return api.post<WeeklyPlanCalculateResponse>(`/weekly-plan/${id}/calculate${query ? `?${query}` : ''}`)
+}
+
+// 409 = DuplicateAllocationError: the plan already has a persisted allocation.
+// The preview result stays intact so the user can decide to overwrite.
+export function describePersistError(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return 'Alokasi sudah tersimpan untuk rencana ini. Gunakan Timpa untuk menghitung ulang dan menimpa hasil lama.'
+  }
+  return describeApiError(error, 'Gagal menyimpan alokasi produksi.')
 }
 
 export { ApiError, describeApiError }

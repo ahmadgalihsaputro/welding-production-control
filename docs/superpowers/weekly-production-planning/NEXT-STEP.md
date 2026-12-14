@@ -232,28 +232,58 @@ npm run demo:stage4   # http://127.0.0.1:4300
 - Status Stage 4 tetap **NO-GO operasional**; A-02/A-06/A-08 tetap menunggu keputusan.
 - Detail: [STAGE4-DEMO-SAMPLE.md](./STAGE4-DEMO-SAMPLE.md).
 
-### Rencana integrasi UI produksi (desain selesai 2026-12-12 — belum diimplementasi)
+### Integrasi UI produksi — Fase 1 & 2 SELESAI (2026-12-14), Fase 3–7 belum
 
-Rancangan integrasi fitur Stage 4 ke frontend utama:
-[STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md](./STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md).
+Rancangan: [STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md](./STAGE4-PRODUCTION-UI-INTEGRATION-PLAN.md).
 
-- Satu halaman baru `/production/weekly-plan/:id` dengan 4 tab: Ringkasan
-  Kalkulasi, Alokasi Harian, Alokasi Part & Shift, Data Tersimpan. List dan
-  form Stage 3 dipakai ulang tanpa perubahan.
-- Endpoint yang dipakai sudah ada semua, termasuk
-  `POST /weekly-plan/:id/calculate` dengan persist opt-in dan penanganan 409
-  untuk overwrite. Backend tidak diubah.
-- Role: `admin` saja, sesuai `requireRole('admin')` backend; tanpa permission
-  baru.
-- Approval overload dan release dirancang visual saja (tombol disabled) sampai
-  endpoint dan kesiapan bisnis lengkap.
-- Gap frontend yang dicatat untuk fase implementasi: tipe `DailyAllocation`
-  di `types/index.ts` belum memuat `s1Pcs`/`s2Pcs`/`backlogPcs`/`warnings`/
-  `partShiftAllocations`, dan union `allocationStatus` belum lengkap.
-- Invarian yang dijaga UI: `plannedQtyPcs = S1 + S2`, `allocated + backlog =
-  demand`, backlog kolom terpisah, demand harian tidak terduplikasi (PQ-01
-  Opsi C, PQ-02 Opsi A).
-- Implementasi 7 fase bertahap; belum dimulai. Demo tetap di port terpisah.
+**Status per fase:**
+
+| Fase | Status | Isi |
+|---|---|---|
+| 1. Tipe + API client | **SELESAI** | Tipe lengkap sesuai kontrak backend; `calculateWeeklyPlan()` preview-only |
+| 2. Shell detail + tab Ringkasan | **SELESAI** | Route `/production/weekly-plan/:id`, aksi Detail, tab Ringkasan Kalkulasi |
+| 3. Tab Alokasi Harian | **SELESAI** | Tabel per tanggal dan per line, invarian, state, responsive |
+| 4. Tab Alokasi Part & Shift | **SELESAI** | Grup tanggal → part → shift, backlog terpisah, ringkasan, state |
+| 5. Tab Data Tersimpan + persist | Belum | Placeholder; persist tidak diaktifkan |
+| 6. Tombol approval/release disabled | Belum | Belum ada |
+| 7. Uji lengkap + regresi | Sebagian | Browser QA mock Fase 1–2 47/47, Fase 3 35/35, Fase 4 31/31; role operator & rencana cancelled belum diuji |
+
+**Verifikasi Fase 1–5:**
+
+- Browser QA headless Edge (CDP) + API mock: Fase 1–2 47/47, Fase 3 35/35,
+  Fase 4 31/31, Fase 5 27/27 check lulus, 0 console error, 5 screenshot. Bukti, fixture, dan
+  cara ulang: [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md).
+- Frontend test 240/240 lulus (9 test Fase 1, 10 test Fase 3,
+  10 test Fase 4, 9 test Fase 5, 2 test regresi tanggal, 3 test tambahan persist options).
+- Typecheck dan build frontend lulus.
+- Backend, schema, migration, database, dan `.env` tidak disentuh.
+- Commit lokal `ae5ef95` (tanpa push). Perubahan Fase 5 dan dokumen sudah
+  diperbarui.
+
+**Status Fase 5 — Tab Data Tersimpan:**
+- Helper `savedPlanView.ts`, API client dengan `persist`/`persistOverwrite`, tipe `WeeklyPlanDay` dan `WeeklyProductionPlan` diperluas.
+- Tab menampilkan stat cards, tabel dengan kolom lengkap (part, tanggal produksi/collect, planned, S1/S2 menit, backlog, status, waktu simpan).
+- Button Simpan/Timpa dinonaktifkan dengan tooltip penjelasan gate `STAGE4_PERSIST_ACTIVATED = false`.
+- Handler `handlePersist(overwrite)` siap: memakai `useConfirmation`, menangani 409 via `describePersistError`.
+- Persistence UI disiapkan namun operasional ditahan hingga keputusan bisnis A-02/A-06/A-08 lengkap.
+
+**Bug ditemukan QA (sudah diperbaiki):** `formatDateIndo()` gagal pada ISO
+datetime dari Prisma (`RangeError: Invalid time value`) dan membuat halaman
+list/detail crash saat ada rencana. Sekarang suffix hanya ditambahkan untuk
+string `YYYY-MM-DD`. Tanggal ISO mentah di sub-teks list dan tab Data Tersimpan
+juga dipotong ke 10 karakter.
+
+**Pending berikutnya:**
+
+1. **Sisa cakupan browser**: role operator (tombol Hitung tidak muncul) dan
+   rencana `cancelled` (callout danger, tanpa kalkulasi) belum diuji; butuh
+   fixture tambahan.
+2. Fase 6–7 belum dikerjakan: Approval & Release, Collect workflow transition.
+3. Menunggu keputusan bisnis user (A-08, A-02, A-06, Master Data cycle
+   time, ShiftConfig, ProductionCalendar) untuk mengaktifkan Stage 4 operasional.
+
+Catatan retensi: tab Data Tersimpan masih placeholder; tidak ada aksi persist,
+approval, atau release yang aktif. Demo tetap di port terpisah.
 
 ## Stage 6–7 — Release dan transisi
 

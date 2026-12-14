@@ -47,7 +47,8 @@ export function todayLabel(date = new Date()): string {
 }
 
 export function formatDateIndo(dateStr: string): string {
-  const date = new Date(`${dateStr}T00:00:00.000Z`)
+  // Prisma Date columns serialise as full ISO datetimes; date-only stays as-is.
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00.000Z` : dateStr)
   return new Intl.DateTimeFormat('id-ID', {
     weekday: 'short',
     day: '2-digit',

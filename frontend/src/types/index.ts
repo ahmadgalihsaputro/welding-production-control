@@ -445,6 +445,25 @@ export interface WeeklyPlanDay {
   plannedKanban: number
   partialPcs: number
   cumulativeQty: number
+  // Stage 4 persisted allocation. Null while the day has no saved allocation
+  // (preview results are never written here).
+  productionDate: string | null
+  targetShift: number | null
+  plannedQtyPcs: number | null
+  allocationStatus: string | null
+  s1NormalMinutes: number | null
+  s1OvertimeMinutes: number | null
+  s1NormalSpareMinutes: number | null
+  s1OvertimeSpareMinutes: number | null
+  s1TotalSpareMinutes: number | null
+  s2NormalMinutes: number | null
+  s2OvertimeMinutes: number | null
+  s2NormalSpareMinutes: number | null
+  s2OvertimeSpareMinutes: number | null
+  s2TotalSpareMinutes: number | null
+  overloadMinutes: number | null
+  backlogPcs: number | null
+  updatedAt: string
 }
 
 export interface WeeklyPlanLine {
@@ -479,7 +498,10 @@ export interface WeeklyProductionPlan {
   revision: number
   periodStart: string
   periodEnd: string
+  productionStart: string | null
+  productionEnd: string | null
   workingDays: number
+  hasOverload: boolean
   status: WeeklyPlanStatus
   notes: string | null
   cancelReason: string | null

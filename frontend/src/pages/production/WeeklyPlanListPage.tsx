@@ -124,7 +124,7 @@ export function WeeklyPlanListPage() {
       render: (plan) => (
         <div className="cell-stack">
           <span className="cell-main">{formatDateIndo(plan.periodStart)} – {formatDateIndo(plan.periodEnd)}</span>
-          <span className="cell-sub mono">{plan.periodStart} to {plan.periodEnd}</span>
+          <span className="cell-sub mono">{plan.periodStart.slice(0, 10)} to {plan.periodEnd.slice(0, 10)}</span>
         </div>
       ),
     },

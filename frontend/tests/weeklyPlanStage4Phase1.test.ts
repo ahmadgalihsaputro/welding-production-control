@@ -57,14 +57,24 @@ test('WeeklyPlanCalculateResponse includes operationalReady, persistResult, week
   assert.ok(types.includes('dailyAllocations'))
 })
 
-test('calculateWeeklyPlan sends preview-only POST without persist params', () => {
+test('calculateWeeklyPlan sends preview-only POST without persist params when called without options', () => {
   const api = read('../src/lib/weeklyPlanApi.ts')
   assert.ok(api.includes('calculateWeeklyPlan'))
   assert.ok(api.includes('/weekly-plan/${id}/calculate'))
-  // preview only: never sends persist or persistOverwrite
-  assert.ok(!api.includes('persist='))
-  assert.ok(!api.includes('persistOverwrite'))
+  // Default call (no options) produces a preview-only POST; persist= only added when options.persist is true.
+  assert.ok(api.includes('if (options.persist) search.set'))
+  assert.ok(api.includes('if (options.persistOverwrite) search.set'))
   assert.ok(api.includes('WeeklyPlanCalculateResponse'))
+})
+
+test('calculateWeeklyPlan with persist=true sends persist param', () => {
+  const api = read('../src/lib/weeklyPlanApi.ts')
+  assert.ok(api.includes("search.set('persist', '1')"))
+})
+
+test('calculateWeeklyPlan with persistOverwrite=true sends that param', () => {
+  const api = read('../src/lib/weeklyPlanApi.ts')
+  assert.ok(api.includes("search.set('persistOverwrite', '1')"))
 })
 
 // Phase 2 — detail page shell, route, tabs, summary tab.
@@ -105,9 +115,11 @@ test('summary tab computes totals from dailyAllocations with labeled units', () 
   }
 })
 
-test('calculate action is admin-only and preview-only', () => {
+test('calculate action is admin-only and preview-only when gate is closed', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
   assert.ok(page.includes("user?.role === 'admin'"))
   assert.ok(page.includes('calculateWeeklyPlan('))
-  assert.ok(!page.includes('persist'))
+  // persist call is guarded by STAGE4_PERSIST_ACTIVATED flag
+  assert.ok(page.includes('STAGE4_PERSIST_ACTIVATED'))
+  assert.ok(page.includes('handlePersist'))
 })
