@@ -1,0 +1,195 @@
+{
+  "results": [
+    {
+      "name": "daily loading state visible during calculation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "five collect dates grouped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "production date and collect date shown as separate labels",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "dates render Indonesian date-only",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Demand harian (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Planned (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Shift 1 (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Shift 2 (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Backlog (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Total menit line",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Normal (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Overtime (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Spare normal (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Spare overtime (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily column: Total spare (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload day demand 1.860",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload day planned 1.310",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload day shift split 680 / 570",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload day backlog 550",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "both line rows render on every date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "line without allocation renders zeros",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "day status badges render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backend warning text renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backend master data issue renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "invariant rows have no cross marks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "weekly demand total not repeated per date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backlog and spare stay separate columns",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop daily tab has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily error state shows backend message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily error state falls back to empty prompt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily empty state renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile daily tab rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile daily tab has no page horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "daily tables scroll inside their own wrapper",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile stat cards are single-column",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 35,
+  "failed": [],
+  "consoleErrors": [],
+  "failedRequests": [
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch"
+  ]
+}

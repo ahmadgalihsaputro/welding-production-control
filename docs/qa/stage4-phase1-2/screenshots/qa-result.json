@@ -1,0 +1,259 @@
+{
+  "results": [
+    {
+      "name": "list page shows fixture plan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Detail action present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "list period renders Indonesian date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "list has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "detail shell shows 4 tabs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overview empty state shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "loading state visible while calculating",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operationalReady=false callout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload banner shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "master data warning shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Total Demand (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Teralokasi (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Backlog (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Shift 1 (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Shift 2 (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Overtime (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Spare (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stat card: Overload (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "demand total formatted 2.500",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "allocated total formatted 1.950",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shift 1 total formatted 1.380",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shift 2 total formatted 570",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overtime total formatted 570",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "spare total formatted 2.320",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "overload total formatted 550",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "invariant plannedQtyPcs = s1Pcs + s2Pcs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "invariant allocated + backlog = demand",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "both invariants green",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "weekly backlog 550 pcs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preview not persisted notice",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "detail period renders Indonesian date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tab opens: Alokasi Harian",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Alokasi Harian content",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tab opens: Alokasi Part & Shift",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Alokasi Part & Shift content",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tab opens: Data Tersimpan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Data Tersimpan content",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "saved-data tab lists plan lines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "saved-data tab dates render date-only",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "return to summary tab keeps result",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "back navigation returns to list",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "error state shows backend message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile list has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile result rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile summary has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile stat cards are single-column",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 47,
+  "failed": [],
+  "consoleErrors": [],
+  "failedRequests": [
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch"
+  ]
+}

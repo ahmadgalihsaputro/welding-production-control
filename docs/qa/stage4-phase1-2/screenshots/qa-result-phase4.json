@@ -1,0 +1,174 @@
+{
+  "results": [
+    {
+      "name": "part loading state visible during calculation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "five collect dates grouped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "production and collect dates shown separately",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Part number",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Shift",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Pcs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Kanban",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Total menit",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Normal (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part column: Overtime (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "summary shift 1 total 1.380",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "summary shift 2 total 570",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "summary backlog total 550",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shift 1 and shift 2 badges render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part with one shift renders one row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part with both shifts renders two rows for that part",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "line name joined from plan line",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "master data status badge for missing cycle time",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backlog section separated from shift allocation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "backlog is not rendered as a shift row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "partial kanban legend visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "partial backlog unit flagged",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no cross marks",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop part tab has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part error state shows backend message",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part error state falls back to empty prompt",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part empty state renders",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile part tab rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile part tab has no page horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "part tables scroll inside their own wrapper",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile stat cards are single-column",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 31,
+  "failed": [],
+  "consoleErrors": [],
+  "failedRequests": [
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Preflight",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch"
+  ]
+}
