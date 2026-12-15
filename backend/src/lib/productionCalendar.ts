@@ -5,6 +5,16 @@ export interface ProductionCalendar {
   workdays: number[]
   /** YYYY-MM-DD dates that never run production. */
   holidays: string[]
+  /** Collective leave candidates for admin confirmation. */
+  collectiveLeave?: string[]
+  /** Working overrides: dates that are working days even if normally non-working. */
+  workingOverrides?: string[]
+}
+
+export interface ProductionCalendarSource extends ProductionCalendar {
+  /** Source tracking for admin UI. */
+  source: 'default' | 'configured'
+  configuredAt?: string
 }
 
 export const DEFAULT_PRODUCTION_CALENDAR: ProductionCalendar = {
@@ -21,26 +31,49 @@ function readRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-export function parseProductionCalendar(value: unknown): ProductionCalendar {
+export function parseProductionCalendar(
+  value: unknown,
+  options?: { includeSource?: boolean }
+): ProductionCalendarSource {
   const record = readRecord(value)
-  if (!record) return DEFAULT_PRODUCTION_CALENDAR
+  if (!record) {
+    return {
+      ...DEFAULT_PRODUCTION_CALENDAR,
+      source: 'default',
+    }
+  }
   const workdays = Array.isArray(record.workdays)
-    ? [...new Set(record.workdays.filter((day): day is number => Number.isInteger(day) && day >= 1 && day <= 7))].sort()
+    ? [...new Set(record.workdays.filter((d): d is number => Number.isInteger(d) && d >= 1 && d <= 7))].sort()
     : DEFAULT_PRODUCTION_CALENDAR.workdays
   const holidays = Array.isArray(record.holidays)
     ? record.holidays.filter(
-        (date): date is string => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date),
+        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
       )
     : []
+  const collectiveLeave = Array.isArray(record.collectiveLeave)
+    ? record.collectiveLeave.filter(
+        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
+      )
+    : undefined
+  const workingOverrides = Array.isArray(record.workingOverrides)
+    ? record.workingOverrides.filter(
+        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
+      )
+    : undefined
+
   return {
     workdays: workdays.length > 0 ? workdays : DEFAULT_PRODUCTION_CALENDAR.workdays,
     holidays,
+    collectiveLeave,
+    workingOverrides,
+    source: 'configured',
+    configuredAt: typeof record.configuredAt === 'string' ? record.configuredAt : undefined,
   }
 }
 
-export async function loadProductionCalendar(): Promise<ProductionCalendar> {
+export async function loadProductionCalendar(): Promise<ProductionCalendarSource> {
   const row = await prisma.appSetting.findUnique({ where: { key: PRODUCTION_CALENDAR_KEY } })
-  return parseProductionCalendar(row?.value)
+  return parseProductionCalendar(row?.value, { includeSource: true })
 }
 
 export function parseShiftHandoverEnabled(value: unknown): boolean {
@@ -60,7 +93,10 @@ export function isoWeekday(dateKey: string): number {
 }
 
 export function isWorkingDate(dateKey: string, calendar: ProductionCalendar): boolean {
-  return calendar.workdays.includes(isoWeekday(dateKey)) && !calendar.holidays.includes(dateKey)
+  const weekday = isoWeekday(dateKey)
+  const isWorkday = calendar.workdays.includes(weekday) ||
+    (calendar.workingOverrides?.includes(dateKey) ?? false)
+  return isWorkday && !calendar.holidays.includes(dateKey)
 }
 
 export function shiftDateKey(dateKey: string, days: number): string {

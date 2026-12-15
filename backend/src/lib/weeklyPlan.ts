@@ -5,6 +5,8 @@ export interface PlanCalendar {
   workdays: number[]
   /** YYYY-MM-DD dates that never run production. */
   holidays: string[]
+  /** Working overrides: dates that are working days even if normally non-working. */
+  workingOverrides?: string[]
 }
 
 export interface DistributedDay {
@@ -44,11 +46,13 @@ export function collectDatesInPeriod(calendar: PlanCalendar, periodStart: string
 
   const holidays = new Set(calendar.holidays)
   const workdays = new Set(calendar.workdays)
+  const workingOverrides = new Set(calendar.workingOverrides ?? [])
   const dates: string[] = []
   for (let cursor = start.getTime(); cursor <= end.getTime(); cursor += 86_400_000) {
     const date = new Date(cursor)
     const key = date.toISOString().slice(0, 10)
-    if (!workdays.has(isoWeekday(date))) continue
+    const isOverride = workingOverrides.has(key)
+    if (!isOverride && !workdays.has(isoWeekday(date))) continue
     if (holidays.has(key)) continue
     dates.push(key)
   }

@@ -21,10 +21,13 @@ import {
   calculateSpares,
   computePlanAllocations,
   resolveCapMinutes,
+  ShiftCapacity,
+  DEFAULT_SHIFT_CAPACITY,
   type DailyAllocation,
   type PartShiftAllocation,
   type PlanningLineInput,
 } from '../lib/productionPlanningCore.js'
+import { loadProductionCalendar } from '../lib/productionCalendar.js'
 
 export {
   SHIFT_CAPACITY_S1,
@@ -64,11 +67,63 @@ export interface PlanningResult {
 }
 
 /**
- * Get active shift configuration.
- * Currently both shifts active by default. Future: read from ShiftConfig.
+ * Get active shift configuration from ShiftConfig table.
+ * Returns active shifts and computes capacity from workHours, maxOvertimeMinutes, operatorCount.
  */
-function getActiveShift(): ActiveShiftConfig {
-  return { s1Active: true, s2Active: true }
+async function getActiveShift(): Promise<{
+  activeShift: ActiveShiftConfig
+  shiftCapacity: { s1: ShiftCapacity; s2: ShiftCapacity }
+  warnings: string[]
+}> {
+  const shifts = await prisma.shiftConfig.findMany({
+    where: { active: true },
+    orderBy: { start: 'asc' },
+  })
+
+  const s1 = shifts.find((s) => s.name === 'S1')
+  const s2 = shifts.find((s) => s.name === 'S2')
+
+  const activeShift: ActiveShiftConfig = {
+    s1Active: !!s1,
+    s2Active: !!s2,
+  }
+
+  const warnings: string[] = []
+
+  // Compute capacity from DB config, fallback to defaults
+  const computeCapacity = (shift: typeof s1 | undefined, defaultCap: ShiftCapacity): ShiftCapacity => {
+    if (!shift) return defaultCap
+    const workHours = shift.workHours ?? 0
+    const operatorCount = shift.operatorCount ?? 1
+    const maxOvertime = shift.maxOvertimeMinutes ?? 0
+    const normal = Math.round(workHours * 60 * operatorCount)
+    const overtime = Math.round(maxOvertime * operatorCount)
+    return {
+      normal: normal > 0 ? normal : defaultCap.normal,
+      overtime: overtime >= 0 ? overtime : defaultCap.overtime,
+      max: (normal > 0 ? normal : defaultCap.normal) + (overtime >= 0 ? overtime : defaultCap.overtime),
+    }
+  }
+
+  const shiftCapacity = {
+    s1: computeCapacity(s1, DEFAULT_SHIFT_CAPACITY.s1),
+    s2: computeCapacity(s2, DEFAULT_SHIFT_CAPACITY.s2),
+  }
+
+  // S1 overtime mismatch detection (business rule: 200 min accepted, DB has 9 min)
+  if (s1 && s1.maxOvertimeMinutes !== undefined && s1.maxOvertimeMinutes !== 200) {
+    warnings.push(
+      `SHIFT_CONFIG_MISMATCH: S1 maxOvertimeMinutes in DB is ${s1.maxOvertimeMinutes} min, ` +
+      `but Q-02 accepted value is 200 min. This will cause capacity mismatch.`
+    )
+  }
+
+  // Validate active shifts
+  if (!activeShift.s1Active && !activeShift.s2Active) {
+    warnings.push('NO_ACTIVE_SHIFT: neither S1 nor S2 is active in ShiftConfig')
+  }
+
+  return { activeShift, shiftCapacity, warnings }
 }
 
 /**
@@ -105,7 +160,14 @@ export async function calculatePlanProduction(
     throw new Error('Only draft plans can be calculated.')
   }
 
-  const activeShift = getActiveShift()
+  // Load shift configuration from DB
+  const { activeShift, shiftCapacity, warnings: configWarnings } = await getActiveShift()
+
+  // Load production calendar from AppSetting
+  const calendar = await loadProductionCalendar()
+  const calendarWarnings = calendar.source === 'default'
+    ? ['CALENDAR_SOURCE: using default calendar (Mon-Sat, no holidays). Configure production-calendar AppSetting for actual calendar.']
+    : []
 
   const planningLines: PlanningLineInput[] = plan.lines.map((line) => ({
     id: line.id,
@@ -123,9 +185,19 @@ export async function calculatePlanProduction(
 
   const { dailyAllocations, weeklySummary } = computePlanAllocations(planningLines, {
     activeShift,
-    workdays: [1, 2, 3, 4, 5, 6],
-    holidays: [],
+    shiftCapacity,
+    workdays: calendar.workdays,
+    holidays: calendar.holidays,
+    workingOverrides: calendar.workingOverrides,
   })
+
+  // Prepend config warnings to all daily allocations
+  if (configWarnings.length > 0 || calendarWarnings.length > 0) {
+    const allWarnings = [...configWarnings, ...calendarWarnings]
+    for (const alloc of dailyAllocations) {
+      alloc.warnings = [...allWarnings, ...alloc.warnings]
+    }
+  }
 
   return { plan, dailyAllocations, weeklySummary }
 }

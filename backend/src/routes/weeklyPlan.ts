@@ -19,28 +19,19 @@ import {
   DuplicateAllocationError,
   type DailyAllocation,
 } from '../services/productionPlanning.service.js'
+import { loadProductionCalendar } from '../lib/productionCalendar.js'
 
 const router = Router()
 
 router.use(authenticate)
 
-function toPlanCalendar(appSetting: { workdays: number[]; holidays: string[] }): PlanCalendar {
-  return {
-    workdays: Array.isArray(appSetting.workdays) ? appSetting.workdays : [1, 2, 3, 4, 5, 6],
-    holidays: Array.isArray(appSetting.holidays) ? appSetting.holidays : [],
-  }
-}
-
 async function getCalendar(): Promise<PlanCalendar> {
-  const setting = await prisma.appSetting.findUnique({ where: { key: 'production-calendar' } })
-  if (!setting || typeof setting.value !== 'object' || setting.value === null) {
-    return { workdays: [1, 2, 3, 4, 5, 6], holidays: [] }
+  const calendar = await loadProductionCalendar()
+  return {
+    workdays: calendar.workdays,
+    holidays: calendar.holidays,
+    workingOverrides: calendar.workingOverrides,
   }
-  const value = setting.value as Record<string, unknown>
-  return toPlanCalendar({
-    workdays: Array.isArray(value.workdays) ? value.workdays as number[] : [1, 2, 3, 4, 5, 6],
-    holidays: Array.isArray(value.holidays) ? value.holidays as string[] : [],
-  })
 }
 
 function generatePlanNumber(): string {
@@ -360,9 +351,25 @@ router.post('/:id/calculate', requireRole('admin'), async (req: AuthenticatedReq
     // Stage 4 result is never operational-ready while documented blockers are
     // open (A-02 buffer, A-06 offset, A-08 efficiency, actual calendar,
     // ShiftConfig S1 overtime, actual cycle times) or master data is missing.
+    const hasCycleTimeMissing = dailyAllocations.some((a) => a.masterDataIssues.length > 0)
+    const hasConfigWarnings = dailyAllocations.some((a) => a.warnings.length > 0)
+    const hasShiftConfigMismatch = dailyAllocations.some((a) =>
+      a.warnings.some((w) => w.includes('SHIFT_CONFIG_MISMATCH'))
+    )
+    const usingDefaultCalendar = dailyAllocations.some((a) =>
+      a.warnings.some((w) => w.includes('CALENDAR_SOURCE'))
+    )
+    const hasNoActiveShift = dailyAllocations.some((a) =>
+      a.warnings.some((w) => w.includes('NO_ACTIVE_SHIFT'))
+    )
+
     const operationalReady =
       weeklySummary.daysWithMasterDataMissing === 0 &&
-      dailyAllocations.every((a) => a.masterDataIssues.length === 0)
+      !hasCycleTimeMissing &&
+      !hasConfigWarnings &&
+      !hasShiftConfigMismatch &&
+      !usingDefaultCalendar &&
+      !hasNoActiveShift
 
     res.json({
       operationalReady,

@@ -62,3 +62,23 @@ export function cleanupBackups() {
 export function downloadBackup(file: string) {
   return downloadFile(`/settings/backups/${encodeURIComponent(file)}/download`, file)
 }
+
+export interface ProductionCalendarConfig {
+  workdays: number[]
+  holidays: string[]
+  collectiveLeave?: string[]
+  workingOverrides?: string[]
+}
+
+export interface ProductionCalendarSource extends ProductionCalendarConfig {
+  source: 'default' | 'configured'
+  configuredAt?: string
+}
+
+export function getProductionCalendar() {
+  return api.get<ProductionCalendarSource>('/settings/production-calendar')
+}
+
+export function saveProductionCalendar(calendar: ProductionCalendarConfig) {
+  return api.put<ProductionCalendarSource>('/settings/production-calendar', { value: calendar })
+}

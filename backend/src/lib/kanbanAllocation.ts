@@ -14,6 +14,8 @@ import {
   SHIFT_CAPACITY_S2,
   calculateShiftBalance,
   calculateSpares,
+  ShiftCapacity,
+  DEFAULT_SHIFT_CAPACITY,
 } from './productionPlanningCore.js'
 
 const MAX_DP_UNITS = 200
@@ -189,12 +191,12 @@ function phaseCost({
   const s2Minutes = (totalSeconds - s1Seconds) / 60
 
   if (phase === 'normal') {
-    // |(480 - s1) - (420 - s2)| = balanced normal spare
+    // |(normalS1 - s1) - (normalS2 - s2)| = balanced normal spare
     return Math.abs((capS1Minutes - s1Minutes) - (capS2Minutes - s2Minutes))
   }
 
   if (phase === 'overtime') {
-    // Overtime spare balance: |(680 - s1) - (570 - s2)|
+    // Overtime spare balance: |(maxS1 - s1) - (maxS2 - s2)|
     return Math.abs((capS1Minutes - s1Minutes) - (capS2Minutes - s2Minutes))
   }
 
@@ -219,6 +221,7 @@ function allocateKanbanToShiftsDP({
   capS2Minutes,
   phase,
   totalMinutes,
+  capacity = DEFAULT_SHIFT_CAPACITY,
 }: {
   units: KanbanUnit[]
   targetS1Minutes: number
@@ -227,6 +230,7 @@ function allocateKanbanToShiftsDP({
   capS2Minutes: number
   phase: 'normal' | 'overtime'
   totalMinutes: number
+  capacity?: { s1: ShiftCapacity; s2: ShiftCapacity }
 }): {
   s1Units: KanbanUnit[]
   s2Units: KanbanUnit[]
@@ -285,8 +289,8 @@ function allocateKanbanToShiftsDP({
 
     const s1Minutes = s / 60
     const s2Minutes = s2Seconds / 60
-    const overtimeUsed = Math.max(0, s1Minutes - 480) + Math.max(0, s2Minutes - 420)
-    const s1Spare = (capS1Minutes - s1Minutes) + Math.max(0, 200 - Math.max(0, s1Minutes - 480))
+    const overtimeUsed = Math.max(0, s1Minutes - capacity.s1.normal) + Math.max(0, s2Minutes - capacity.s2.normal)
+    const s1Spare = (capS1Minutes - s1Minutes) + Math.max(0, capacity.s1.overtime - Math.max(0, s1Minutes - capacity.s1.normal))
 
     const better =
       bestCost === null ||
@@ -343,14 +347,15 @@ function allocateKanbanToShiftsDP({
  */
 function buildShiftAllocation(
   shift: 1 | 2,
-  units: KanbanUnit[]
+  units: KanbanUnit[],
+  capacity: { s1: ShiftCapacity; s2: ShiftCapacity } = DEFAULT_SHIFT_CAPACITY
 ): ShiftAllocation {
-  const capacity = shift === 1 ? SHIFT_CAPACITY_S1 : SHIFT_CAPACITY_S2
+  const cap = shift === 1 ? capacity.s1 : capacity.s2
   const totalSeconds = units.reduce((sum, u) => sum + u.durationSeconds, 0)
   const totalMinutes = totalSeconds / 60
 
-  const normalMinutes = Math.min(totalMinutes, capacity.NORMAL)
-  const overtimeMinutes = Math.max(0, totalMinutes - capacity.NORMAL)
+  const normalMinutes = Math.min(totalMinutes, cap.normal)
+  const overtimeMinutes = Math.max(0, totalMinutes - cap.normal)
 
   return {
     shift,
@@ -359,9 +364,9 @@ function buildShiftAllocation(
     totalMinutes,
     normalMinutes,
     overtimeMinutes,
-    normalSpareMinutes: Math.max(0, capacity.NORMAL - normalMinutes),
-    overtimeSpareMinutes: Math.max(0, capacity.OVERTIME - overtimeMinutes),
-    totalSpareMinutes: Math.max(0, capacity.MAX - totalMinutes),
+    normalSpareMinutes: Math.max(0, cap.normal - normalMinutes),
+    overtimeSpareMinutes: Math.max(0, cap.overtime - overtimeMinutes),
+    totalSpareMinutes: Math.max(0, cap.max - totalMinutes),
   }
 }
 
@@ -376,11 +381,13 @@ export function allocateDayToShifts({
   totalMinutes,
   phase,
   activeShift,
+  capacity = DEFAULT_SHIFT_CAPACITY,
 }: {
   units: KanbanUnit[]
   totalMinutes: number
   phase: 'normal' | 'overtime' | 'overload'
   activeShift: ActiveShiftConfig
+  capacity?: { s1: ShiftCapacity; s2: ShiftCapacity }
 }): {
   s1Units: KanbanUnit[]
   s2Units: KanbanUnit[]
@@ -406,10 +413,10 @@ export function allocateDayToShifts({
 
   if (!activeShift.s1Active) {
     // Only S2 active: all to S2
-    const s2Alloc = buildShiftAllocation(2, units)
-    const overload = Math.max(0, totalMinutes - SHIFT_CAPACITY_S2.MAX)
+    const s2Alloc = buildShiftAllocation(2, units, capacity)
+    const overload = Math.max(0, totalMinutes - capacity.s2.max)
     if (overload > 0) {
-      warnings.push(`OVERLOAD: S2 only, ${overload} minutes exceeds S2 max ${SHIFT_CAPACITY_S2.MAX}`)
+      warnings.push(`OVERLOAD: S2 only, ${overload} minutes exceeds S2 max ${capacity.s2.max}`)
     }
     return {
       s1Units: [],
@@ -423,10 +430,10 @@ export function allocateDayToShifts({
 
   if (!activeShift.s2Active) {
     // Only S1 active: all to S1
-    const s1Alloc = buildShiftAllocation(1, units)
-    const overload = Math.max(0, totalMinutes - SHIFT_CAPACITY_S1.MAX)
+    const s1Alloc = buildShiftAllocation(1, units, capacity)
+    const overload = Math.max(0, totalMinutes - capacity.s1.max)
     if (overload > 0) {
-      warnings.push(`OVERLOAD: S1 only, ${overload} minutes exceeds S1 max ${SHIFT_CAPACITY_S1.MAX}`)
+      warnings.push(`OVERLOAD: S1 only, ${overload} minutes exceeds S1 max ${capacity.s1.max}`)
     }
     return {
       s1Units: units,
@@ -439,19 +446,19 @@ export function allocateDayToShifts({
   }
 
   // Both shifts active
-  const balance = calculateShiftBalance(totalMinutes)
+  const balance = calculateShiftBalance(totalMinutes, capacity)
 
   let capS1Minutes: number, capS2Minutes: number
   let dpPhase: 'normal' | 'overtime'
 
   if (phase === 'normal') {
-    capS1Minutes = SHIFT_CAPACITY_S1.NORMAL // 480
-    capS2Minutes = SHIFT_CAPACITY_S2.NORMAL // 420
+    capS1Minutes = capacity.s1.normal
+    capS2Minutes = capacity.s2.normal
     dpPhase = 'normal'
   } else {
     // Overtime or overload: both shifts at max capacity
-    capS1Minutes = SHIFT_CAPACITY_S1.MAX // 680
-    capS2Minutes = SHIFT_CAPACITY_S2.MAX // 570
+    capS1Minutes = capacity.s1.max
+    capS2Minutes = capacity.s2.max
     dpPhase = 'overtime'
   }
 
@@ -463,14 +470,15 @@ export function allocateDayToShifts({
     capS2Minutes,
     phase: dpPhase,
     totalMinutes,
+    capacity,
   })
 
   if (result === null) {
     // No feasible kanban combination: fall back to calculateShiftBalance
     // and mark KANBAN_FORCED_OVERTIME
     warnings.push('KANBAN_FORCED_OVERTIME: no feasible kanban combination for shift balance')
-    const s1Alloc = buildShiftAllocation(1, units)
-    const s2Alloc = buildShiftAllocation(2, [])
+    const s1Alloc = buildShiftAllocation(1, units, capacity)
+    const s2Alloc = buildShiftAllocation(2, [], capacity)
     return {
       s1Units: units,
       s2Units: [],
@@ -481,8 +489,8 @@ export function allocateDayToShifts({
     }
   }
 
-  const s1Alloc = buildShiftAllocation(1, result.s1Units)
-  const s2Alloc = buildShiftAllocation(2, result.s2Units)
+  const s1Alloc = buildShiftAllocation(1, result.s1Units, capacity)
+  const s2Alloc = buildShiftAllocation(2, result.s2Units, capacity)
 
   return {
     s1Units: result.s1Units,

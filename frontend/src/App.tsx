@@ -47,6 +47,7 @@ import { BackupPage } from './pages/settings/BackupPage'
 import { NotificationsPage } from './pages/settings/NotificationsPage'
 import { PreferencesPage } from './pages/settings/PreferencesPage'
 import { PrintingPage } from './pages/settings/PrintingPage'
+import { ProductionCalendarPage } from './pages/settings/ProductionCalendarPage'
 import { ProfilePage } from './pages/settings/ProfilePage'
 import { DevicesPage } from './pages/users/DevicesPage'
 import { RolesPermissionsPage } from './pages/users/RolesPermissionsPage'
@@ -118,6 +119,7 @@ export default function App() {
 
               <Route path="/settings/profile" element={<ProfilePage />} />
               <Route path="/settings/preferences" element={<PreferencesPage />} />
+              <Route path="/settings/production-calendar" element={<ProductionCalendarPage />} />
               <Route path="/settings/notifications" element={<NotificationsPage />} />
               <Route path="/settings/printing" element={<PrintingPage />} />
               <Route path="/settings/backup" element={<BackupPage />} />
