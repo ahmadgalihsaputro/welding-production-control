@@ -244,6 +244,344 @@ export class DuplicateAllocationError extends Error {
 }
 
 /**
+ * Approve a weekly production plan.
+ * 
+ * Rules:
+ * - Plan must be in 'draft' status
+ * - If hasOverload = true, approvalReason is REQUIRED (min 10 chars)
+ * - If hasOverload = false, approvalReason is OPTIONAL
+ * - Cannot approve if cycle time missing, shift config mismatch, calendar default, or no active shift
+ * - Sets approvedOverload = hasOverload (true when overload was approved)
+ */
+export async function approveWeeklyPlan(
+  planId: string,
+  userId: string,
+  userName: string,
+  reason: string | undefined
+): Promise<{
+  plan: Prisma.WeeklyProductionPlanGetPayload<{
+    include: { lines: { include: { days: true } } }
+  }>
+  approvedOverload: boolean
+}> {
+  return prisma.$transaction(async (tx) => {
+    const plan = await tx.weeklyProductionPlan.findUniqueOrThrow({
+      where: { id: planId },
+      include: { lines: { include: { days: true } } },
+    })
+
+    if (plan.status !== 'draft') {
+      throw new Error('Only draft plans can be approved.')
+    }
+
+    // Check for approval blockers by recalculating
+    const { activeShift, shiftCapacity, warnings: configWarnings } = await getActiveShift()
+    const calendar = await loadProductionCalendar()
+    const calendarWarnings = calendar.source === 'default'
+      ? ['CALENDAR_SOURCE: using default calendar (Mon-Sat, no holidays). Configure production-calendar AppSetting for actual calendar.']
+      : []
+
+    const planningLines: PlanningLineInput[] = plan.lines.map((line) => ({
+      id: line.id,
+      partNumber: line.partNumber,
+      customerCollectQty: line.customerCollectQty,
+      qtyPerKanban: line.qtyPerKanban,
+      cycleTimeSeconds: line.part.cycleTime ?? null,
+      days: line.days.map((day) => ({
+        id: day.id,
+        lineId: day.lineId,
+        collectDate: day.collectDate.toISOString().slice(0, 10),
+        customerCollectQty: day.customerCollectQty,
+      })),
+    }))
+
+    const { dailyAllocations } = computePlanAllocations(planningLines, {
+      activeShift,
+      shiftCapacity,
+      workdays: calendar.workdays,
+      holidays: calendar.holidays,
+      workingOverrides: calendar.workingOverrides,
+    })
+
+    // Prepend config/calendar warnings
+    if (configWarnings.length > 0 || calendarWarnings.length > 0) {
+      const allWarnings = [...configWarnings, ...calendarWarnings]
+      for (const alloc of dailyAllocations) {
+        alloc.warnings = [...allWarnings, ...alloc.warnings]
+      }
+    }
+
+    // Check for blockers
+    const hasCycleTimeMissing = dailyAllocations.some((a) => a.masterDataIssues.length > 0)
+    const hasConfigWarnings = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('SHIFT_CONFIG_MISMATCH')))
+    const usingDefaultCalendar = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('CALENDAR_SOURCE')))
+    const hasNoActiveShift = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('NO_ACTIVE_SHIFT')))
+
+    if (hasCycleTimeMissing || hasConfigWarnings || usingDefaultCalendar || hasNoActiveShift) {
+      const blockers: string[] = []
+      if (hasCycleTimeMissing) blockers.push('CYCLE_TIME_MISSING')
+      if (hasConfigWarnings) blockers.push('SHIFT_CONFIG_MISMATCH')
+      if (usingDefaultCalendar) blockers.push('CALENDAR_SOURCE: default calendar')
+      if (hasNoActiveShift) blockers.push('NO_ACTIVE_SHIFT')
+      throw new Error(`Approval blocked: ${blockers.join(', ')}.`)
+    }
+
+    // Validate reason for overload
+    const hasOverload = dailyAllocations.some((a) => a.allocationStatus === 'OVERLOAD')
+    if (hasOverload && (!reason || reason.trim().length < 10)) {
+      throw new Error('Approval reason required for overload plans (minimum 10 characters).')
+    }
+
+    const approvedOverload = hasOverload
+
+    const updated = await tx.weeklyProductionPlan.update({
+      where: { id: planId },
+      data: {
+        status: 'approved',
+        approvedById: userId,
+        approvedByName: userName,
+        approvedAt: new Date(),
+        approvalReason: reason?.trim() || null,
+        approvedOverload,
+      },
+      include: { lines: { include: { days: true } } },
+    })
+
+    // Audit log
+    await tx.auditLog.create({
+      data: {
+        title: 'Weekly Production Plan approved',
+        detail: `${updated.planNumber} · ${userName} · ${hasOverload ? 'Overload approved for release' : 'Normal plan approved'}`,
+        type: 'plan',
+        line: updated.planNumber,
+      },
+    })
+
+    return { plan: updated, approvedOverload }
+  })
+}
+
+/**
+ * Release approved plan to QueueItems.
+ * 
+ * Rules:
+ * - Plan must be 'approved'
+ * - If hasOverload and approvedOverload = true, only days with allocationStatus !== 'OVERLOAD' can release
+ * - Release quantity = plannedQtyPcs (backlog is stored separately per PQ-01 Opsi C)
+ * - Backlog preserved (NOT added to queue)
+ * - One QueueItem per kanban unit (per A-04)
+ * - Idempotent via releaseKey batch ID
+ */
+export async function releasePlanToQueue(
+  planId: string,
+  userId: string,
+  userName: string,
+  releaseReason: string,
+  batchId?: string
+): Promise<{
+  releasedDays: number
+  createdQueueItems: number
+  releaseBatch: string
+  details: Array<{
+    dayId: string
+    partNumber: string
+    collectDate: string
+    productionDate: string
+    plannedQtyPcs: number
+    backlogPcs: number
+    releasedQty: number
+    status: 'success' | 'no-release-needed' | 'blocked-overload'
+  }>
+}> {
+  return prisma.$transaction(async (tx) => {
+    const plan = await tx.weeklyProductionPlan.findUniqueOrThrow({
+      where: { id: planId },
+      include: {
+        lines: {
+          include: {
+            days: true,
+            part: { select: { partNumber: true, line: true, type: true, packaging: true, cycleTime: true } },
+          },
+        },
+      },
+    })
+
+    if (plan.status !== 'approved') {
+      throw new Error('Plan must be approved before release.')
+    }
+
+    // Check if already released with this batch
+    const releaseBatch = batchId ?? `REL-${Date.now()}`
+    const existingRelease = await tx.weeklyProductionPlanDay.findFirst({
+      where: { releaseKey: releaseBatch, line: { planId } },
+    })
+    if (existingRelease) {
+      // Already released with this batch - return existing info
+      const days = await tx.weeklyProductionPlanDay.findMany({
+        where: { releaseKey: releaseBatch, line: { planId } },
+        include: { line: { select: { partNumber: true } } },
+      })
+      return {
+        releasedDays: days.length,
+        createdQueueItems: 0,
+        releaseBatch,
+        details: days.map((d) => ({
+          dayId: d.id,
+          partNumber: d.line.partNumber,
+          collectDate: d.collectDate.toISOString().slice(0, 10),
+          productionDate: d.productionDate?.toISOString().slice(0, 10) ?? d.collectDate.toISOString().slice(0, 10),
+          plannedQtyPcs: d.plannedQtyPcs ?? 0,
+          backlogPcs: d.backlogPcs ?? 0,
+          releasedQty: 0,
+          status: 'success' as const,
+        })),
+      }
+    }
+
+    // Get days to release
+    const days = await tx.weeklyProductionPlanDay.findMany({
+      where: { line: { planId }, releaseKey: null },
+      include: { line: { select: { partNumber: true, line: true, type: true, packaging: true, cycleTime: true } } },
+      orderBy: [{ collectDate: 'asc' }, { lineId: 'asc' }],
+    })
+
+    if (days.length === 0) {
+      return { releasedDays: 0, createdQueueItems: 0, releaseBatch, details: [] }
+    }
+
+    const hasOverload = plan.hasOverload
+    const approvedOverload = plan.approvedOverload === true
+
+    let createdQueueItems = 0
+    const details: Array<{
+      dayId: string
+      partNumber: string
+      collectDate: string
+      productionDate: string
+      plannedQtyPcs: number
+      backlogPcs: number
+      releasedQty: number
+      status: 'success' | 'no-release-needed' | 'blocked-overload'
+    }> = []
+
+    for (const day of days) {
+      const plannedQty = day.plannedQtyPcs ?? 0
+      const backlog = day.backlogPcs ?? 0
+      const releaseQty = plannedQty
+      const productionDate = day.productionDate?.toISOString().slice(0, 10) ?? day.collectDate.toISOString().slice(0, 10)
+      const targetShift = day.targetShift ?? 1
+
+      // Check if overload day and overload not approved
+      const isOverloadDay = day.allocationStatus === 'OVERLOAD'
+      if (isOverloadDay && hasOverload && !approvedOverload) {
+        details.push({
+          dayId: day.id,
+          partNumber: day.line.partNumber,
+          collectDate: day.collectDate.toISOString().slice(0, 10),
+          productionDate,
+          plannedQtyPcs: plannedQty,
+          backlogPcs: backlog,
+          releasedQty: 0,
+          status: 'blocked-overload',
+        })
+        continue
+      }
+
+      if (releaseQty === 0) {
+        // No items to release, but mark day as released
+        await tx.weeklyProductionPlanDay.update({
+          where: { id: day.id },
+          data: { releaseKey: releaseBatch, releasedAt: new Date() },
+        })
+        details.push({
+          dayId: day.id,
+          partNumber: day.line.partNumber,
+          collectDate: day.collectDate.toISOString().slice(0, 10),
+          productionDate,
+          plannedQtyPcs: plannedQty,
+          backlogPcs: backlog,
+          releasedQty: 0,
+          status: 'no-release-needed',
+        })
+        continue
+      }
+
+      // Create QueueItems - one per kanban unit (per A-04)
+      // Calculate number of kanbans = ceil(releaseQty / qtyPerKanban)
+      const qtyPerKanban = day.line.packaging ?? 1
+      const numKanbans = Math.ceil(releaseQty / qtyPerKanban)
+
+      // Find max queue no for this line/shift/date to continue sequence
+      const existingQueueItems = await tx.queueItem.count({
+        where: { line: day.line.line, targetShift },
+      })
+      let queueNo = existingQueueItems + 1
+
+      for (let i = 0; i < numKanbans; i++) {
+        const kanbanQty = Math.min(qtyPerKanban, releaseQty - i * qtyPerKanban)
+        
+        // Generate kanban code
+        const kanbanCode = `${day.line.partNumber}-${day.line.type}-${productionDate}-S${targetShift}-${queueNo.toString().padStart(4, '0')}`
+
+        await tx.queueItem.create({
+          data: {
+            no: queueNo,
+            partNumber: day.line.partNumber,
+            model: day.line.type, // Note: using type as model field
+            type: day.line.type === 'Assy' ? 'Assy' : 'Sub_Assy',
+            line: day.line.line,
+            process: day.line.type,
+            targetShift,
+            kanban: kanbanCode,
+            taken: kanbanQty,
+            status: 'waiting',
+            priority: 'normal',
+            collectDate: new Date(`${productionDate}T00:00:00.000Z`),
+            planStatus: 'planned',
+            time: new Date().toTimeString().slice(0, 5),
+          },
+        })
+        queueNo++
+        createdQueueItems++
+      }
+
+      await tx.weeklyProductionPlanDay.update({
+        where: { id: day.id },
+        data: { releaseKey: releaseBatch, releasedAt: new Date() },
+      })
+
+      details.push({
+        dayId: day.id,
+        partNumber: day.line.partNumber,
+        collectDate: day.collectDate.toISOString().slice(0, 10),
+        productionDate,
+        plannedQtyPcs: plannedQty,
+        backlogPcs: backlog,
+        releasedQty: releaseQty,
+        status: 'success',
+      })
+    }
+
+    // Audit log
+    await tx.auditLog.create({
+      data: {
+        title: 'Production items released from weekly plan',
+        detail: `${plan.planNumber} · Batch ${releaseBatch} · ${createdQueueItems} items released`,
+        type: 'plan',
+        line: plan.planNumber,
+      },
+    })
+
+    return {
+      releasedDays: details.filter((d) => d.status === 'success').length,
+      createdQueueItems,
+      releaseBatch,
+      details,
+    }
+  })
+}
+
+/**
  * Persist production allocation results to the database.
  *
  * Runs in a single transaction: either every day row of the plan is updated

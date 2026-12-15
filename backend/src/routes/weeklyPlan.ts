@@ -18,6 +18,8 @@ import {
   persistProductionAllocation,
   DuplicateAllocationError,
   type DailyAllocation,
+  approveWeeklyPlan,
+  releasePlanToQueue,
 } from '../services/productionPlanning.service.js'
 import { loadProductionCalendar } from '../lib/productionCalendar.js'
 
@@ -505,6 +507,83 @@ router.post('/:id/cancel', requireRole('admin'), async (req: AuthenticatedReques
 
     res.json(updated)
   } catch (error) {
+    next(error)
+  }
+})
+
+const approveSchema = z.object({
+  reason: z.string().min(10).max(500).optional(),
+})
+
+router.post('/:id/approve', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const body = approveSchema.parse(req.body)
+    const planId = String(req.params.id)
+
+    const { plan, approvedOverload } = await approveWeeklyPlan(
+      planId,
+      req.user!.id,
+      req.user!.name,
+      body.reason
+    )
+
+    res.json({
+      ok: true,
+      plan: {
+        id: plan.id,
+        planNumber: plan.planNumber,
+        status: plan.status,
+        approvedByName: plan.approvedByName,
+        approvedAt: plan.approvedAt?.toISOString(),
+        approvalReason: plan.approvalReason,
+        hasOverload: plan.hasOverload,
+        approvedOverload,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Error) {
+      if (error.message.includes('Only draft plans can be approved')) {
+        return res.status(400).json({ message: error.message })
+      }
+      if (error.message.includes('Approval reason required')) {
+        return res.status(400).json({ message: error.message })
+      }
+      if (error.message.includes('Approval blocked')) {
+        return res.status(400).json({ message: error.message })
+      }
+    }
+    next(error)
+  }
+})
+
+const releaseSchema = z.object({
+  releaseReason: z.string().min(5).max(200),
+  queuePrefix: z.string().optional(),
+})
+
+router.post('/:id/release', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const body = releaseSchema.parse(req.body)
+    const planId = String(req.params.id)
+
+    const result = await releasePlanToQueue(
+      planId,
+      req.user!.id,
+      req.user!.name,
+      body.releaseReason,
+      body.queuePrefix
+    )
+
+    res.json({
+      ok: true,
+      ...result,
+    })
+  } catch (error) {
+    if (error instanceof Error) {
+      if (error.message.includes('Plan must be approved before release')) {
+        return res.status(403).json({ message: error.message })
+      }
+    }
     next(error)
   }
 })

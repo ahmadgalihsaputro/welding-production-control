@@ -258,6 +258,12 @@ model WeeklyProductionPlan {
   /// Stage 4: true when any day has overload/backlog
   hasOverload        Boolean   @default(false)
   status             String    @default("draft")
+  /// Stage 4 approval fields
+  approvedById       String?
+  approvedByName     String?
+  approvedAt         DateTime?
+  approvalReason     String?
+  approvedOverload   Boolean?
   previousRevisionId String?   @unique
   previousRevision   WeeklyProductionPlan? @relation("PlanRevision", fields: [previousRevisionId], references: [id], onDelete: Restrict)
   nextRevision       WeeklyProductionPlan? @relation("PlanRevision")
@@ -275,6 +281,7 @@ model WeeklyProductionPlan {
   @@unique([planNumber, revision])
   @@index([status])
   @@index([periodStart])
+  @@index([approvedById])
 }
 
 model WeeklyProductionPlanLine {

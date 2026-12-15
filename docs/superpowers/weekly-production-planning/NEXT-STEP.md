@@ -278,6 +278,53 @@ Laporan regresi akhir: [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRES
 3. Collect workflow transition (Stage 7 roadmap) belum dimulai.
 4. Uji HTTP 409 dan alur persist lewat route backend end-to-end **selesai** (2026-12-15): `stage4PersistHttp.test.ts` 10/10 di `wpc_test_20261212`, 409 diterima via request route asli. Rincian: [STAGE4-HTTP-E2E-VERIFICATION.md](./STAGE4-HTTP-E2E-VERIFICATION.md).
 
+### Konfigurasi kalender produksi (2026-12-15)
+
+Rencana konfigurasi Stage 4 dieksekusi sebagian; laporan verifikasi:
+[STAGE4-CALENDAR-READINESS-VERIFICATION.md](./STAGE4-CALENDAR-READINESS-VERIFICATION.md).
+
+1. **Cycle time 5 part Assy terisi di produksi `wpc`, nilai PROVISIONAL**:
+   5220AU50=57s, 5220BA42=62s, 75110B000P=68s, 75110C000P=74s, 75114W000P=81s.
+   Verifikasi read-only 5/5 PASS, 0 extra part dengan cycleTime. Skrip:
+   `backend/src/verify-cycle-times-readonly.mjs`.
+2. **ProductionCalendar mendukung workingOverrides**: `PlanCalendar` interface,
+   `collectDatesInPeriod()` (precedence override > holiday > workday >
+   non-workday), dan `getCalendar()` di route weeklyPlan mengembalikan
+   workingOverrides. Tidak ada migration.
+3. **UI kalender `/settings/production-calendar` editable Admin**: bug logika
+   terbalik dikoreksi, `toggleWorkingOverride()` dan `addWorkingOverride()`
+   ditambahkan, tombol "Tambah working override" fungsional, DataTable dengan
+   tombol hapus. Typecheck backend + frontend lulus.
+   **Browser QA Kalender Produksi (2026-12-15)**: 10/10 skenario lulus
+   (akses Admin, pembatasan non-Admin, toggle/tambah/hapus override, simpan/muat ulang,
+   cuti bersama, prioritas tanggal, kalkulasi preview, responsive desktop/mobile),
+   laporan di [STAGE4-CALENDAR-BROWSER-QA.md](./STAGE4-CALENDAR-BROWSER-QA.md).
+4. **A-02 (buffer 4 jam), A-06 (offset tanggal), A-08 (efisiensi 85%) tetap
+   menunggu keputusan bisnis.** Cycle time PROVISIONAL dipakai mentah tanpa
+   faktor 85%. Gate `STAGE4_PERSIST_ACTIVATED = false` tetap. Tanpa commit/push.
+
+### Audit integrasi konfigurasi sumber (2026-12-15)
+
+Audit source-of-truth untuk Stage 4:
+
+1. **Production Calendar** — `calculatePlanProduction()` menggunakan hardcoded
+   `workdays: [1,2,3,4,5,6]` dan `holidays: []` (lines 126-128). Tidak memanggil
+   `loadProductionCalendar()`. Impact: working overrides tidak dipakai, kalender
+   yang dikonfigurasi di UI tidak berpengaruh pada hasil planning.
+2. **Shift Capacity** — `SHIFT_CAPACITY_S1/S2` dihardcode (480/200/680, 420/150/570).
+   Tidak dibaca dari `ShiftConfig.workHours` atau `maxOvertimeMinutes`. Impact:
+   perubahan jam kerja/operator tidak tercermin perencanaan.
+3. **Active Shift** — `getActiveShift()` mengembalikan `{s1Active: true, s2Active: true}`
+   selalu. Tidak membaca `ShiftConfig.active`. Impact: tidak ada cara menonaktifkan
+   satu shift.
+4. **Operational Ready** — hanya mengecek `masterDataIssues`. Tidak mengecek
+   apakah kalender/shift sudah dikonfigurasi. Laporan lengkap:
+   [STAGE4-CONFIGURATION-INTEGRATION-AUDIT.md](./STAGE4-CONFIGURATION-INTEGRATION-AUDIT.md).
+
+**Temuan utama:** Semua perhitungan kapasitas (kalender, shift, overtime) tidak
+menggunakan database sumber kebenaran. Perbaikan diperlukan sebelum Stage 4
+bisa operasional.
+
 Catatan retensi: tab Data Tersimpan sudah berisi data persisted nyata; tidak ada
 aksi persist, approval, atau release yang aktif.
 
