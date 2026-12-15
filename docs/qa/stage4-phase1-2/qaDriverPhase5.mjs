@@ -2,10 +2,11 @@
 // Drives headless Edge against the Vite dev server with the mock API.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const CDP = 'http://127.0.0.1:9333'
 const APP = 'http://localhost:5174'
-const OUT = resolve('docs/qa/stage4-phase1-2/screenshots')
+const OUT = resolve(fileURLToPath(new URL('.', import.meta.url)), 'screenshots')
 mkdirSync(OUT, { recursive: true })
 
 const list = await (await fetch(`${CDP}/json/list`)).json()
@@ -131,6 +132,7 @@ await waitFor(`!![...document.querySelectorAll('button')].find((b) => b.textCont
 
 // 1. Switch to Data Tersimpan tab.
 await clickByTab('Data Tersimpan')
+await waitFor(`document.body.innerText.includes('Alokasi tersimpan')`, 'saved badge', 10000)
 await sleep(300)
 await shot('23-saved-desktop')
 

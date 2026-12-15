@@ -21,7 +21,7 @@
       "detail": ""
     },
     {
-      "name": "detail shell shows 4 tabs",
+      "name": "detail shell shows 6 tabs",
       "ok": true,
       "detail": ""
     },
@@ -191,12 +191,7 @@
       "detail": ""
     },
     {
-      "name": "saved-data tab lists plan lines",
-      "ok": true,
-      "detail": ""
-    },
-    {
-      "name": "saved-data tab dates render date-only",
+      "name": "saved-data tab shows empty state for unsaved plan",
       "ok": true,
       "detail": ""
     },
@@ -236,7 +231,7 @@
       "detail": ""
     }
   ],
-  "passed": 47,
+  "passed": 46,
   "failed": [],
   "consoleErrors": [],
   "failedRequests": [

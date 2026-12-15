@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Layers, PackageX, RefreshCw, Save } from 'lucide-react'
+import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
@@ -14,6 +14,12 @@ import { dailyGroupTotals, planDayDemand } from '../../lib/dailyAllocationView'
 import { backlogRows, partShiftTotals, shiftRows } from '../../lib/partShiftView'
 import { savedDayRows, savedPlanTotals } from '../../lib/savedPlanView'
 import {
+  getOverloadInfo,
+  getReleaseInfo,
+  getApprovalReleaseDisabledReasons,
+  hasOverload,
+} from '../../lib/approvalReleaseView'
+import {
   calculateWeeklyPlan,
   describePersistError,
   getWeeklyPlan,
@@ -28,6 +34,8 @@ const TAB_ITEMS = [
   { value: 'harian', label: 'Alokasi Harian' },
   { value: 'part', label: 'Alokasi Part & Shift' },
   { value: 'tersimpan', label: 'Data Tersimpan' },
+  { value: 'persetujuan', label: 'Persetujuan Overload' },
+  { value: 'rilis', label: 'Rilis Produksi' },
 ]
 
 const statusTone: Record<AllocationStatus, Tone> = {
@@ -752,6 +760,194 @@ export function WeeklyPlanDetailPage() {
           </section>
         )
       })()}
+
+      {activeTab === 'persetujuan' && (
+        <section className="card" style={{ display: 'grid', gap: 16 }}>
+          {!result && (
+            <Callout tone="info" title="Belum dihitung">
+              Jalankan kalkulasi preview terlebih dahulu di tab Ringkasan Kalkulasi.
+            </Callout>
+          )}
+          {result && !result.operationalReady && (
+            <Callout tone="warning" title="Stage 4 belum siap operasional">
+              Hasil kalkulasi belum dapat disetujui karena master data atau konfigurasi belum lengkap.
+            </Callout>
+          )}
+          {result && result.operationalReady && (
+            <Callout tone="info" title="Master data lengkap">
+              Semua hari memiliki master data lengkap. Keputusan bisnis A-02/A-06/A-08 masih menunggu,
+              jadi persetujuan belum dapat diterapkan.
+            </Callout>
+          )}
+          {hasOverload(result) && result && (
+            <Callout tone="warning" title="Overload terdeteksi">
+              <AlertTriangle size={13} /> {result.weeklySummary.daysWithOverload} hari melebihi kapasitas.
+              Total backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs.
+            </Callout>
+          )}
+          {!hasOverload(result) && result && (
+            <Callout tone="info" title="Tidak ada overload">
+              Semua hari berada dalam kapasitas. Tidak diperlukan persetujuan overload.
+            </Callout>
+          )}
+          <h3 style={{ margin: '0 0 8px' }}>Status Overload</h3>
+          {result && (
+            <div className="stat-grid">
+              <StatCard
+                label="Hari Overload"
+                value={formatNumber(result.weeklySummary.daysWithOverload)}
+                icon={AlertTriangle}
+                tone={result.weeklySummary.daysWithOverload > 0 ? 'red' : 'green'}
+              />
+              <StatCard
+                label="Total Backlog (pcs)"
+                value={formatNumber(result.weeklySummary.totalBacklogPcs)}
+                icon={PackageX}
+                tone={result.weeklySummary.totalBacklogPcs > 0 ? 'red' : 'green'}
+              />
+              <StatCard
+                label="Overload (menit)"
+                value={formatNumber(getOverloadInfo(result).totalOverloadMinutes)}
+                icon={Clock}
+                tone={getOverloadInfo(result).totalOverloadMinutes > 0 ? 'red' : 'green'}
+              />
+            </div>
+          )}
+          {hasOverload(result) && result && (
+            <div>
+              <h4 style={{ margin: '0 0 8px' }}>Detail Overload per Hari</h4>
+              <table className="data-table table-compact">
+                <thead>
+                  <tr>
+                    <th>Tanggal Produksi</th>
+                    <th className="num">Planned (pcs)</th>
+                    <th className="num">Backlog (pcs)</th>
+                    <th className="num">Overload (menit)</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {getOverloadInfo(result).allocationDetails.map((detail, key) => (
+                    <tr key={key}>
+                      <td>{detail.productionDate ? formatDateIndo(detail.productionDate) : '—'}</td>
+                      <td className="num">{formatNumber(detail.plannedQtyPcs)}</td>
+                      <td className="num">{formatNumber(detail.backlogPcs)}</td>
+                      <td className="num">{formatNumber(detail.overloadMinutes)}</td>
+                      <td>
+                        <Badge tone="danger">{detail.allocationStatus}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {result && (
+            <div>
+              <h4 style={{ margin: '0 0 8px' }}>Penjelasan</h4>
+              <p className="cell-sub" style={{ margin: 0 }}>
+                Keputusan A-05 mengizinkan Admin menyetujui overload dengan alasan eksplisit.
+                Endpoint persetujuan belum tersedia, sehingga tombol di bawah tetap disabled.
+              </p>
+            </div>
+          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+            <Button
+              variant="secondary"
+              leftIcon={<CheckCircle size={15} />}
+              disabled
+              title={getApprovalReleaseDisabledReasons(result).join('\n')}
+            >
+              Setujui Overload
+            </Button>
+            <span className="cell-sub">
+              {getApprovalReleaseDisabledReasons(result).slice(0, 1).join(', ')}
+            </span>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'rilis' && (
+        <section className="card" style={{ display: 'grid', gap: 16 }}>
+          {!result && (
+            <Callout tone="info" title="Belum dihitung">
+              Jalankan kalkulasi preview terlebih dahulu di tab Ringkasan Kalkulasi.
+            </Callout>
+          )}
+          {result && (() => {
+            const releaseInfo = getReleaseInfo(result)
+            return (
+            <>
+              <h3 style={{ margin: '0 0 8px' }}>Ringkasan Alokasi & Backlog</h3>
+              <div className="stat-grid">
+                <StatCard
+                  label="Total Demand (pcs)"
+                  value={formatNumber(releaseInfo.totalDemand)}
+                  icon={ClipboardList}
+                  tone="orange"
+                />
+                <StatCard
+                  label="Terallokasi (pcs)"
+                  value={formatNumber(releaseInfo.totalAllocated)}
+                  icon={Activity}
+                  tone="sky"
+                />
+                <StatCard
+                  label="Backlog (pcs)"
+                  value={formatNumber(releaseInfo.totalBacklog)}
+                  icon={PackageX}
+                  tone={releaseInfo.totalBacklog > 0 ? 'red' : 'green'}
+                />
+                <StatCard
+                  label="Overload (menit)"
+                  value={formatNumber(releaseInfo.totalOverload)}
+                  icon={AlertTriangle}
+                  tone={releaseInfo.totalOverload > 0 ? 'red' : 'green'}
+                />
+              </div>
+              {!result.operationalReady && (
+                <Callout tone="warning" title="Belum ready untuk rilis">
+                  Stage 4 belum dinyatakan siap operasional. Lengkapi master data dan konfigurasi
+                  produksi terlebih dahulu.
+                </Callout>
+              )}
+              {result.operationalReady && (
+                <Callout tone="info" title="Status rilis">
+                  Rencana belum dirilis. Endpoint rilis belum tersedia.
+                </Callout>
+              )}
+              <h4 style={{ margin: '0 0 8px' }}>Status</h4>
+              <div className="cell-stack">
+                <span className="cell-sub">
+                  <Badge tone={result.operationalReady ? 'neutral' : 'warning'}>
+                    {result.operationalReady ? 'Ready untuk Rilis' : 'Belum Ready'}
+                  </Badge>
+                </span>
+                <span className="cell-sub">
+                  Total yang teralokasi: {formatNumber(result.dailyAllocations.reduce((sum, a) => sum + a.lines.reduce((s, l) => s + l.plannedQtyPcs, 0), 0))} pcs
+                </span>
+                <span className="cell-sub">
+                  Backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+                <Button
+                  variant="secondary"
+                  leftIcon={<PlayCircle size={15} />}
+                  disabled
+                  title={getApprovalReleaseDisabledReasons(result).join('\n')}
+                >
+                  Rilis Produksi
+                </Button>
+                <span className="cell-sub">
+                  {getApprovalReleaseDisabledReasons(result).slice(0, 2).join(', ')}
+                </span>
+              </div>
+            </>
+            )
+          })()}
+        </section>
+      )}
 
       {plan?.status === 'cancelled' && (
         <Callout tone="danger" title="Rencana dibatalkan">

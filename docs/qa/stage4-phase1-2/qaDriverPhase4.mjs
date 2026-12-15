@@ -2,10 +2,11 @@
 // Drives headless Edge against the Vite dev server with the mock API.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const CDP = 'http://127.0.0.1:9333'
 const APP = 'http://localhost:5174'
-const OUT = resolve('docs/qa/stage4-phase1-2/screenshots')
+const OUT = resolve(fileURLToPath(new URL('.', import.meta.url)), 'screenshots')
 mkdirSync(OUT, { recursive: true })
 
 const list = await (await fetch(`${CDP}/json/list`)).json()
@@ -130,9 +131,15 @@ await goto(`${APP}/production/weekly-plan/plan-qa-1`)
 await waitFor(`!![...document.querySelectorAll('button')].find((b) => b.textContent.includes('Hitung (Preview)'))`, 'calculate button')
 await clickByText('Hitung (Preview)')
 await clickByText('Alokasi Part & Shift', '[role="tab"]')
-await sleep(300)
+let partLoadingSeen = false
+try {
+  await waitFor(`document.body.innerText.includes('Menghitung alokasi part & shift')`, 'part loading', 2000)
+  partLoadingSeen = true
+} catch {
+  partLoadingSeen = false
+}
 await shot('18-part-loading')
-check('part loading state visible during calculation', (await body()).includes('Menghitung alokasi part & shift'))
+check('part loading state visible during calculation', partLoadingSeen)
 
 // 2. Desktop part & shift allocation.
 await waitFor(`document.body.innerText.includes('Tanggal produksi')`, 'part result', 20000)

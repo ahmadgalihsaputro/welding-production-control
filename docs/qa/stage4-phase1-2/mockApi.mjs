@@ -25,6 +25,18 @@ const adminUser = {
   workAreas: [],
 }
 
+const leaderUser = {
+  ...adminUser,
+  id: 'qa-leader',
+  employeeId: 'QA-LEADER',
+  username: 'qa.leader',
+  name: 'QA Leader',
+  email: 'qa.leader@example.test',
+  role: 'leader',
+  roleLabel: 'Leader',
+  initials: 'QL',
+}
+
 const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
 
 function dayExtras(persisted = {}) {
@@ -179,6 +191,16 @@ const plans = {
   }),
   'plan-error': makePlan({ id: 'plan-error', planNumber: 'QA-WP-ERROR', withMissing: false }),
   'plan-empty': makePlan({ id: 'plan-empty', planNumber: 'QA-WP-EMPTY', withMissing: false }),
+  'plan-cancelled': makePlan({
+    id: 'plan-cancelled',
+    planNumber: 'QA-WP-CANCELLED',
+    status: 'cancelled',
+    planExtras: {
+      cancelReason: 'QA fixture pembatalan.',
+      cancelledAt: '2026-12-14T10:00:00.000Z',
+      cancelledByName: 'QA Admin',
+    },
+  }),
 }
 
 function lineFor(partNumber, dayIdx, planned, s1, s2, backlog, minutes, cycle, missing) {
@@ -291,7 +313,17 @@ function send(res, status, body, delay = 0) {
   }, delay)
 }
 
-const server = createServer((req, res) => {
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+    })
+    req.on('end', () => resolve(raw))
+  })
+}
+
+const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -305,9 +337,17 @@ const server = createServer((req, res) => {
   const path = url.pathname
 
   if (path === '/api/auth/login' && req.method === 'POST') {
-    return send(res, 200, { token: 'qa-token', user: adminUser })
+    const body = await readBody(req)
+    const isLeader = body.includes('qa.leader')
+    return send(res, 200, {
+      token: isLeader ? 'qa-leader-token' : 'qa-token',
+      user: isLeader ? leaderUser : adminUser,
+    })
   }
-  if (path === '/api/auth/me') return send(res, 200, adminUser)
+  if (path === '/api/auth/me') {
+    const bearer = String(req.headers.authorization ?? '')
+    return send(res, 200, bearer.includes('qa-leader-token') ? leaderUser : adminUser)
+  }
   if (path === '/api/auth/preferences') {
     return send(res, 200, { language: 'id', density: 'comfortable', reduceMotion: false, startPage: '/' })
   }
@@ -364,6 +404,8 @@ const server = createServer((req, res) => {
       }
       // Add hasOverload and productionStart/productionEnd for type accuracy
       const planQa1 = plans['plan-qa-1']
+      // Keep a visible loading window so the QA drivers can observe the
+      // calculating state deterministically.
       return send(res, 200, {
         ...calculateResponse(),
         plan: {
@@ -372,7 +414,7 @@ const server = createServer((req, res) => {
           productionStart: '2026-12-14',
           productionEnd: '2026-12-18',
         },
-      })
+      }, 600)
     }
     const plan = plans[id]
     if (!plan) return send(res, 404, { message: 'Weekly production plan not found.' })

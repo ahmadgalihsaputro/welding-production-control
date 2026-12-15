@@ -1,9 +1,7 @@
 # Stage 4 — Rencana Integrasi Production UI
 
-Tanggal: 2026-12-12 (desain), diperbarui 2026-12-14 (status implementasi)
-Status: **FASE 1–3 SELESAI** (termasuk browser QA mock 47/47 + 35/35), Fase 4–7 belum. Implementasi hanya frontend;
-backend, schema, migration, `.env`, dan database tidak diubah. Commit lokal
-`ae5ef95`, tanpa push. Demo tetap di port terpisah dengan guard
+Tanggal: 2026-12-12 (desain), diperbarui 2026-12-15 (regresi akhir)
+Status: **FASE 1-7 SELESAI** (browser QA mock 181/181, unit frontend 252/252, unit backend 280/280, typecheck + build lulus). Implementasi hanya frontend; backend, schema, migration, `.env`, dan database tidak diubah. Commit lokal terakhir `e0d78c9` untuk Fase 3-5; perubahan Fase 6-7 belum di-commit, tanpa push. Demo tetap di port terpisah dengan guard
 `WPC_STAGE4_DEMO=1`.
 
 Dasar desain:
@@ -302,11 +300,15 @@ Setiap fase kecil, teruji, dan tidak menyentuh backend:
    shift, pcs/kanban/menit per shift, backlog terpisah, ringkasan S1/S2/backlog,
    penjelasan kanban parsial, state loading/empty/error, responsif.
 5. **Tab Data Tersimpan** — **SELESAI 2026-12-14**: baca ulang plan, stat cards, tabel dengan kolom lengkap (part, tanggal produksi/collect, planned, S1/S2 menit, backlog, status, waktu simpan). Button Simpan/Timpa dinonaktifkan dengan tooltip gate `STAGE4_PERSIST_ACTIVATED = false`. Handler `handlePersist(overwrite)` siap: memakai `useConfirmation`, menangani 409 via `describePersistError`. Persistence UI disiapkan namun operasional ditahan.
-6. **Aksi visual nonaktif** — **BELUM**: tombol approval overload & release.
-7. **Uji & verifikasi** — **SEBAGIAN**: browser QA mock Fase 1–2 47/47,
-   Fase 3 35/35, Fase 4 31/31 check lulus (2026-12-14), frontend test 229/229,
-   typecheck, build lulus; role operator dan rencana cancelled belum diuji.
-   Bukti: [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md).
+6. **Aksi visual nonaktif** - **SELESAI 2026-12-14**: tab Persetujuan Overload &
+   Rilis Produksi, tombol selalu disabled dengan tooltip alasan.
+7. **Uji & verifikasi** - **SELESAI 2026-12-15**: browser QA mock Fase 1-2 46/46,
+   Fase 3 35/35, Fase 4 31/31, Fase 5 27/27, Fase 6-7 42/42 (total 181/181),
+   0 console error; frontend test 252/252, backend 280/280, typecheck, build lulus.
+   Cakupan baru: role non-Admin, rencana cancelled, state sebelum kalkulasi, dan
+   tidak ada request persist/overwrite/approval/release dari UI.
+   Bukti: [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md),
+   [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRESSION-REPORT.md).
 
 Hasil implementasi fase 1 & 2:
 
@@ -345,11 +347,11 @@ Hasil implementasi fase 4:
 ## 8. Skenario pengujian UI
 
 Status kolom: **L** = lulus otomatis (unit test), **B** = lulus browser QA
-dengan API mock (2026-12-14), **M** = belum diverifikasi.
+dengan API mock (diperbarui 2026-12-15), **M** = belum diverifikasi.
 
 | # | Skenario | Ekspektasi | Status |
 |---|---|---|---|
-| 1 | Buka detail plan draft | Tab tampil, banner "belum dihitung", tombol Hitung aktif (admin), disabled untuk non-admin | L + B (admin); non-admin M |
+| 1 | Buka detail plan draft | Tab tampil, banner "belum dihitung", tombol Hitung aktif (admin), tidak tersedia untuk non-admin | L + B (admin & non-Admin) |
 | 2 | Hitung plan dengan 5 part dummy & cycle time NULL | `MASTER_DATA_MISSING` di baris part terkait, banner operationalReady=false, link ke master cycle-time | B |
 | 3 | Hitung plan normal (demand kecil, semua teralokasi) | Backlog = 0 di semua hari; baris validasi `plannedQtyPcs = S1 + S2` hijau; `allocated + backlog = demand` hijau | L + B (invarian); hari normal belum diuji browser |
 | 4 | Hitung plan overload (demand besar) | Status hari `OVERLOAD`, kolom backlog > 0, `planned + backlog = demand` tetap hijau, banner overload tampil | L + B |
@@ -358,9 +360,9 @@ dengan API mock (2026-12-14), **M** = belum diverifikasi.
 | 7 | Satuan jelas | Semua kolom pcs/menit berlabel "pcs"/"menit"; angka rata kanan | L + B |
 | 8 | Persist pertama | `persist=1` → `persistResult.daysUpdated` tampil; tab Data Tersimpan menampilkan `plannedQtyPcs`/`backlogPcs` yang tersimpan | L + B (27/27 mock) |
 | 9 | Persist dobal tanpa overwrite | API 409 → pesan eksplisit + konfirmasi; setelah `persistOverwrite=1` berhasil dengan konfirmasi | L + B (mock 409/overwrite) |
-| 10 | Tombol approval overload & release | Selalu disabled, tooltip menjelaskan menunggu keputusan bisnis/endpoint | Belum (Fase 6) |
-| 11 | Akses role | Leader/management/operator tidak melihat item navigasi; akses langsung URL diblokir RoleGuard | L; browser M |
-| 12 | Cancel plan lalu buka detail | Status `cancelled` tampil; tombol Hitung/Simpan disabled | L; browser M |
+| 10 | Tombol approval overload & release | Selalu disabled, tooltip menjelaskan menunggu keputusan bisnis/endpoint; tidak ada request approval/release | L + B (42/42) |
+| 11 | Akses role | Leader/management/operator tidak melihat item navigasi; akses langsung URL diblokir RoleGuard | L + B (leader) |
+| 12 | Cancel plan lalu buka detail | Status `cancelled` tampil; tombol Hitung/Simpan disabled | L + B (fixture `plan-cancelled`) |
 | 13 | Kalkulasi tidak menulis DB | Preview (tanpa persist) → `GET /weekly-plan/:id` masih tanpa `plannedQtyPcs` | L (client tanpa flag) + B (mock tanpa persist) |
 | 14 | Tab Alokasi Part & Shift | Grup tanggal → part → shift, pcs/kanban/menit per shift, backlog terpisah, ringkasan S1/S2/backlog, penjelasan kanban parsial | B |
 
@@ -368,21 +370,21 @@ dengan API mock (2026-12-14), **M** = belum diverifikasi.
 
 ## 9. Status
 
-- **Fase 1, Fase 2, Fase 3, Fase 4, dan Fase 5 SELESAI** (2026-12-14). Fase 6–7 belum
-  dikerjakan.
-- Browser QA headless Edge + API mock: Fase 1–2 47/47, Fase 3 35/35, Fase 4
-  31/31, Fase 5 27/27 check lulus, 0 console error, 5 screenshot.
-- Frontend test 240/240 lulus (9 test Fase 1, 10 test Fase 3, 10 test Fase 4,
-  9 test Fase 5, 2 test regresi tanggal, 3 test tambahan persist options),
-  typecheck + build lulus.
-- Bug QA ditemukan dan diperbaiki: `formatDateIndo()` gagal pada ISO datetime
+- **Fase 1–7 SELESAI** (Fase 1–5 2026-12-14, Fase 6–7 2026-12-15).
+- Browser QA headless Edge + API mock: Fase 1–2 46/46, Fase 3 35/35, Fase 4
+  31/31, Fase 5 27/27, Fase 6–7 42/42. Total 181/181 check lulus, 0 console error.
+- Frontend test 252/252 lulus; backend test 280/280 dan typecheck lulus;
+  typecheck + build frontend lulus.
+- Bug QA/audit ditemukan dan diperbaiki: `formatDateIndo()` gagal pada ISO datetime
   Prisma (`RangeError: Invalid time value`) sehingga list/detail crash; kini
-  suffix hanya untuk `YYYY-MM-DD`. Tanggal ISO mentah di sub-teks juga dipotong.
-- Commit lokal `ae5ef95`, tanpa push. Perubahan Fase 5 dan dokumen sudah
-  diperbarui. Backend/schema/migration/database/`.env` tidak disentuh.
-- Sisa cakupan browser: role operator dan rencana `cancelled` (fixture tambahan).
-- Fase 5 (Tab Data Tersimpan + persist) selesai; persistence UI disiapkan namun
-  operasional ditahan hingga keputusan bisnis A-02/A-06/A-08 lengkap.
+  suffix hanya untuk `YYYY-MM-DD`. Fase 7: nilai statistik tab Rilis yang
+  dikarang, crash tab Persetujuan sebelum kalkulasi, sub-route detail tanpa
+  guard role, dan typo label.
+- Commit lokal `e0d78c9` untuk Fase 3–5; perubahan Fase 6–7 belum di-commit,
+  tanpa push. Backend/schema/migration/database/`.env` tidak disentuh.
+- Persistence UI disiapkan namun operasional ditahan
+  (`STAGE4_PERSIST_ACTIVATED = false`); tidak ada request persist/overwrite/
+  approval/release dari UI.
 - Menunggu keputusan A-08, A-02, A-06, MD-01..05, CFG-01, CFG-02 tetap menjadi
   prasyarat GO operasional; implementasi UI boleh lanjut karena bersifat
   tampilan dan tidak mengaktifkan aksi operasional.

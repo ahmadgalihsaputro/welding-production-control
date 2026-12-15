@@ -2,10 +2,11 @@
 // Drives headless Edge against the Vite dev server with the mock API.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const CDP = 'http://127.0.0.1:9333'
 const APP = 'http://localhost:5174'
-const OUT = resolve('docs/qa/stage4-phase1-2/screenshots')
+const OUT = resolve(fileURLToPath(new URL('.', import.meta.url)), 'screenshots')
 mkdirSync(OUT, { recursive: true })
 
 const list = await (await fetch(`${CDP}/json/list`)).json()
@@ -152,14 +153,21 @@ await evaluate(`document.querySelector('button[aria-label="Detail QA-WP-0001"]')
 await waitFor(`location.pathname === '/production/weekly-plan/plan-qa-1'`, 'detail navigation')
 await sleep(600)
 await shot('03-detail-before-calculate')
-check('detail shell shows 4 tabs', (await evaluate(`document.querySelectorAll('[role="tab"]').length`)) === 4)
+check('detail shell shows 6 tabs', (await evaluate(`document.querySelectorAll('[role="tab"]').length`)) === 6)
 check('overview empty state shown', await evaluate(`document.body.innerText.includes('Belum dihitung')`))
 
 // 3. Loading state.
 await clickByText('Hitung (Preview)')
-await sleep(250)
+let spinnerSeen = false
+try {
+  await waitFor(`!!document.querySelector('.spin')`, 'calculate spinner', 3000)
+  spinnerSeen = true
+} catch {
+  spinnerSeen = false
+}
+await sleep(100)
 await shot('04-calculate-loading')
-check('loading state visible while calculating', await evaluate(`!!document.querySelector('.spin')`))
+check('loading state visible while calculating', spinnerSeen)
 
 // 4. Calculation result (operationalReady=false).
 await waitFor(`document.body.innerText.includes('Validasi Invarian')`, 'calculation result', 20000)
@@ -187,11 +195,11 @@ check('preview not persisted notice', text.includes('belum tersimpan ke database
 check('detail period renders Indonesian date', text.includes('14 Des 2026') && !text.includes('T00:00'))
 check('desktop has no horizontal overflow', await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`))
 
-// 5. Tabs + placeholders.
+// 5. Tabs + real content (Phases 3–5 replaced the placeholders).
 const placeholderByTab = {
   'Alokasi Harian': 'Tanggal produksi',
-  'Alokasi Part & Shift': 'Fase 4',
-  'Data Tersimpan': 'Alokasi produksi belum tersimpan',
+  'Alokasi Part & Shift': 'Shift 1 (pcs)',
+  'Data Tersimpan': 'Belum ada data tersimpan',
 }
 for (const [tab, screenshot] of [
   ['Alokasi Harian', '06-tab-harian'],
@@ -204,8 +212,7 @@ for (const [tab, screenshot] of [
   check(`tab opens: ${tab}`, await evaluate(`[...document.querySelectorAll('[role="tab"]')].some((t) => t.getAttribute('aria-selected') === 'true' && t.textContent.includes(${JSON.stringify(tab)}))`))
   check(`${tab} content`, (await body()).includes(placeholderByTab[tab]))
 }
-check('saved-data tab lists plan lines', (await body()).includes('5220AU50'))
-check('saved-data tab dates render date-only', (await body()).includes('2026-12-14: demand') && !(await body()).includes('T00:00'))
+check('saved-data tab shows empty state for unsaved plan', (await body()).includes('Belum ada data tersimpan'))
 
 await clickByText('Ringkasan Kalkulasi', '[role="tab"]')
 await sleep(300)

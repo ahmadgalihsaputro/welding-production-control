@@ -7,15 +7,17 @@ tab Alokasi Part & Shift, dan tab Data Tersimpan (Fase 5).
 
 ## Hasil
 
-- Browser automation (headless Edge via Chrome DevTools Protocol): Fase 1–2
-  **47/47 check lulus**, Fase 3 **35/35 check lulus**, Fase 4 **31/31 check
-  lulus**, Fase 5 **27/27 check lulus**, 0 console error, 5 screenshot.
-- Frontend test: **240/240 lulus** (termasuk 9 test Fase 1, 10 test
+- Browser automation (headless Edge via Chrome DevTools Protocol): Fase 1-2
+  **46/46 check lulus**, Fase 3 **35/35 check lulus**, Fase 4 **31/31 check
+  lulus**, Fase 5 **27/27 check lulus**, Fase 6-7 **42/42 check lulus**
+  (total 181/181), 0 console error.
+- Frontend test: **252/252 lulus** (termasuk 9 test Fase 1, 10 test
   `tests/weeklyPlanStage4Phase3.test.ts`, 10 test
   `tests/weeklyPlanStage4Phase4.test.ts`, 9 test `tests/weeklyPlanStage4Phase5.test.ts`,
-  2 test `tests/weeklyPlanDate.test.ts`, 3 test tambahan persist options).
-- Typecheck: lulus. Build: lulus (warning chunk lama, bukan dari perubahan ini).
-- Database `wpc` tidak disentuh. Backend tidak dijalankan, tidak diubah.
+  12 test `tests/weeklyPlanStage4Phase6.test.ts`, 2 test `tests/weeklyPlanDate.test.ts`,
+  3 test tambahan persist options).
+- Backend test: **280/280 lulus**, typecheck backend lulus. Backend tidak diubah.
+- Database `wpc` tidak disentuh. QA hanya memakai API mock di port 4400.
   Tidak ada persist/approval/release yang diaktifkan. Tanpa commit/push.
 
 Screenshot ada di `docs/qa/stage4-phase1-2/screenshots/` (artefak lokal, tidak di-commit).
@@ -62,10 +64,14 @@ mengembalikan user yang sama; token disimpan di `wpc.api-token.v1`.
 `mockApi.mjs` memakai satu rencana draft `QA-WP-0001` (id `plan-qa-1`), satu
 rencana `plan-error` untuk simulasi kegagalan kalkulasi (HTTP 500
 `QA simulated calculation failure.`), satu rencana `plan-empty`
-(`QA-WP-EMPTY`) yang kalkulasinya mengembalikan `dailyAllocations: []`, dan
-satu rencana `plan-saved` (`QA-WP-SAVED`) dengan hari-hari yang sudah
-dialokasikan dan ditulis (staging field Stage 4) untuk uji tab Data Tersimpan
-dan penanganan 409.
+(`QA-WP-EMPTY`) yang kalkulasinya mengembalikan `dailyAllocations: []`, satu
+rencana `plan-saved` (`QA-WP-SAVED`) dengan hari-hari yang sudah dialokasikan
+dan ditulis (staging field Stage 4) untuk uji tab Data Tersimpan dan
+penanganan 409, dan satu rencana `plan-cancelled` (`QA-WP-CANCELLED`,
+status `cancelled`) untuk uji tampilan status pembatalan.
+
+Login mock: `qa.admin` (role `admin`) dan `qa.leader` (role `leader`, untuk uji
+RoleGuard). Password apa pun diterima karena mock tidak memverifikasi.
 
 Angka fixture konsisten:
 
@@ -151,6 +157,24 @@ Driver `qaDriverPhase5.mjs`, 27/27 lulus, 0 console error. Screenshot `23`–`27
 | 11 | Waktu simpan ditampilkan format lokal | Lulus | kolom "Waktu simpan" format `YYYY-MM-DD HH:mm:ss` |
 | 12 | Status badge dengan tone sesuai allocationStatus | Lulus | OK = green, OVERLOAD = orange, dll |
 
+## Skenario Fase 6-7 (Persetujuan, Rilis, Regresi Akhir)
+
+Driver `qaDriverPhase6.mjs`, 42/42 lulus, 0 console error. Screenshot `25`–`28`
+(plus tangkapan Fase 1-5 yang dijalankan ulang). Cakupan:
+
+| # | Skenario | Status | Bukti |
+|---|---|---|---|
+| 1 | Tab Persetujuan/Rilis dibuka sebelum kalkulasi | Lulus | state "Belum dihitung", tidak crash, aksi tidak tersedia/disabled |
+| 2 | Statistik Persetujuan dari API | Lulus | Hari Overload 1, Backlog 550 pcs, Overload 550 menit |
+| 3 | Statistik Rilis dari API | Lulus | Total Demand 2.500, Terallokasi 1.950, Backlog 550, Overload 550 |
+| 4 | Tombol Setujui Overload disabled + tooltip | Lulus | `disabled`, tooltip memuat "Endpoint approval/release belum tersedia" |
+| 5 | Tombol Rilis Produksi disabled + tooltip | Lulus | `disabled`, tooltip memuat "Migrasi Stage 4 belum diterapkan" |
+| 6 | Rencana `cancelled` | Lulus | badge "Dibatalkan", tanpa tombol Hitung, tab aksi kosong |
+| 7 | Role non-Admin (`qa.leader`) | Lulus | "Akses dibatasi", tanpa tombol Hitung/Setujui/Rilis |
+| 8 | Gate aktivasi | Lulus | tidak ada request `persist=1`/`persistOverwrite=1` atau approval/release; semua calculate preview-only |
+| 9 | Desktop dan mobile | Lulus | tanpa overflow 1440 px dan 390 px |
+| 10 | Regresi Fase 1-5 | Lulus | 46/46, 35/35, 31/31, 27/27 dijalankan ulang pada 2026-12-15 |
+
 ## Temuan dan perbaikan
 
 1. **Crash halaman (ditemukan QA, sudah diperbaiki).** `formatDateIndo()` menambahkan
@@ -171,13 +195,33 @@ Driver `qaDriverPhase5.mjs`, 27/27 lulus, 0 console error. Screenshot `23`–`27
 6. **Demand harian** diambil dari `plan.lines[].days[].customerCollectQty` (join
    tampilan), bukan dihitung ulang dari alokasi. Angka alokasi tetap dari response
    backend; `productionDate`/`collectDate` diteruskan apa adanya.
+7. **Fase 7: nilai statistik tab Rilis (bug, sudah diperbaiki).** Sebelumnya
+   "Total Demand" = `totalBacklogMinutes + totalBacklogPcs` dan "Terbalokasi" =
+   `totalBacklogPcs`, sehingga menampilkan angka campur satuan (1.100) dan bukan
+   alokasi nyata (1.950). Sekarang memakai `getReleaseInfo()` yang menjumlah baris
+   alokasi dan join demand lewat `planDayDemand`.
+8. **Fase 7: crash tab Persetujuan sebelum kalkulasi (bug, sudah diperbaiki).**
+   Helper menerima objek kosong `{}` saat `result` null dan mengakses
+   `weeklySummary.daysWithOverload`. Sekarang null-safe dan tab menampilkan
+   "Belum dihitung".
+9. **Fase 7: sub-route Admin tanpa guard role (bug, sudah diperbaiki).**
+   `rolesForPath('/production/weekly-plan/:id')` jatuh ke `ALL_ROLES`, sehingga
+   role non-Admin bisa membuka URL detail. `access.ts` sekarang mewarisi role
+   menu induk untuk sub-route; diuji di browser dengan `qa.leader`.
+10. **Fase 7: typo UI** "Terbalokasi" dan "belum siapa operasional" diperbaiki
+    menjadi "Terallokasi" dan "belum siap operasional".
 
 ## Batasan
 
 - Verifikasi memakai API mock, bukan backend asli atau database. Kontrak diambil dari
   `backend/src/routes/weeklyPlan.ts` dan `backend/src/lib/productionPlanningCore.ts`.
-- Role `operator` dan rencana `cancelled` belum diuji di browser (butuh fixture tambahan).
+- Role non-Admin (`leader`) dan rencana `cancelled` sudah diuji di browser pada
+  Fase 7; role `operator` tidak diberi akses menu sehingga hanya diuji lewat
+  RoleGuard yang sama.
 - Tab Data Tersimpan sudah diimplementasi (Fase 5). Button Simpan/Timpa dinonaktifkan
-  dengan gate `STAGE4_PERSIST_ACTIVATED = false`; tidak ada request persist dari UI.
+  dengan gate `STAGE4_PERSIST_ACTIVATED = false`; tidak ada request persist,
+  overwrite, approval, atau release dari UI (diverifikasi lewat `Network.requestWillBeSent`).
 - `ERR_ABORTED` di file `qa-result*.json` berasal dari navigasi yang membatalkan
-  request yang sedang berjalan, bukan kegagalan API.
+  request yang sedang berjalan, bukan kegagalan API (0 console error).
+- `docs/qa/stage4-phase1-2/edge-profile/` adalah profil browser QA dan tidak boleh
+  di-commit (lihat `.gitignore`).

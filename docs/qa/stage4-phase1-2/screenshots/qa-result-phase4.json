@@ -169,6 +169,8 @@
     "net::ERR_ABORTED Fetch",
     "net::ERR_ABORTED Fetch",
     "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
     "net::ERR_ABORTED Fetch"
   ]
 }

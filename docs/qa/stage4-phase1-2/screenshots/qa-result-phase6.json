@@ -1,0 +1,238 @@
+{
+  "timestamp": "2026-12-15T02:38:55.924Z",
+  "total": 42,
+  "passed": 42,
+  "failed": 0,
+  "results": [
+    {
+      "name": "approval tab before calculate shows empty state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval button disabled before calculate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release tab before calculate shows empty state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release button absent or disabled before calculate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab heading exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab shows stat: Hari Overload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab shows stat: Overload (menit)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab shows stat: Backlog (pcs)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab shows detail table header: TANGGAL PRODUKSI",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval tab shows detail table header: OVERLOAD (MENIT)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Setujui Overload button exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Setujui Overload button is disabled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Setujui Overload tooltip explains reasons",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release tab heading exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release tab shows stat cards",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release tab shows master data status callout",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Rilis Produksi button exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Rilis Produksi button is disabled",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":true,\"disabledValue\":true,\"title\":\"Stage 4 belum dinyatakan siap operasional (master data atau konfigurasi belum lengkap).\\nAda overload yang perlu disetujui secara eksplisit.\\nEndpoint approval/release belum tersedia.\\nMigrasi Stage 4 belum diterapkan di produksi.\"}"
+    },
+    {
+      "name": "Rilis Produksi tooltip explains reasons",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release stat: Total Demand matches plan demand (2.500)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release stat: Terallokasi matches allocation lines (1.950)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release stat: Backlog matches summary backlog (550)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "release stat: Overload matches overload minutes (550)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval stat: Overload minutes is real overload (550)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval stat: Hari Overload (1)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "approval stat: Total Backlog (pcs) (550)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop approval/release tabs have no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile approval tab rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile release tab rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile page has no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancelled plan shows Dibatalkan badge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancelled plan has no calculate action",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancelled plan approval tab shows empty state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancelled plan release tab shows empty state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "non-admin sees access-restricted page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "non-admin has no calculate action",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "non-admin has no approval action",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "non-admin has no release action",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no persist/overwrite request from UI",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no approval/release request from UI",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "preview calculate requests were sent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "all calculate requests are preview-only",
+      "ok": true,
+      "detail": "[{\"method\":\"OPTIONS\",\"url\":\"http://127.0.0.1:4400/api/weekly-plan/plan-saved/calculate\"},{\"method\":\"POST\",\"url\":\"http://127.0.0.1:4400/api/weekly-plan/plan-saved/calculate\"},{\"method\":\"OPTIONS\",\"url\":\"http://127.0.0.1:4400/api/weekly-plan/plan-saved/calculate\"},{\"method\":\"POST\",\"url\":\"http://127.0.0.1:4400/api/weekly-plan/plan-saved/calculate\"}]"
+    }
+  ],
+  "consoleErrors": [],
+  "failedRequests": [
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Preflight",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Preflight",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Fetch",
+    "net::ERR_ABORTED Preflight"
+  ]
+}
