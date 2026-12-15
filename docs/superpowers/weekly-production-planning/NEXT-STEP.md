@@ -257,8 +257,13 @@ Laporan regresi akhir: [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRES
   [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md).
 - Frontend test 252/252 lulus. Typecheck dan build frontend lulus.
 - Backend test 280/280 dan typecheck lulus. Backend/algoritma tidak diubah.
-- Database tidak diuji ulang: `WPC_TEST_DATABASE_URL`/`WPC_TEST_DB` tidak diset,
-  preflight menolak, dan QA memakai mock API (tanpa koneksi DB).
+- Verifikasi integrasi persistence (2026-12-15) **lulus**: preflight
+  `current_database()` = `wpc_test_20261212` di `127.0.0.1`, schema Stage 4
+  lengkap (19 kolom, 2 migration selesai), `stage4Persist.test.ts` serial 5/5
+  dan `stage4PersistHttp.test.ts` serial 10/10 (HTTP end-to-end, 409 via route
+  asli), audit DB bersih. Rincian:
+  [STAGE4-INTEGRATION-VERIFICATION.md](./STAGE4-INTEGRATION-VERIFICATION.md),
+  [STAGE4-HTTP-E2E-VERIFICATION.md](./STAGE4-HTTP-E2E-VERIFICATION.md).
 - Bug yang ditemukan audit Fase 7 dan sudah diperbaiki: nilai statistik tab
   Rilis yang dikarang dari field backlog, crash tab Persetujuan sebelum
   kalkulasi, route detail weekly plan yang tidak dijaga `RoleGuard` untuk
@@ -271,6 +276,7 @@ Laporan regresi akhir: [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRES
 2. Persistence, approval, dan release tetap nonaktif (`STAGE4_PERSIST_ACTIVATED = false`,
    endpoint belum ada); migrasi produksi menunggu persetujuan eksplisit.
 3. Collect workflow transition (Stage 7 roadmap) belum dimulai.
+4. Uji HTTP 409 dan alur persist lewat route backend end-to-end **selesai** (2026-12-15): `stage4PersistHttp.test.ts` 10/10 di `wpc_test_20261212`, 409 diterima via request route asli. Rincian: [STAGE4-HTTP-E2E-VERIFICATION.md](./STAGE4-HTTP-E2E-VERIFICATION.md).
 
 Catatan retensi: tab Data Tersimpan sudah berisi data persisted nyata; tidak ada
 aksi persist, approval, atau release yang aktif.
