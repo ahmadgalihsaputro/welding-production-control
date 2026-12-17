@@ -109,21 +109,21 @@ export function isOperationallyReady(response: WeeklyPlanCalculateResponse | nul
 
 // Get the reason why approval/release buttons should be disabled.
 // Returns an array of reasons that will be shown in the tooltip.
+// Cites business/config blockers (not missing endpoints) per requirements.
 export function getApprovalReleaseDisabledReasons(
   response: WeeklyPlanCalculateResponse | null | undefined,
 ): string[] {
   const reasons: string[] = []
 
   if (!isOperationallyReady(response)) {
-    reasons.push('Stage 4 belum dinyatakan siap operasional (master data atau konfigurasi belum lengkap).')
+    reasons.push('Stage 4 belum siap operasional (master data atau konfigurasi belum lengkap).')
   }
 
   if (hasOverload(response)) {
     reasons.push('Ada overload yang perlu disetujui secara eksplisit.')
   }
 
-  reasons.push('Endpoint approval/release belum tersedia.')
-  reasons.push('Migrasi Stage 4 belum diterapkan di produksi.')
+  reasons.push('Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.')
 
   return reasons
 }

@@ -15,13 +15,13 @@ import type { Tone } from '../../types'
 
 const statusConfig: Record<WeeklyPlanStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Draft', tone: 'orange' },
+  approved: { label: 'Disetujui', tone: 'success' },
   cancelled: { label: 'Dibatalkan', tone: 'danger' },
 }
 
 const statusOptions = [
-  { value: 'all', label: 'Semua Status' },
-  { value: 'draft', label: 'Draft' },
-  { value: 'cancelled', label: 'Dibatalkan' },
+  { value: 'active', label: 'Active' },
+  { value: 'cancelled', label: 'Cancelled history' },
 ]
 
 function newOperationKey() {
@@ -41,7 +41,7 @@ export function WeeklyPlanListPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | WeeklyPlanStatus>('all')
+  const [statusFilter, setStatusFilter] = useState<'active' | 'cancelled'>('active')
   const [page, setPage] = useState(1)
   const [take, setTake] = useState(20)
   const [total, setTotal] = useState(0)
@@ -53,7 +53,7 @@ export function WeeklyPlanListPage() {
     setError('')
     try {
       const response: WeeklyPlanListResponse = await listWeeklyPlans({
-        status: statusFilter === 'all' ? undefined : statusFilter,
+        status: statusFilter === 'active' ? undefined : statusFilter,
         page,
         take,
       })
@@ -86,18 +86,14 @@ export function WeeklyPlanListPage() {
       setError('Hanya Admin yang boleh membatalkan rencana.')
       return
     }
-    const reason = prompt(`Masukkan alasan pembatalan untuk ${plan.planNumber} (min. 10 karakter):`)
-    if (!reason || reason.trim().length < 10) {
-      setError('Alasan pembatalan minimal 10 karakter.')
-      return
-    }
+    if (!window.confirm(`Batalkan draft ${plan.planNumber}?`)) return
 
     setCancelling(plan.id)
     setError('')
     setNotice('')
 
     try {
-      await cancelWeeklyPlan(plan.id, { reason: reason.trim() })
+      await cancelWeeklyPlan(plan.id, {})
       setNotice(`Rencana ${plan.planNumber} berhasil dibatalkan.`)
       await loadData()
     } catch (cancelError) {
@@ -167,7 +163,15 @@ export function WeeklyPlanListPage() {
       header: 'Status',
       render: (plan) => {
         const config = statusConfig[plan.status]
-        return <Badge tone={config.tone}>{config.label}</Badge>
+        const isReleased = plan.status === 'approved' && plan.lines.some((line) =>
+          line.days.some((day) => day.releaseKey || day.releasedAt),
+        )
+        return (
+          <div className="cell-stack">
+            <Badge tone={config.tone}>{config.label}</Badge>
+            {isReleased && <Badge tone="success">Released</Badge>}
+          </div>
+        )
       },
     },
     {
@@ -239,7 +243,7 @@ export function WeeklyPlanListPage() {
               <Button
                 variant="primary"
                 leftIcon={<Plus size={15} />}
-                onClick={() => window.location.href = '/production/weekly-plan/create'}
+                onClick={() => window.location.href = '/production/weekly-plan/new'}
               >
                 Buat Rencana Baru
               </Button>
@@ -260,7 +264,10 @@ export function WeeklyPlanListPage() {
                 className="select"
                 style={{ width: 180, height: 38, minHeight: 38 }}
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'all' | WeeklyPlanStatus)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'active' | 'cancelled')
+                  setPage(1)
+                }}
                 aria-label="Filter status"
               >
                 {statusOptions.map((opt) => (

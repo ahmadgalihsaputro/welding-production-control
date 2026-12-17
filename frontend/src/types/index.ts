@@ -435,7 +435,7 @@ export interface RoutingMaster {
   steps: RoutingStep[]
 }
 
-export type WeeklyPlanStatus = 'draft' | 'cancelled'
+export type WeeklyPlanStatus = 'draft' | 'approved' | 'cancelled'
 
 export interface WeeklyPlanDay {
   id: string
@@ -463,6 +463,9 @@ export interface WeeklyPlanDay {
   s2TotalSpareMinutes: number | null
   overloadMinutes: number | null
   backlogPcs: number | null
+  // Stage 4 release. Null until the day has been released to the queue.
+  releaseKey: string | null
+  releasedAt: string | null
   updatedAt: string
 }
 
@@ -507,6 +510,11 @@ export interface WeeklyProductionPlan {
   cancelReason: string | null
   cancelledAt: string | null
   cancelledByName: string | null
+  // Stage 4 approval. Present on approve; absent on legacy/cancelled responses.
+  approvedAt?: string | null
+  approvedByName?: string | null
+  approvalReason?: string | null
+  approvedOverload?: boolean
   createdById: string
   createdByName: string
   createdAt: string
@@ -527,14 +535,71 @@ export interface WeeklyPlanCreateInput {
   periodStart: string
   periodEnd: string
   notes?: string | null
-  lines: {
+  lines: ({
     partNumber: string
     customerCollectQty: number
-  }[]
+  } | {
+    partNumber: string
+    days: {
+      collectDate: string
+      customerCollectQty: number
+    }[]
+  })[]
 }
 
 export interface WeeklyPlanCancelInput {
-  reason: string
+  reason?: string
+}
+
+// Stage 4 approval & production release. Mirrors backend/src/routes/weeklyPlan.ts
+// (POST /weekly-plan/:id/approve, POST /weekly-plan/:id/release). NOTE: docs
+// older than 2026-12-16 write /weekly-plans/ — the mounted path is singular.
+export interface WeeklyPlanApprovalInput {
+  /** Required (min 10 chars) only when the plan has overload. */
+  reason?: string
+}
+
+export interface WeeklyPlanApprovalResponse {
+  ok: true
+  plan: {
+    id: string
+    planNumber: string
+    status: WeeklyPlanStatus
+    approvedByName: string
+    approvedAt: string | null
+    approvalReason: string | null
+    hasOverload: boolean
+    approvedOverload: boolean
+  }
+}
+
+export interface WeeklyPlanReleaseInput {
+  releaseReason: string
+  /** Stable idempotency key: retries with the same key never create new QueueItems. */
+  releaseKey?: string
+  /** Legacy alias of releaseKey, kept for older callers. */
+  queuePrefix?: string
+}
+
+export type WeeklyPlanReleaseDayStatus = 'success' | 'no-release-needed' | 'blocked-overload'
+
+export interface WeeklyPlanReleaseDetail {
+  dayId: string
+  partNumber: string
+  collectDate: string
+  productionDate: string
+  plannedQtyPcs: number
+  backlogPcs: number
+  releasedQty: number
+  status: WeeklyPlanReleaseDayStatus
+}
+
+export interface WeeklyPlanReleaseResponse {
+  ok: true
+  releasedDays: number
+  createdQueueItems: number
+  releaseBatch: string
+  details: WeeklyPlanReleaseDetail[]
 }
 
 export interface WeeklyPlanFilters {
@@ -613,6 +678,7 @@ export interface WeeklySummary {
 
 export interface WeeklyPlanCalculateResponse {
   operationalReady: boolean
+  readinessBlockers?: string[]
   persistResult: { daysUpdated: number; hasOverload: boolean } | null
   plan: {
     id: string

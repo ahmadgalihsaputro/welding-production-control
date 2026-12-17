@@ -39,9 +39,9 @@ const shiftTwo = {
 
 test('shift helpers use the loaded database shift rows', () => {
   setShiftConfigs([shiftOne, shiftTwo])
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 8, 0)), 1)
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 22, 0)), 2)
-  assert.equal(getProductionDateForShift(2, new Date(2026, 10, 22, 1, 0)), '2026-11-21')
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 8, 0)), 1)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 22, 0)), 2)
+  assert.equal(getProductionDateForShift(2, new Date(2026, 10, 21, 1, 0)), '2026-11-20')
 })
 
 test('work hours override the start-end span when provided', () => {
@@ -53,9 +53,9 @@ test('renamed database shifts still map to shift numbers by order', () => {
     { ...shiftOne, name: 'Pagi' },
     { ...shiftTwo, name: 'Malam' },
   ])
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 8, 0)), 1)
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 22, 0)), 2)
-  assert.equal(getProductionDateForShift(2, new Date(2026, 10, 22, 1, 0)), '2026-11-21')
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 8, 0)), 1)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 22, 0)), 2)
+  assert.equal(getProductionDateForShift(2, new Date(2026, 10, 21, 1, 0)), '2026-11-20')
 })
 
 test('explicit shift names keep their number before order fallback', () => {
@@ -63,6 +63,6 @@ test('explicit shift names keep their number before order fallback', () => {
     { ...shiftOne, name: 'Shift 2', start: '20:30', end: '04:30' },
     { ...shiftTwo, name: 'Pagi', start: '07:30', end: '16:30' },
   ])
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 22, 0)), 2)
-  assert.equal(getShiftNumberAt(new Date(2026, 10, 21, 8, 0)), 1)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 22, 0)), 2)
+  assert.equal(getShiftNumberAt(new Date(2026, 10, 20, 8, 0)), 1)
 })

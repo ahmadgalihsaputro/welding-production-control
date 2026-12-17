@@ -6,6 +6,11 @@ import type {
   WeeklyPlanCancelInput,
   WeeklyPlanStatus,
   WeeklyPlanCalculateResponse,
+  WeeklyPlanApprovalInput,
+  WeeklyPlanApprovalResponse,
+  WeeklyPlanReleaseDetail,
+  WeeklyPlanReleaseInput,
+  WeeklyPlanReleaseResponse,
 } from '../types'
 
 export async function listWeeklyPlans(params?: {
@@ -32,7 +37,7 @@ export async function updateWeeklyPlan(id: string, input: WeeklyPlanCreateInput)
   return api.patch<WeeklyProductionPlan>(`/weekly-plan/${id}`, input)
 }
 
-export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput): Promise<WeeklyProductionPlan> {
+export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput = {}): Promise<WeeklyProductionPlan> {
   return api.post<WeeklyProductionPlan>(`/weekly-plan/${id}/cancel`, input)
 }
 
@@ -67,6 +72,56 @@ export function describePersistError(error: unknown): string {
   return describeApiError(error, 'Gagal menyimpan alokasi produksi.')
 }
 
+// Approval. Admin only (backend requireRole). The reason is mandatory on the
+// backend when the plan has overload (min 10 chars) — the UI validates that
+// before sending, but the backend stays the source of truth.
+export async function approveWeeklyPlan(
+  id: string,
+  input: WeeklyPlanApprovalInput = {},
+): Promise<WeeklyPlanApprovalResponse> {
+  return api.post<WeeklyPlanApprovalResponse>(`/weekly-plan/${id}/approve`, input)
+}
+
+// Production release. Admin only. releaseReason is required (min 5 chars).
+// Release quantity = plannedQtyPcs per day; backlog is never queued.
+// releaseKey is optional and makes a retry idempotent. queuePrefix is the
+// legacy alias; send one stable key and reuse it on retry.
+export async function releaseWeeklyPlanToQueue(
+  id: string,
+  input: WeeklyPlanReleaseInput,
+): Promise<WeeklyPlanReleaseResponse> {
+  return api.post<WeeklyPlanReleaseResponse>(`/weekly-plan/${id}/release`, input)
+}
+
+// 400 = blockers/invalid input, 403 = non-admin, 409 = duplicate in the future.
+// 500 / network (0) → fallback message (not raw backend text).
+export function describeApprovalError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 400 || error.status === 403) return error.message
+    if (error.status === 409) {
+      return 'Rencana sudah disetujui sebelumnya. Muat ulang data rencana.'
+    }
+    // 500, 0 (network), etc. → fallback, not raw message
+    return 'Gagal menyetujui rencana produksi.'
+  }
+  return 'Gagal menyetujui rencana produksi.'
+}
+
+// 400 = blockers/invalid input, 403 = plan not approved yet (backend) or
+// non-admin. 409 = plan already released under a different releaseKey (A-09).
+// 500 / network (0) → fallback message (not raw backend text).
+export function describeReleaseError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 400 || error.status === 403) return error.message
+    if (error.status === 409) {
+      return 'Rilis sudah pernah dilakukan untuk rencana ini. Muat ulang data rencana.'
+    }
+    // 500, 0 (network), etc. → fallback, not raw message
+    return 'Gagal merilis rencana produksi.'
+  }
+  return 'Gagal merilis rencana produksi.'
+}
+
 export { ApiError, describeApiError }
 export type {
   WeeklyProductionPlan,
@@ -75,4 +130,9 @@ export type {
   WeeklyPlanCancelInput,
   WeeklyPlanStatus,
   WeeklyPlanCalculateResponse,
+  WeeklyPlanApprovalInput,
+  WeeklyPlanApprovalResponse,
+  WeeklyPlanReleaseDetail,
+  WeeklyPlanReleaseInput,
+  WeeklyPlanReleaseResponse,
 }

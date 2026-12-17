@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   getOverloadInfo,
@@ -262,15 +263,37 @@ test('getApprovalReleaseDisabledReasons includes overload reason when overload e
   assert.ok(reasons.some((r) => r.includes('overload')))
 })
 
-test('getApprovalReleaseDisabledReasons includes endpoint reason regardless of state', () => {
+test('getApprovalReleaseDisabledReasons includes Stage 4 gate reason regardless of state', () => {
   const response = minimalResponse()
   const reasons = getApprovalReleaseDisabledReasons(response)
 
-  assert.ok(reasons.some((r) => r.includes('Endpoint approval/release')))
+  assert.ok(reasons.some((r) => r.includes('Stage 4 belum diaktifkan')))
 })
 
 test('getApprovalReleaseDisabledReasons returns at least 2 reasons for null response', () => {
   const reasons = getApprovalReleaseDisabledReasons(null)
 
   assert.ok(reasons.length >= 2)
+})
+
+test('weekly plan active list excludes cancelled; history filter includes only cancelled', () => {
+  const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
+  assert.match(list, /useState<'active' \| 'cancelled'>\('active'\)/)
+  assert.match(list, /statusFilter === 'active' \? undefined : statusFilter/)
+  assert.match(list, /Cancelled history|Riwayat dibatalkan/)
+})
+
+test('released day rows show Released without changing approved plan status', () => {
+  const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
+  assert.match(list, /day\.releaseKey \|\| day\.releasedAt/)
+  assert.match(list, />Released</)
+  assert.match(list, /plan\.status === 'approved'/)
+})
+
+test('draft cancellation confirms and sends optional reason only when provided', () => {
+  const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
+  const types = readFileSync(new URL('../src/types/index.ts', import.meta.url), 'utf8')
+  assert.match(list, /window\.confirm/)
+  assert.doesNotMatch(list, /prompt\(/)
+  assert.match(types, /export interface WeeklyPlanCancelInput \{\s*reason\?: string/s)
 })

@@ -94,12 +94,33 @@ const day2 = allocation('2026-12-15', '2026-12-14', {
   ],
 })
 
-test('part with shift 1 only renders one shift row', () => {
+  test('part with shift 1 only renders one shift row', () => {
   const rows = shiftRows(day1, planLines).filter((row) => row.partNumber === '5220AU50')
   assert.deepEqual(rows.map((row) => row.shift), [1])
   assert.equal(rows[0].pcs, 40)
-  assert.equal(rows[0].unitCount, 2)
-})
+    assert.equal(rows[0].unitCount, 2)
+  })
+
+  test('cycle time rows use the matching value from the calculation allocation', () => {
+    const calculatedDay = allocation('2026-12-14', '2026-12-14', {
+      s1Units: [unit('5220BA42', 1, 234)],
+      backlogUnits: [unit('75110B000P', 2, 163)],
+      partShiftAllocations: [
+        { partNumber: '5220BA42', shift: 1, totalPcs: 234, totalMinutes: 241.8, normalMinutes: 241.8, overtimeMinutes: 0 },
+      ],
+      lines: [
+        { lineId: 'line-b', partNumber: '5220BA42', plannedQtyPcs: 234, totalMinutes: 241.8, cycleTimeSeconds: 62, masterDataStatus: 'OK', s1Pcs: 234, s2Pcs: 0, backlogPcs: 0 },
+        { lineId: 'line-c', partNumber: '75110B000P', plannedQtyPcs: 0, totalMinutes: 184.0666666667, cycleTimeSeconds: 68, masterDataStatus: 'OK', s1Pcs: 0, s2Pcs: 0, backlogPcs: 163 },
+      ],
+    })
+    const calculatedLines: PlanLines = planLines.map((line) => ({
+      ...line,
+      cycleTimeSeconds: line.partNumber === '5220BA42' ? 57 : line.cycleTimeSeconds,
+    }))
+
+    assert.equal(shiftRows(calculatedDay, calculatedLines)[0].cycleTimeSeconds, 62)
+    assert.equal(backlogRows(calculatedDay, calculatedLines)[0].cycleTimeSeconds, 68)
+  })
 
 test('part with shift 2 only renders one shift row', () => {
   const rows = shiftRows(day1, planLines).filter((row) => row.partNumber === '5220BA42')
@@ -172,16 +193,19 @@ test('part tab source shows grouped table, separate backlog, and states', () => 
     'Tanggal produksi',
     'Tanggal collect',
     'Part number',
+    'Cycle time (detik/pcs)',
     'Shift',
     'Pcs',
     'Kanban',
-    'Total menit',
-    'Normal (menit)',
-    'Overtime (menit)',
+    'Total jam',
+    'Shift tujuan',
+    'Normal (jam)',
+    'Overtime (jam)',
   ]) {
     assert.ok(page.includes(label), `part tab label missing: ${label}`)
   }
   assert.ok(page.includes('Backlog (tidak dialokasikan)'), 'separate backlog section missing')
+  assert.ok(page.includes('kalkulasi ini hanya preview'), 'fallback calendar must be preview-only')
   assert.ok(page.includes('Parsial'), 'partial kanban legend missing')
   assert.ok(page.includes('Menghitung alokasi part & shift'), 'loading state missing')
   assert.ok(page.includes('Tidak ada alokasi part & shift'), 'empty state missing')

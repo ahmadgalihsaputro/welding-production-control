@@ -1,9 +1,10 @@
-import { Calendar, CalendarDays, Loader2, PackageSearch, RefreshCw, Save, ShieldCheck, TriangleAlert, X, AlertCircle, Info } from 'lucide-react'
+import { CalendarDays, PackageSearch, Save, ShieldCheck, X, AlertCircle, Info } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
 import { DataTable, type Column } from '../../components/ui/DataTable'
+import { FormDialog } from '../../components/ui/FormDialog'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
@@ -14,16 +15,23 @@ import { createWeeklyPlan, updateWeeklyPlan, type WeeklyPlanCreateInput, type We
 import type { WeeklyPlanLine, WeeklyPlanDay } from '../../types'
 import { collectDatesInPeriod, distributeDays, lineMasterDataStatus, type DistributedDay } from '../../lib/weeklyPlanLib'
 import { formatNumber, formatDateIndo, parseDateOnly } from '../../lib/utils'
+import { getProductionCalendar, type ProductionCalendarSource } from '../../lib/settingsApi'
+import {
+  hasCompleteCollectValues,
+  normalizeCollectInput,
+  reconcileCollectDates,
+  togglePageSelection,
+  validateCollectPaste,
+} from '../../lib/weeklyPlanGrid'
 
 const categories: PartType[] = ['Assy']
 
 interface FormLine {
   partNumber: string
-  customerCollectQty: number
   part?: ProductionPartRecord
   masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
   masterDataIssues: string[]
-  distributedDays: DistributedDay[]
+  dayQuantities: Record<string, string>
 }
 
 function newOperationKey() {
@@ -48,17 +56,30 @@ export function WeeklyPlanFormPage() {
   const [notes, setNotes] = useState('')
   const [workingDays, setWorkingDays] = useState(0)
   const [collectDates, setCollectDates] = useState<string[]>([])
+  const [productionCalendar, setProductionCalendar] = useState<ProductionCalendarSource>({
+    workdays: [1, 2, 3, 4, 5],
+    holidays: [],
+    source: 'default',
+  })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'all' | PartType>('all')
+  const [processFilter, setProcessFilter] = useState('all')
+  const [pickerPage, setPickerPage] = useState(1)
+  const [selectedPartNumbers, setSelectedPartNumbers] = useState<Set<string>>(new Set())
   const [showPartPicker, setShowPartPicker] = useState(false)
-  const [pickerLineIndex, setPickerLineIndex] = useState<number | null>(null)
   const [existingPlan, setExistingPlan] = useState<WeeklyProductionPlan | null>(null)
 
   const attemptKeys = useRef<Record<string, string>>({})
+
+  useEffect(() => {
+    void getProductionCalendar()
+      .then(setProductionCalendar)
+      .catch((loadError) => setError(describeApiError(loadError, 'Gagal memuat kalender produksi.')))
+  }, [])
 
   const loadParts = useCallback(async () => {
     try {
@@ -82,23 +103,22 @@ export function WeeklyPlanFormPage() {
       setPeriodStart(plan.periodStart.slice(0, 10))
       setPeriodEnd(plan.periodEnd.slice(0, 10))
       setNotes(plan.notes ?? '')
+      const savedDates = [...new Set(plan.lines.flatMap((line) => line.days.map((day) => day.collectDate.slice(0, 10))))].sort()
+      setCollectDates(savedDates)
+      setWorkingDays(savedDates.length)
 
       const loadedLines: FormLine[] = plan.lines.map((line: WeeklyPlanLine) => {
         const part = allParts.find((p) => p.partNumber === line.partNumber)
         const masterData = lineMasterDataStatus(line.cycleTimeSeconds)
         return {
           partNumber: line.partNumber,
-          customerCollectQty: line.customerCollectQty,
           part,
           masterDataStatus: masterData.status,
           masterDataIssues: masterData.issues,
-          distributedDays: line.days.map((d: WeeklyPlanDay) => ({
-            collectDate: d.collectDate,
-            customerCollectQty: d.customerCollectQty,
-            plannedKanban: d.plannedKanban,
-            partialPcs: d.partialPcs,
-            cumulativeQty: d.cumulativeQty,
-          })),
+          dayQuantities: Object.fromEntries(line.days.map((day: WeeklyPlanDay) => [
+            day.collectDate.slice(0, 10),
+            String(day.customerCollectQty),
+          ])),
         }
       })
       setLines(loadedLines)
@@ -119,94 +139,105 @@ export function WeeklyPlanFormPage() {
     }
   }, [isEdit, allParts.length, loadExistingPlan])
 
-  const recalc = useCallback(() => {
-    if (!periodStart || !periodEnd) return
-    try {
-      const calendar = { workdays: [1, 2, 3, 4, 5, 6], holidays: [] }
-      const dates = collectDatesInPeriod(calendar, periodStart, periodEnd)
-      setCollectDates(dates)
-      setWorkingDays(dates.length)
-
-      setLines((prev) =>
-        prev.map((line) => {
-          if (!line.part) return line
-          const qtyPerKanban = line.part.packaging ?? 1
-          const distributed = distributeDays(line.customerCollectQty, dates, qtyPerKanban)
-          return { ...line, distributedDays: distributed }
-        })
-      )
-    } catch (e) {
-      setCollectDates([])
-      setWorkingDays(0)
-    }
-  }, [periodStart, periodEnd])
-
-  useEffect(() => {
-    recalc()
-  }, [recalc])
-
   const handlePeriodChange = (field: 'periodStart' | 'periodEnd', value: string) => {
+    const nextStart = field === 'periodStart' ? value : periodStart
+    const nextEnd = field === 'periodEnd' ? value : periodEnd
+    let nextDates: string[]
+    try {
+      nextDates = collectDatesInPeriod(productionCalendar, nextStart, nextEnd)
+    } catch {
+      nextDates = []
+    }
+    const reconciliation = lines.map((line) => reconcileCollectDates(
+      collectDates,
+      nextDates,
+      line.dayQuantities,
+    ))
+    const removedDates = [...new Set(reconciliation.flatMap((result) => result.removedEnteredDates))]
+    if (removedDates.length > 0 && !window.confirm(`Perubahan periode menghapus Qty Collect pada ${removedDates.join(', ')}. Lanjutkan?`)) {
+      return
+    }
     if (field === 'periodStart') setPeriodStart(value)
     else setPeriodEnd(value)
+    setCollectDates(nextDates)
+    setWorkingDays(nextDates.length)
+    setLines((prev) => prev.map((line, index) => ({
+      ...line,
+      dayQuantities: reconciliation[index].values,
+    })))
   }
 
   const handleAddLine = () => {
-    setPickerLineIndex(lines.length)
+    setSelectedPartNumbers(new Set())
+    setPickerPage(1)
     setShowPartPicker(true)
   }
 
-  const handleEditLine = (index: number) => {
-    setPickerLineIndex(index)
-    setShowPartPicker(true)
-  }
-
-  const handlePartSelect = (part: ProductionPartRecord) => {
-    if (pickerLineIndex === null) return
+  const addPart = (part: ProductionPartRecord) => {
     const masterData = lineMasterDataStatus(part.cycleTime)
-    const qtyPerKanban = part.packaging ?? 1
-    const distributed = distributeDays(0, collectDates, qtyPerKanban)
-
-    setLines((prev) => {
-      const next = [...prev]
-      if (pickerLineIndex >= next.length) {
-        next.push({
-          partNumber: part.partNumber,
-          customerCollectQty: 0,
-          part,
-          masterDataStatus: masterData.status,
-          masterDataIssues: masterData.issues,
-          distributedDays: distributed,
-        })
-      } else {
-        next[pickerLineIndex] = {
-          ...next[pickerLineIndex],
-          partNumber: part.partNumber,
-          part,
-          masterDataStatus: masterData.status,
-          masterDataIssues: masterData.issues,
-          distributedDays: distributeDays(next[pickerLineIndex].customerCollectQty, collectDates, qtyPerKanban),
-        }
-      }
-      return next
-    })
-    setShowPartPicker(false)
-    setPickerLineIndex(null)
+    setLines((prev) => [...prev, {
+      partNumber: part.partNumber,
+      part,
+      masterDataStatus: masterData.status,
+      masterDataIssues: masterData.issues,
+      dayQuantities: Object.fromEntries(collectDates.map((date) => [date, ''])),
+    }])
   }
 
-  const handleQtyChange = (index: number, value: number) => {
-    if (value < 0) return
-    setLines((prev) => {
-      const next = [...prev]
-      const line = next[index]
-      if (!line.part) return prev
-      const qtyPerKanban = line.part.packaging ?? 1
-      next[index] = {
-        ...line,
-        customerCollectQty: value,
-        distributedDays: distributeDays(value, collectDates, qtyPerKanban),
-      }
-      return next
-    })
+  const handleAddSelectedParts = () => {
+    const used = new Set(lines.map((line) => line.partNumber))
+    allParts.filter((part) => selectedPartNumbers.has(part.partNumber) && !used.has(part.partNumber))
+      .forEach(addPart)
+    setShowPartPicker(false)
+    setSelectedPartNumbers(new Set())
+  }
+
+  const handleQtyChange = (index: number, date: string, value: string) => {
+    if (value !== '' && !/^\d*$/.test(value)) return
+    setLines((prev) => prev.map((line, lineIndex) => lineIndex === index
+      ? { ...line, dayQuantities: { ...line.dayQuantities, [date]: value } }
+      : line))
+  }
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>, row: number, column: number) => {
+    const text = event.clipboardData.getData('text')
+    if (!text.includes('\t') && !/[\r\n]/.test(text)) return
+    event.preventDefault()
+    try {
+      const pasted = validateCollectPaste(text, row, column, lines.length, collectDates.length)
+      setLines((prev) => {
+        const next = [...prev]
+        const updated = new Map<number, Record<string, string>>()
+        for (const cell of pasted) {
+          const dayQuantities = updated.get(cell.row) ?? { ...next[cell.row].dayQuantities }
+          dayQuantities[collectDates[cell.column]] = cell.value
+          updated.set(cell.row, dayQuantities)
+        }
+        for (const [rowIndex, dayQuantities] of updated) next[rowIndex] = { ...next[rowIndex], dayQuantities }
+        return next
+      })
+      setError('')
+    } catch (pasteError) {
+      setError(pasteError instanceof Error ? pasteError.message : 'Paste tidak valid.')
+    }
+  }
+
+  const handleGridKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
+    const offsets: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    }
+    const offset = offsets[event.key]
+    if (!offset) return
+    const next = document.querySelector<HTMLInputElement>(
+      `[data-collect-row="${row + offset[0]}"][data-collect-column="${column + offset[1]}"]`,
+    )
+    if (next) {
+      event.preventDefault()
+      next.focus()
+    }
   }
 
   const handleRemoveLine = (index: number) => {
@@ -219,13 +250,23 @@ export function WeeklyPlanFormPage() {
       .filter((p) => !used.has(p.partNumber))
       .filter((p) => categoryFilter === 'all' || p.type === categoryFilter)
       .filter((p) => !search || p.partNumber.toLowerCase().includes(search.toLowerCase()) || p.process.toLowerCase().includes(search.toLowerCase()))
-  }, [allParts, lines, search, categoryFilter])
+      .filter((p) => processFilter === 'all' || p.process === processFilter)
+  }, [allParts, lines, search, categoryFilter, processFilter])
+
+  const processes = useMemo(() => [...new Set(allParts.map((part) => part.process).filter(Boolean))].sort(), [allParts])
+  const pageSize = 50
+  const pickerPageCount = Math.max(1, Math.ceil(availableParts.length / pageSize))
+  const pageParts = availableParts.slice((pickerPage - 1) * pageSize, pickerPage * pageSize)
 
   const hasMissingMasterData = lines.some((l) => l.masterDataStatus === 'MASTER_DATA_MISSING')
   const hasInvalidDates = !periodStart || !periodEnd || collectDates.length === 0
   const hasLines = lines.length > 0
-  const hasZeroQty = lines.some((l) => l.customerCollectQty <= 0)
-  const canSave = hasLines && !hasInvalidDates && !hasZeroQty && !saving
+  const allQuantitiesComplete = hasCompleteCollectValues(lines.map((line) => line.dayQuantities), collectDates)
+  const hasPositiveDemand = lines.some((line) => collectDates.some((date) => Number(line.dayQuantities[date]) > 0))
+  const planTotalQty = allQuantitiesComplete
+    ? lines.reduce((sum, line) => sum + collectDates.reduce((lineSum, date) => lineSum + Number(line.dayQuantities[date]), 0), 0)
+    : null
+  const canSave = hasLines && !hasInvalidDates && allQuantitiesComplete && hasPositiveDemand && !saving
 
   const handleSave = async () => {
     if (!isAdmin) {
@@ -233,7 +274,7 @@ export function WeeklyPlanFormPage() {
       return
     }
     if (!canSave) {
-      setError('Periksa input: periode, minimal 1 part, qty > 0.')
+      setError('Isi Qty Collect untuk setiap tanggal dan pastikan total rencana lebih dari 0.')
       return
     }
 
@@ -248,7 +289,10 @@ export function WeeklyPlanFormPage() {
       notes: notes.trim() || null,
       lines: lines.map((l) => ({
         partNumber: l.partNumber,
-        customerCollectQty: l.customerCollectQty,
+        days: collectDates.map((date) => ({
+          collectDate: date,
+          customerCollectQty: Number(l.dayQuantities[date]),
+        })),
       })),
     }
 
@@ -313,34 +357,26 @@ export function WeeklyPlanFormPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        eyebrow="Production Control"
-        title={isEdit ? 'Edit Weekly Plan' : 'Buat Weekly Plan'}
-        subtitle="Rencana collect mingguan customer. Pilih part Robot G Assy aktif, masukkan total qty per minggu, sistem membagi ke hari kerja (sisa ke hari paling awal)."
-        meta={
-          <>
-            <span className="page-meta__item">
-              <CalendarDays size={12} /> {workingDays} hari kerja ({periodStart} – {periodEnd})
-            </span>
-            {hasMissingMasterData && (
-              <Badge tone="warning" className="badge-with-icon">
-                <AlertCircle size={12} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN missing cycle time
-              </Badge>
-            )}
-          </>
+      <FormDialog
+        open
+        onClose={handleCancel}
+        titleId="weekly-plan-form-title"
+        title={isEdit ? 'Edit Weekly Plan' : 'Buat Rencana Mingguan'}
+          subtitle="Pilih part Robot G Assy aktif, masukkan Qty Collect untuk setiap tanggal, lalu simpan sebagai draft."
+        badge={
+          <span className="page-meta__item">
+            <CalendarDays size={12} /> {workingDays} hari kerja
+          </span>
         }
-        actions={
-          <>
-            <Button variant="secondary" leftIcon={<RefreshCw size={15} />} onClick={handleCancel} disabled={saving}>
-              Batal
-            </Button>
-            <Button variant="primary" leftIcon={<Save size={15} />} loading={saving} onClick={handleSave} disabled={!canSave}>
-              {isEdit ? 'Simpan Perubahan' : 'Buat Rencana'}
-            </Button>
-          </>
-        }
-      />
-
+        className="form-dialog--wide"
+      >
+      <div className="form-actions" style={{ marginBottom: 16 }}>
+        {hasMissingMasterData && (
+          <Badge tone="warning" className="badge-with-icon">
+            <AlertCircle size={12} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN missing cycle time
+          </Badge>
+        )}
+      </div>
       {error && <Callout tone="danger" title="Gagal">{error}</Callout>}
       {notice && <Callout tone="success" title="Berhasil">{notice}</Callout>}
 
@@ -414,201 +450,198 @@ export function WeeklyPlanFormPage() {
 
       <section className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Part Number & Qty Collect</h3>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Qty Collect Harian</h3>
+            <span className="form-hint">Isi setiap tanggal. Kosong berbeda dari 0.</span>
+          </div>
           <Button variant="secondary" leftIcon={<PackageSearch size={15} />} onClick={handleAddLine} disabled={saving || availableParts.length === 0}>
             Tambah Part
           </Button>
         </div>
-
-        {availableParts.length === 0 && lines.length === 0 && (
-          <Callout tone="info" title="Belum Ada Part Tersedia">
-            Semua part Robot G Assy aktif sudah dipakai atau belum ada di Master Data.
-          </Callout>
-        )}
-
-        <div style={{ overflowX: 'auto' }}>
-          <table className="data-table" style={{ minWidth: 1000 }}>
+        <div
+          className="weekly-plan-qty-grid"
+          role="region"
+          aria-label="Grid Qty Collect Harian"
+          tabIndex={0}
+        >
+          <table className="data-table" style={{ minWidth: 760 + collectDates.length * 120 }}>
             <thead>
               <tr>
-                <th style={{ width: 40 }}>#</th>
-                <th style={{ minWidth: 180 }}>Part Number</th>
-                <th style={{ minWidth: 200 }}>Deskripsi</th>
-                <th style={{ width: 100, textAlign: 'center' }}>Pack</th>
-                <th style={{ width: 100, textAlign: 'center' }}>Cycle Time</th>
-                <th style={{ width: 100, textAlign: 'center' }}>Master Data</th>
-                <th style={{ width: 140, textAlign: 'right' }}>Qty Collect <span className="required">*</span></th>
-                <th style={{ width: 80 }}></th>
+                <th scope="col">Part Number</th>
+                <th scope="col">Process</th>
+                <th scope="col">Pack</th>
+                {collectDates.map((date) => (
+                  <th scope="col" key={date} style={{ minWidth: 110, textAlign: 'center' }}>
+                    <div>{formatDate(date)}</div>
+                    <div className="mono muted" style={{ fontSize: 10 }}>{date}</div>
+                  </th>
+                ))}
+                <th scope="col">Total Qty</th>
+                <th scope="col">Master Data</th>
+                <th scope="col"><span className="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody>
-              {lines.length === 0 && (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
-                    Belum ada part. Klik <strong>Tambah Part</strong> untuk mulai.
-                  </td>
-                </tr>
-              )}
-              {lines.map((line, index) => (
-                <tr key={`${line.partNumber}-${index}`}>
-                  <td style={{ textAlign: 'center' }}>{index + 1}</td>
-                  <td className="mono strong">{line.partNumber}</td>
-                  <td>{line.part?.process ?? '-'}</td>
-                  <td style={{ textAlign: 'center' }} className="mono">{line.part?.packaging ?? 1}</td>
-                  <td style={{ textAlign: 'center' }} className="mono">
-                    {line.part?.cycleTime ? `${line.part.cycleTime}s` : <span className="muted">—</span>}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>
-                      {line.masterDataStatus}
-                    </Badge>
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      className="input mono"
-                      style={{ width: 120 }}
-                      value={line.customerCollectQty}
-                      onChange={(e) => handleQtyChange(index, parseInt(e.target.value) || 0)}
-                      min={1}
-                      disabled={saving}
-                      aria-label={`Qty collect untuk ${line.partNumber}`}
-                    />
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      leftIcon={<X size={14} />}
-                      onClick={() => handleRemoveLine(index)}
-                      disabled={saving}
-                      aria-label={`Hapus ${line.partNumber}`}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {lines.length > 0 && (
-        <section className="card">
-          <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 600 }}>Distribusi Harian (Preview)</h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="data-table" style={{ minWidth: 800 }}>
-              <thead>
-                <tr>
-                  <th style={{ minWidth: 160 }}>Part Number</th>
-                  <th style={{ minWidth: 120 }}>Total Qty</th>
-                  <th style={{ minWidth: 100, textAlign: 'center' }}>Pack</th>
-                  {collectDates.map((date) => (
-                    <th key={date} style={{ minWidth: 90, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div>{formatDate(date)}</div>
-                      <div className="mono muted" style={{ fontSize: 10 }}>{date}</div>
-                    </th>
-                  ))}
-                  <th style={{ width: 100, textAlign: 'right' }}>Total Kanban</th>
-                  <th style={{ width: 80, textAlign: 'right' }}>Sisa Pcs</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((line, index) => (
-                  <tr key={`${line.partNumber}-${index}-dist`}>
-                    <td className="mono strong">{line.partNumber}</td>
-                    <td className="mono" style={{ textAlign: 'right' }}>{formatNumber(line.customerCollectQty)}</td>
-                    <td style={{ textAlign: 'center' }} className="mono">{line.part?.packaging ?? 1}</td>
-                    {collectDates.map((date, dayIndex) => {
-                      const day = line.distributedDays[dayIndex]
-                      if (!day) return <td key={date} style={{ textAlign: 'center' }} className="muted">—</td>
+              {lines.length === 0 ? (
+                <tr><td colSpan={collectDates.length + 5} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
+                  Belum ada part. Klik <strong>Tambah Part</strong> untuk mulai.
+                </td></tr>
+              ) : lines.map((line, rowIndex) => {
+                const complete = hasCompleteCollectValues([line.dayQuantities], collectDates)
+                const total = complete ? collectDates.reduce((sum, date) => sum + Number(line.dayQuantities[date]), 0) : null
+                return (
+                  <tr key={line.partNumber}>
+                    <th scope="row" className="mono strong">{line.partNumber}</th>
+                    <td>{line.part?.process ?? '-'}</td>
+                    <td className="mono">{line.part?.packaging ?? 1}</td>
+                    {collectDates.map((date, columnIndex) => {
+                      const quantity = line.dayQuantities[date] ?? ''
+                      const qtyPerKanban = line.part?.packaging ?? 1
+                      const qty = quantity !== '' && /^\d+$/.test(quantity) ? Number(quantity) : null
                       return (
-                        <td key={date} style={{ textAlign: 'center' }} className="cell-stack">
-                          <span className="cell-main mono strong">{day.plannedKanban}K / {day.customerCollectQty} pcs</span>
-                          <span className="cell-sub mono muted">
-                            {day.partialPcs > 0 && `+${day.partialPcs} sisa`}
-                          </span>
+                        <td key={date}>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="input mono"
+                            value={quantity}
+                            onChange={(event) => handleQtyChange(rowIndex, date, event.target.value)}
+                            onBlur={(event) => handleQtyChange(rowIndex, date, normalizeCollectInput(event.target.value))}
+                            onPaste={(event) => handlePaste(event, rowIndex, columnIndex)}
+                            onKeyDown={(event) => handleGridKeyDown(event, rowIndex, columnIndex)}
+                            data-collect-row={rowIndex}
+                            data-collect-column={columnIndex}
+                            disabled={saving}
+                            aria-label={`Qty Collect ${line.partNumber} ${date}`}
+                          />
+                          {qty !== null && (
+                            <span className="form-hint">{Math.floor(qty / qtyPerKanban)}K / {qty % qtyPerKanban} pcs sisa</span>
+                          )}
                         </td>
                       )
                     })}
-                    <td style={{ textAlign: 'right' }} className="mono strong">
-                      {line.distributedDays.reduce((sum, d) => sum + d.plannedKanban, 0)}
+                    <td className="mono">{total === null ? '—' : formatNumber(total)}</td>
+                    <td><Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>{line.masterDataStatus}</Badge></td>
+                    <td>
+                      <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => handleRemoveLine(rowIndex)} disabled={saving} aria-label={`Hapus ${line.partNumber}`} />
                     </td>
-                    <td style={{ textAlign: 'right' }} className="mono muted">
-                      {line.distributedDays.reduce((sum, d) => sum + d.partialPcs, 0)}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!allQuantitiesComplete && lines.length > 0 && (
+          <div className="form-hint" role="status">Lengkapi seluruh sel, termasuk 0 bila tidak ada Qty Collect.</div>
+        )}
+        {planTotalQty !== null && (
+          <div className="form-hint" aria-live="polite">
+            Total Qty Collect semua part: <strong>{formatNumber(planTotalQty)} pcs</strong>
+          </div>
+        )}
+        {productionCalendar.source === 'default' && (
+          <div className="form-hint"><Info size={14} /> Kalender belum dikonfigurasi Admin; preview memakai default.</div>
+        )}
+      </section>
+
+      <div className="form-actions">
+        <Button variant="secondary" onClick={handleCancel} disabled={saving}>Batal</Button>
+        <Button variant="primary" leftIcon={<Save size={15} />} loading={saving} onClick={handleSave} disabled={!canSave}>
+          {isEdit ? 'Simpan Perubahan' : 'Buat Rencana'}
+        </Button>
+      </div>
+
+      </FormDialog>
+      <FormDialog
+        open={showPartPicker}
+        onClose={() => { setShowPartPicker(false); setSelectedPartNumbers(new Set()) }}
+        titleId="weekly-plan-part-picker-title"
+        title="Pilih Part"
+        subtitle="Cari, filter, lalu pilih satu atau beberapa part Robot G Assy aktif."
+        className="form-dialog--wide"
+      >
+        <div className="toolbar-group" style={{ marginBottom: 12 }}>
+          <div style={{ flex: 1, maxWidth: 300 }}>
+            <SearchInput value={search} onChange={(value) => { setSearch(value); setPickerPage(1) }} placeholder="Cari PN atau deskripsi..." className="search-inline" />
+          </div>
+          <div className="select-wrap">
+            <select className="select" value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value as 'all' | typeof categories[number]); setPickerPage(1) }} style={{ width: 160 }} aria-label="Filter kategori">
+              <option value="all">Semua kategori</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </div>
+          <div className="select-wrap">
+            <select className="select" value={processFilter} onChange={(e) => { setProcessFilter(e.target.value); setPickerPage(1) }} style={{ width: 180 }} aria-label="Kelompok process">
+              <option value="all">Semua process</option>
+              {processes.map((process) => <option key={process} value={process}>{process}</option>)}
+            </select>
+          </div>
+        </div>
+        {availableParts.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>Tidak ada part tersedia.</div>
+        ) : (
+          <div style={{ overflow: 'auto' }}>
+            <table className="data-table" style={{ minWidth: 500 }}>
+              <thead>
+                <tr>
+                  <th>Part Number</th>
+                  <th>Deskripsi</th>
+                  <th style={{ textAlign: 'center' }}>Pack</th>
+                  <th style={{ textAlign: 'center' }}>Cycle Time</th>
+                  <th style={{ textAlign: 'center' }}>Master Data</th>
+                  <th style={{ width: 60 }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageParts.map((part) => (
+                  <tr key={part.partNumber}>
+                    <td className="mono strong">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedPartNumbers.has(part.partNumber)}
+                          onChange={(event) => setSelectedPartNumbers((current) => togglePageSelection(current, [part.partNumber], event.target.checked))}
+                          aria-label={`Pilih ${part.partNumber}`}
+                        />
+                        {' '}{part.partNumber}
+                      </label>
                     </td>
+                    <td>{part.process}</td>
+                    <td style={{ textAlign: 'center' }} className="mono">{part.packaging ?? 1}</td>
+                    <td style={{ textAlign: 'center' }} className="mono">{part.cycleTime ? `${part.cycleTime}s` : <span className="muted">-</span>}</td>
+                    <td style={{ textAlign: 'center' }}>
+                      <Badge tone={part.cycleTime ? 'success' : 'warning'}>{part.cycleTime ? 'OK' : 'MISSING'}</Badge>
+                    </td>
+                    <td />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Callout tone="info" title="Catatan Distribusi">
-            <div className="small">
-              <Info size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'middle' }} />
-              Qty dibagi rata ke hari kerja. <strong>Sisa (remainder) dialokasikan ke hari paling awal</strong>, 1 pcs per hari.
-              Total harian selalu sama dengan input. Kolom "Kanban" = floor(qty/pack), "Sisa Pcs" = qty % pack.
-              Hari kerja dari <code>production-calendar</code> AppSetting (Mon–Sat, libur dikecualikan).
-            </div>
-          </Callout>
-        </section>
-      )}
-
-      {showPartPicker && (
-        <div className="modal-overlay" onClick={() => setShowPartPicker(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, maxHeight: '80vh' }}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: 14 }}>{pickerLineIndex !== null && pickerLineIndex < lines.length ? 'Ganti Part' : 'Pilih Part'}</h3>
-              <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => setShowPartPicker(false)} />
-            </div>
-            <div className="modal-body" style={{ padding: 16, overflow: 'auto' }}>
-              <div className="toolbar-group" style={{ marginBottom: 12 }}>
-                <div style={{ flex: 1, maxWidth: 300 }}>
-                  <SearchInput value={search} onChange={setSearch} placeholder="Cari PN atau deskripsi…" className="search-inline" />
-                </div>
-                <div className="select-wrap">
-                  <select className="select" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as 'all' | typeof categories[number])} style={{ width: 160 }}>
-                    <option value="all">Semua kategori</option>
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              {availableParts.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>Tidak ada part tersedia.</div>
-              ) : (
-                <table className="data-table" style={{ minWidth: 500 }}>
-                  <thead>
-                    <tr>
-                      <th>Part Number</th>
-                      <th>Deskripsi</th>
-                      <th style={{ textAlign: 'center' }}>Pack</th>
-                      <th style={{ textAlign: 'center' }}>Cycle Time</th>
-                      <th style={{ textAlign: 'center' }}>Master Data</th>
-                      <th style={{ width: 60 }}></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {availableParts.map((part) => (
-                      <tr key={part.partNumber}>
-                        <td className="mono strong">{part.partNumber}</td>
-                        <td>{part.process}</td>
-                        <td style={{ textAlign: 'center' }} className="mono">{part.packaging ?? 1}</td>
-                        <td style={{ textAlign: 'center' }} className="mono">{part.cycleTime ? `${part.cycleTime}s` : <span className="muted">—</span>}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Badge tone={part.cycleTime ? 'success' : 'warning'}>{part.cycleTime ? 'OK' : 'MISSING'}</Badge>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Button variant="primary" size="sm" onClick={() => handlePartSelect(part)}>Pilih</Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+        )}
+        <div className="form-actions" style={{ justifyContent: 'space-between', marginTop: 12 }}>
+          <Button
+            variant="secondary"
+            onClick={() => setSelectedPartNumbers((current) => {
+              const shouldSelect = !pageParts.every((part) => current.has(part.partNumber))
+              return togglePageSelection(current, pageParts.map((part) => part.partNumber), shouldSelect)
+            })}
+            disabled={pageParts.length === 0}
+          >
+            {pageParts.every((part) => selectedPartNumbers.has(part.partNumber)) ? 'Batal pilih halaman' : 'Pilih semua di halaman'}
+          </Button>
+          <div className="toolbar-group">
+            <Button variant="secondary" onClick={() => setPickerPage((page) => Math.max(1, page - 1))} disabled={pickerPage <= 1}>Sebelumnya</Button>
+            <span aria-live="polite">Halaman {pickerPage} / {pickerPageCount} ({availableParts.length} part)</span>
+            <Button variant="secondary" onClick={() => setPickerPage((page) => Math.min(pickerPageCount, page + 1))} disabled={pickerPage >= pickerPageCount}>Berikutnya</Button>
+            <Button variant="primary" onClick={handleAddSelectedParts} disabled={selectedPartNumbers.size === 0}>
+              Tambahkan {selectedPartNumbers.size} part
+            </Button>
           </div>
         </div>
-      )}
+      </FormDialog>
     </div>
   )
 }

@@ -83,6 +83,7 @@ export default function App() {
                 <Route path="/production/collect-plans" element={<CollectPlanPage />} />
                 <Route path="/production/results" element={<ProductionResultsPage />} />
                 <Route path="/production/weekly-plan" element={<WeeklyPlanListPage />} />
+                <Route path="/production/weekly-plan/new" element={<WeeklyPlanFormPage />} />
                 <Route path="/production/weekly-plan/create" element={<WeeklyPlanFormPage />} />
                 <Route path="/production/weekly-plan/edit/:id" element={<WeeklyPlanFormPage />} />
                 <Route path="/production/weekly-plan/:id" element={<WeeklyPlanDetailPage />} />

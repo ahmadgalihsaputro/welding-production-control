@@ -110,7 +110,7 @@ test('summary tab shows invariant checks, overload banner, and operationalReady 
 
 test('summary tab computes totals from dailyAllocations with labeled units', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  for (const label of ['Total Demand (pcs)', 'Teralokasi (pcs)', 'Backlog (pcs)', 'Overtime (menit)', 'Spare (menit)']) {
+  for (const label of ['Total Demand (pcs)', 'Teralokasi (pcs)', 'Backlog (pcs)', 'Overtime (jam)', 'Spare (jam)']) {
     assert.ok(page.includes(label), `stat label missing: ${label}`)
   }
 })

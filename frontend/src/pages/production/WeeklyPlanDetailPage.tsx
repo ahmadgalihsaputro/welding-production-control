@@ -20,10 +20,19 @@ import {
   hasOverload,
 } from '../../lib/approvalReleaseView'
 import {
+  approveWeeklyPlan,
   calculateWeeklyPlan,
+  describeApprovalError,
   describePersistError,
+  describeReleaseError,
   getWeeklyPlan,
+  releaseWeeklyPlanToQueue,
+  type WeeklyPlanApprovalInput,
+  type WeeklyPlanApprovalResponse,
   type WeeklyPlanCalculateResponse,
+  type WeeklyPlanReleaseDetail,
+  type WeeklyPlanReleaseInput,
+  type WeeklyPlanReleaseResponse,
   type WeeklyProductionPlan,
 } from '../../lib/weeklyPlanApi'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
@@ -62,6 +71,10 @@ const STAGE4_PERSIST_ACTIVATED = false
 const PERSIST_LOCKED_REASON =
   'Stage 4 belum diaktifkan untuk penyimpanan operasional (migrasi produksi dan keputusan A-02/A-06/A-08 masih pending).'
 
+function formatMinutesAsHours(minutes: number): string {
+  return (minutes / 60).toFixed(2)
+}
+
 function InvariantRow({ ok, label }: { ok: boolean; label: string }) {
   return (
     <div className="cell-stack" style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -85,8 +98,18 @@ export function WeeklyPlanDetailPage() {
   const [loading, setLoading] = useState(true)
   const [calculating, setCalculating] = useState(false)
   const [persisting, setPersisting] = useState(false)
+  const [approving, setApproving] = useState(false)
+  const [releasing, setReleasing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  // Approval state
+  const [approvalReason, setApprovalReason] = useState('')
+  const [approvalResult, setApprovalResult] = useState<WeeklyPlanApprovalResponse | null>(null)
+
+  // Release state
+  const [releaseReason, setReleaseReason] = useState('')
+  const [releaseResult, setReleaseResult] = useState<WeeklyPlanReleaseResponse | null>(null)
 
   const loadPlan = useCallback(async () => {
     if (!id) return
@@ -153,6 +176,74 @@ export function WeeklyPlanDetailPage() {
       setError(describePersistError(persistError))
     } finally {
       setPersisting(false)
+    }
+  }
+
+  // Approval handler. Blocked by STAGE4_PERSIST_ACTIVATED gate — no HTTP
+  // request is sent while the gate is closed. Reason is required (min 10)
+  // only when the plan has overload; the backend enforces this.
+  const handleApprove = async () => {
+    if (!id || !isAdmin) {
+      setError('Hanya Admin yang boleh menyetujui rencana.')
+      return
+    }
+    if (!STAGE4_PERSIST_ACTIVATED) return
+    if (result && hasOverload(result) && approvalReason.trim().length < 10) {
+      setError('Alasan persetujuan minimal 10 karakter saat ada overload.')
+      return
+    }
+    setApproving(true)
+    setError('')
+    setNotice('')
+    try {
+      const input: WeeklyPlanApprovalInput = approvalReason.trim() ? { reason: approvalReason.trim() } : {}
+      const response = await approveWeeklyPlan(id, input)
+      setApprovalResult(response)
+      setApprovalReason('')
+      setNotice('Rencana disetujui. Status: approved.')
+      await loadPlan()
+    } catch (approvalError) {
+      setError(describeApprovalError(approvalError))
+    } finally {
+      setApproving(false)
+    }
+  }
+
+  // Release handler. Blocked by STAGE4_PERSIST_ACTIVATED gate — no HTTP
+  // request is sent while the gate is closed. releaseReason is always
+  // required (min 5). Release quantity = plannedQtyPcs; backlog never queued.
+  const handleRelease = async () => {
+    if (!id || !isAdmin) {
+      setError('Hanya Admin yang boleh merilis rencana produksi.')
+      return
+    }
+    if (!STAGE4_PERSIST_ACTIVATED) return
+    if (releaseReason.trim().length < 5) {
+      setError('Alasan rilis minimal 5 karakter.')
+      return
+    }
+    if (!result?.operationalReady) {
+      setError('Rencana belum siap operasional untuk rilis.')
+      return
+    }
+    if (!plan || plan.status !== 'approved') {
+      setError('Rencana harus berstatus approved sebelum dirilis.')
+      return
+    }
+    setReleasing(true)
+    setError('')
+    setNotice('')
+    try {
+      const input: WeeklyPlanReleaseInput = { releaseReason: releaseReason.trim() }
+      const response = await releaseWeeklyPlanToQueue(id, input)
+      setReleaseResult(response)
+      setReleaseReason('')
+      setNotice(`Rilis selesai. ${response.createdQueueItems} QueueItem dibuat.`)
+      await loadPlan()
+    } catch (releaseError) {
+      setError(describeReleaseError(releaseError))
+    } finally {
+      setReleasing(false)
     }
   }
 
@@ -236,16 +327,27 @@ export function WeeklyPlanDetailPage() {
       {notice && <Callout tone="info" title="Info">{notice}</Callout>}
       {loading && !plan && <Callout tone="info">Memuat data rencana…</Callout>}
 
-      {result && !result.operationalReady && (
-        <Callout tone="warning" title="Stage 4 belum siap operasional">
-          Hasil kalkulasi <strong>belum dapat dipakai sebagai rencana produksi resmi</strong>.
-          Ada master data atau konfigurasi produksi yang belum lengkap:
-          {result.weeklySummary.daysWithMasterDataMissing > 0 && (
-            <> {result.weeklySummary.daysWithMasterDataMissing} hari dengan master data kurang.</>
-          )}
-          {' '}Lengkapi cycle time di menu <a href="/master/cycle-time">Cycle Time &amp; Capacity</a> lalu hitung ulang.
-        </Callout>
-      )}
+      {result && !result.operationalReady && (() => {
+        const blockers = result.readinessBlockers ?? []
+        const hasMissingCt = blockers.some((b) => b.startsWith('CYCLE_TIME_MISSING:'))
+        const hasProvisionalCt = blockers.some((b) => b.startsWith('CYCLE_TIMES_PROVISIONAL'))
+        const hasShiftConfig = blockers.some((b) => b.startsWith('SHIFT_CONFIG_') || b.startsWith('NO_ACTIVE_SHIFT'))
+        const hasCalendarFallback = blockers.some((b) => b.startsWith('CALENDAR_SOURCE'))
+        const hasMasterData = hasMissingCt || result.weeklySummary.daysWithMasterDataMissing > 0
+        return (
+          <Callout tone="warning" title="Stage 4 belum siap operasional">
+            Hasil kalkulasi <strong>belum dapat dipakai sebagai rencana produksi resmi</strong>.
+            <div className="cell-stack" style={{ marginTop: 8 }}>
+              {hasMissingCt && <span className="cell-sub">Cycle time belum tersedia untuk sebagian part. Lengkapi di menu <a href="/master/cycle-time">Cycle Time &amp; Capacity</a>.</span>}
+              {hasProvisionalCt && <span className="cell-sub">Cycle time sudah terisi untuk part provisional, tetapi masih menunggu konfirmasi owner. Jangan isi ulang nilai; tunggu keputusan final.</span>}
+              {hasShiftConfig && <span className="cell-sub">Konfigurasi shift belum lengkap/valid (operatorCount/jam kerja/overtime). Lengkapi konfigurasi shift aktif.</span>}
+               {hasCalendarFallback && <span className="cell-sub">Kalender produksi masih fallback (belum tersimpan sebagai AppSetting production-calendar); kalkulasi ini hanya preview dan bukan jadwal operasional.</span>}
+              {hasMasterData && !hasMissingCt && <span className="cell-sub">Master data produksi belum lengkap untuk sebagian hari/part.</span>}
+              {!hasMissingCt && !hasProvisionalCt && !hasShiftConfig && !hasCalendarFallback && !hasMasterData && <span className="cell-sub">Ada blocker readiness lain. Lihat detail blocker pada respons kalkulasi.</span>}
+            </div>
+          </Callout>
+        )
+      })()}
       {result && result.operationalReady && (
         <Callout tone="success" title="Master data lengkap">
           Semua hari memiliki master data lengkap. Keputusan bisnis A-02/A-06/A-08 masih
@@ -255,7 +357,7 @@ export function WeeklyPlanDetailPage() {
       {result && result.weeklySummary.daysWithOverload > 0 && (
         <Callout tone="danger" title="Overload terdeteksi">
           <AlertTriangle size={13} /> {result.weeklySummary.daysWithOverload} hari melebihi kapasitas
-          ({formatNumber(totals?.overloadMinutes ?? 0)} menit kelebihan). Backlog total{' '}
+          ({formatMinutesAsHours(totals?.overloadMinutes ?? 0)} jam kelebihan). Backlog total{' '}
           {formatNumber(totals?.backlogPcs ?? 0)} pcs.
         </Callout>
       )}
@@ -278,9 +380,9 @@ export function WeeklyPlanDetailPage() {
                 <StatCard label="Backlog (pcs)" value={formatNumber(totals.backlogPcs)} icon={PackageX} tone={totals.backlogPcs > 0 ? 'red' : 'green'} />
                 <StatCard label="Shift 1 (pcs)" value={formatNumber(totals.s1Pcs)} icon={Clock} tone="orange" />
                 <StatCard label="Shift 2 (pcs)" value={formatNumber(totals.s2Pcs)} icon={Clock} tone="purple" />
-                <StatCard label="Overtime (menit)" value={formatNumber(totals.overtimeMinutes)} icon={Clock} tone={totals.overtimeMinutes > 0 ? 'red' : 'green'} />
-                <StatCard label="Spare (menit)" value={formatNumber(totals.spareMinutes)} icon={Clock} tone="green" />
-                <StatCard label="Overload (menit)" value={formatNumber(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
+                <StatCard label="Overtime (jam)" value={formatMinutesAsHours(totals.overtimeMinutes)} icon={Clock} tone={totals.overtimeMinutes > 0 ? 'red' : 'green'} />
+                <StatCard label="Spare (jam)" value={formatMinutesAsHours(totals.spareMinutes)} icon={Clock} tone="green" />
+                <StatCard label="Overload (jam)" value={formatMinutesAsHours(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
               </div>
 
               <div>
@@ -299,10 +401,10 @@ export function WeeklyPlanDetailPage() {
                 <h3 style={{ margin: '0 0 8px' }}>Ringkasan Mingguan</h3>
                 <div className="cell-stack">
                   <span className="cell-sub">
-                    Total menit terpakai: {formatNumber(result.weeklySummary.totalMinutes)} menit
+                    Total durasi terpakai: {formatMinutesAsHours(result.weeklySummary.totalMinutes)} jam
                   </span>
                   <span className="cell-sub">
-                    Backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs ({formatNumber(result.weeklySummary.totalBacklogMinutes)} menit)
+                    Backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs ({formatMinutesAsHours(result.weeklySummary.totalBacklogMinutes)} jam)
                   </span>
                   <span className="cell-sub">
                     Hari overload: {result.weeklySummary.daysWithOverload} • hari master data kurang:{' '}
@@ -324,9 +426,10 @@ export function WeeklyPlanDetailPage() {
                         acc.s1 += l.s1Pcs
                         acc.s2 += l.s2Pcs
                         acc.backlog += l.backlogPcs
+                        acc.totalMinutes += l.totalMinutes
                         return acc
                       },
-                      { planned: 0, s1: 0, s2: 0, backlog: 0 },
+                      { planned: 0, s1: 0, s2: 0, backlog: 0, totalMinutes: 0 },
                     )
                     return (
                       <div key={line.id} className="cell-stack" style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
@@ -335,7 +438,7 @@ export function WeeklyPlanDetailPage() {
                           {line.masterDataStatus === 'OK' ? 'Master data OK' : 'Master data kurang'}
                         </Badge>
                         <span className="cell-sub">
-                          demand {formatNumber(line.customerCollectQty)} pcs • planned {formatNumber(agg.planned)} pcs
+                          durasi {formatMinutesAsHours(agg.totalMinutes)} jam • demand {formatNumber(line.customerCollectQty)} pcs • planned {formatNumber(agg.planned)} pcs
                           (S1 {formatNumber(agg.s1)} + S2 {formatNumber(agg.s2)}) • backlog {formatNumber(agg.backlog)} pcs
                         </span>
                       </div>
@@ -371,12 +474,12 @@ export function WeeklyPlanDetailPage() {
                 <StatCard label="Total Demand (pcs)" value={formatNumber(totals.demandPcs)} icon={ClipboardList} tone="orange" />
                 <StatCard label="Teralokasi (pcs)" value={formatNumber(totals.allocatedPcs)} icon={Activity} tone="sky" />
                 <StatCard label="Backlog (pcs)" value={formatNumber(totals.backlogPcs)} icon={PackageX} tone={totals.backlogPcs > 0 ? 'red' : 'green'} />
-                <StatCard label="Overload (menit)" value={formatNumber(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
-                <StatCard label="Spare (menit)" value={formatNumber(totals.spareMinutes)} icon={Clock} tone="green" />
+                <StatCard label="Overload (jam)" value={formatMinutesAsHours(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
+                <StatCard label="Spare (jam)" value={formatMinutesAsHours(totals.spareMinutes)} icon={Clock} tone="green" />
               </div>
 
               <span className="cell-sub">
-                Backlog adalah pcs yang tidak teralokasi. Spare adalah sisa kapasitas menit.
+                Backlog adalah pcs yang tidak teralokasi. Spare adalah sisa kapasitas dalam jam.
                 Baris line tanpa alokasi tetap tampil dengan nilai 0.
               </span>
 
@@ -392,13 +495,13 @@ export function WeeklyPlanDetailPage() {
                     </div>
 
                     <div className="cell-sub" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                      <span>Normal (menit) <strong>{formatNumber(alloc.normalMinutes)}</strong></span>
-                      <span>Overtime (menit) <strong>{formatNumber(alloc.overtimeMinutes)}</strong></span>
-                      <span>Spare normal (menit) <strong>{formatNumber(alloc.normalSpareMinutes)}</strong></span>
-                      <span>Spare overtime (menit) <strong>{formatNumber(alloc.overtimeSpareMinutes)}</strong></span>
-                      <span>Total spare (menit) <strong>{formatNumber(alloc.totalSpareMinutes)}</strong></span>
-                      <span>Overload (menit) <strong>{formatNumber(alloc.overloadMinutes)}</strong></span>
-                      <span>Total menit hari <strong>{formatNumber(alloc.totalMinutes)}</strong></span>
+                      <span>Normal (jam) <strong>{formatMinutesAsHours(alloc.normalMinutes)}</strong></span>
+                      <span>Overtime (jam) <strong>{formatMinutesAsHours(alloc.overtimeMinutes)}</strong></span>
+                      <span>Spare normal (jam) <strong>{formatMinutesAsHours(alloc.normalSpareMinutes)}</strong></span>
+                      <span>Spare overtime (jam) <strong>{formatMinutesAsHours(alloc.overtimeSpareMinutes)}</strong></span>
+                      <span>Total spare (jam) <strong>{formatMinutesAsHours(alloc.totalSpareMinutes)}</strong></span>
+                      <span>Overload (jam) <strong>{formatMinutesAsHours(alloc.overloadMinutes)}</strong></span>
+                      <span>Total durasi hari (jam) <strong>{formatMinutesAsHours(alloc.totalMinutes)}</strong></span>
                     </div>
 
                     <div className="cell-stack">
@@ -416,7 +519,7 @@ export function WeeklyPlanDetailPage() {
                             <th className="num">Shift 1 (pcs)</th>
                             <th className="num">Shift 2 (pcs)</th>
                             <th className="num">Backlog (pcs)</th>
-                            <th className="num">Total menit line</th>
+                            <th className="num">Total jam line</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -431,7 +534,7 @@ export function WeeklyPlanDetailPage() {
                               <td className="num">{formatNumber(line.s1Pcs)}</td>
                               <td className="num">{formatNumber(line.s2Pcs)}</td>
                               <td className="num">{formatNumber(line.backlogPcs)}</td>
-                              <td className="num">{formatNumber(line.totalMinutes)}</td>
+                              <td className="num">{formatMinutesAsHours(line.totalMinutes)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -443,7 +546,7 @@ export function WeeklyPlanDetailPage() {
                             <td className="num"><strong>{formatNumber(group.s1Pcs)}</strong></td>
                             <td className="num"><strong>{formatNumber(group.s2Pcs)}</strong></td>
                             <td className="num"><strong>{formatNumber(group.backlogPcs)}</strong></td>
-                            <td className="num"><strong>{formatNumber(alloc.totalMinutes)}</strong></td>
+                            <td className="num"><strong>{formatMinutesAsHours(alloc.totalMinutes)}</strong></td>
                           </tr>
                         </tfoot>
                       </table>
@@ -535,17 +638,18 @@ export function WeeklyPlanDetailPage() {
                       </div>
 
                       {rows.length > 0 && (
-                        <div className="table-wrap">
+                        <div className="table-wrap" role="region" tabIndex={0} aria-label={`Alokasi part dan shift ${formatDateIndo(alloc.collectDate)}`}>
                           <table className="data-table table-compact">
                             <thead>
                               <tr>
                                 <th>Part number</th>
-                                <th>Shift</th>
+                                <th>Cycle time (detik/pcs)</th>
+                                <th>Shift tujuan</th>
                                 <th className="num">Pcs</th>
                                 <th className="num">Kanban</th>
-                                <th className="num">Total menit</th>
-                                <th className="num">Normal (menit)</th>
-                                <th className="num">Overtime (menit)</th>
+                                <th className="num">Total jam</th>
+                                <th className="num">Normal (jam)</th>
+                                <th className="num">Overtime (jam)</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -558,6 +662,7 @@ export function WeeklyPlanDetailPage() {
                                       <Badge tone="warning">Master data kurang</Badge>
                                     )}
                                   </td>
+                                  <td className="num">{row.cycleTimeSeconds === null ? '—' : formatNumber(row.cycleTimeSeconds)}</td>
                                   <td>
                                     <Badge tone={row.shift === 1 ? 'orange' : 'sky'}>Shift {row.shift}</Badge>
                                   </td>
@@ -568,9 +673,9 @@ export function WeeklyPlanDetailPage() {
                                       <span className="cell-sub">{formatNumber(row.partialCount)} parsial</span>
                                     )}
                                   </td>
-                                  <td className="num">{formatNumber(row.totalMinutes)}</td>
-                                  <td className="num">{formatNumber(row.normalMinutes)}</td>
-                                  <td className="num">{formatNumber(row.overtimeMinutes)}</td>
+                                  <td className="num">{formatMinutesAsHours(row.totalMinutes)}</td>
+                                  <td className="num">{formatMinutesAsHours(row.normalMinutes)}</td>
+                                  <td className="num">{formatMinutesAsHours(row.overtimeMinutes)}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -584,14 +689,16 @@ export function WeeklyPlanDetailPage() {
                             <Badge tone="danger">Backlog</Badge>
                             <span className="cell-sub">Backlog (tidak dialokasikan) — bukan alokasi produksi.</span>
                           </div>
-                          <div className="table-wrap">
+                          <div className="table-wrap" role="region" tabIndex={0} aria-label={`Backlog part ${formatDateIndo(alloc.collectDate)}`}>
                             <table className="data-table table-compact">
                               <thead>
                                 <tr>
                                   <th>Part number</th>
+                                  <th>Cycle time (detik/pcs)</th>
                                   <th className="num">Pcs</th>
                                   <th className="num">Kanban</th>
-                                  <th className="num">Total menit</th>
+                                  <th>Shift tujuan</th>
+                                  <th className="num">Total jam</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -601,6 +708,7 @@ export function WeeklyPlanDetailPage() {
                                       <span className="cell-main mono strong">{row.partNumber}</span>
                                       <span className="cell-sub mono">Line {row.lineName ?? '—'}</span>
                                     </td>
+                                    <td className="num">{row.cycleTimeSeconds === null ? '—' : formatNumber(row.cycleTimeSeconds)}</td>
                                     <td className="num">{formatNumber(row.pcs)}</td>
                                     <td className="num">
                                       {formatNumber(row.unitCount)}
@@ -608,7 +716,8 @@ export function WeeklyPlanDetailPage() {
                                         <span className="cell-sub">{formatNumber(row.partialCount)} parsial</span>
                                       )}
                                     </td>
-                                    <td className="num">{formatNumber(row.totalMinutes)}</td>
+                                    <td>Tidak dialokasikan</td>
+                                    <td className="num">{formatMinutesAsHours(row.totalMinutes)}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -703,11 +812,11 @@ export function WeeklyPlanDetailPage() {
                       <StatCard label="Hari tersimpan" value={formatNumber(savedTotals.savedDayCount)} icon={Calendar} tone="orange" />
                       <StatCard label="Planned tersimpan (pcs)" value={formatNumber(savedTotals.plannedPcs)} icon={Activity} tone="sky" />
                       <StatCard label="Backlog tersimpan (pcs)" value={formatNumber(savedTotals.backlogPcs)} icon={PackageX} tone={savedTotals.backlogPcs > 0 ? 'red' : 'green'} />
-                      <StatCard label="Overload tersimpan (menit)" value={formatNumber(savedTotals.overloadMinutes)} icon={AlertTriangle} tone={savedTotals.overloadMinutes > 0 ? 'red' : 'green'} />
+                      <StatCard label="Overload tersimpan (jam)" value={formatMinutesAsHours(savedTotals.overloadMinutes)} icon={AlertTriangle} tone={savedTotals.overloadMinutes > 0 ? 'red' : 'green'} />
                     </div>
 
                     <span className="cell-sub">
-                      S1 dan S2 tampil sebagai total menit per shift sesuai data yang disimpan
+                      S1 dan S2 tampil sebagai total jam per shift sesuai data yang disimpan
                       backend. Backlog tetap ditampilkan terpisah dari planned.
                     </span>
 
@@ -719,8 +828,8 @@ export function WeeklyPlanDetailPage() {
                             <th>Tanggal produksi</th>
                             <th>Tanggal collect</th>
                             <th className="num">Planned (pcs)</th>
-                            <th className="num">S1 (menit)</th>
-                            <th className="num">S2 (menit)</th>
+                            <th className="num">S1 (jam)</th>
+                            <th className="num">S2 (jam)</th>
                             <th className="num">Backlog (pcs)</th>
                             <th>Status</th>
                             <th>Waktu simpan</th>
@@ -736,8 +845,8 @@ export function WeeklyPlanDetailPage() {
                               <td>{row.productionDate ? formatDateIndo(row.productionDate) : '—'}</td>
                               <td>{formatDateIndo(row.collectDate)}</td>
                               <td className="num">{formatNumber(row.plannedQtyPcs ?? 0)}</td>
-                              <td className="num">{row.s1TotalMinutes === null ? '—' : formatNumber(row.s1TotalMinutes)}</td>
-                              <td className="num">{row.s2TotalMinutes === null ? '—' : formatNumber(row.s2TotalMinutes)}</td>
+                              <td className="num">{row.s1TotalMinutes === null ? '—' : formatMinutesAsHours(row.s1TotalMinutes)}</td>
+                              <td className="num">{row.s2TotalMinutes === null ? '—' : formatMinutesAsHours(row.s2TotalMinutes)}</td>
                               <td className="num">{formatNumber(row.backlogPcs ?? 0)}</td>
                               <td>
                                 <Badge tone={statusTone[row.allocationStatus as AllocationStatus] ?? 'neutral'}>
@@ -776,7 +885,7 @@ export function WeeklyPlanDetailPage() {
           {result && result.operationalReady && (
             <Callout tone="info" title="Master data lengkap">
               Semua hari memiliki master data lengkap. Keputusan bisnis A-02/A-06/A-08 masih menunggu,
-              jadi persetujuan belum dapat diterapkan.
+              jadi persetujuan overload belum diaktifkan.
             </Callout>
           )}
           {hasOverload(result) && result && (
@@ -806,8 +915,8 @@ export function WeeklyPlanDetailPage() {
                 tone={result.weeklySummary.totalBacklogPcs > 0 ? 'red' : 'green'}
               />
               <StatCard
-                label="Overload (menit)"
-                value={formatNumber(getOverloadInfo(result).totalOverloadMinutes)}
+                label="Overload (jam)"
+                value={formatMinutesAsHours(getOverloadInfo(result).totalOverloadMinutes)}
                 icon={Clock}
                 tone={getOverloadInfo(result).totalOverloadMinutes > 0 ? 'red' : 'green'}
               />
@@ -822,7 +931,7 @@ export function WeeklyPlanDetailPage() {
                     <th>Tanggal Produksi</th>
                     <th className="num">Planned (pcs)</th>
                     <th className="num">Backlog (pcs)</th>
-                    <th className="num">Overload (menit)</th>
+                    <th className="num">Overload (jam)</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -832,7 +941,7 @@ export function WeeklyPlanDetailPage() {
                       <td>{detail.productionDate ? formatDateIndo(detail.productionDate) : '—'}</td>
                       <td className="num">{formatNumber(detail.plannedQtyPcs)}</td>
                       <td className="num">{formatNumber(detail.backlogPcs)}</td>
-                      <td className="num">{formatNumber(detail.overloadMinutes)}</td>
+                      <td className="num">{formatMinutesAsHours(detail.overloadMinutes)}</td>
                       <td>
                         <Badge tone="danger">{detail.allocationStatus}</Badge>
                       </td>
@@ -842,28 +951,61 @@ export function WeeklyPlanDetailPage() {
               </table>
             </div>
           )}
-          {result && (
-            <div>
-              <h4 style={{ margin: '0 0 8px' }}>Penjelasan</h4>
-              <p className="cell-sub" style={{ margin: 0 }}>
-                Keputusan A-05 mengizinkan Admin menyetujui overload dengan alasan eksplisit.
-                Endpoint persetujuan belum tersedia, sehingga tombol di bawah tetap disabled.
-              </p>
+          {isAdmin && result && result.operationalReady && (
+            <div style={{ display: 'grid', gap: 12, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+              <h4 style={{ margin: '0 0 8px' }}>Persetujuan Overload</h4>
+              <div className="cell-stack">
+                <span className="cell-sub">
+                  Alasan persetujuan {hasOverload(result) ? '(wajib, minimal 10 karakter saat ada overload)' : '(opsional)'}
+                </span>
+                <textarea
+                  id="approvalReason"
+                  className="input"
+                  value={approvalReason}
+                  onChange={(e) => setApprovalReason(e.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Alasan persetujuan overload…"
+                  disabled={approving || !STAGE4_PERSIST_ACTIVATED}
+                />
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+                  <Button
+                    variant="secondary"
+                    leftIcon={<CheckCircle size={15} />}
+                    loading={approving}
+                    onClick={handleApprove}
+                    disabled={!STAGE4_PERSIST_ACTIVATED || approving || (hasOverload(result) && approvalReason.trim().length < 10)}
+                    title={!STAGE4_PERSIST_ACTIVATED
+                      ? 'Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.'
+                      : getApprovalReleaseDisabledReasons(result).join('\n')}
+                  >
+                    Setujui Overload
+                  </Button>
+                  {hasOverload(result) && approvalReason.trim().length > 0 && approvalReason.trim().length < 10 && (
+                    <span className="cell-sub" style={{ color: 'var(--danger)', alignSelf: 'center' }}>
+                      Minimal 10 karakter
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
-            <Button
-              variant="secondary"
-              leftIcon={<CheckCircle size={15} />}
-              disabled
-              title={getApprovalReleaseDisabledReasons(result).join('\n')}
-            >
-              Setujui Overload
-            </Button>
-            <span className="cell-sub">
-              {getApprovalReleaseDisabledReasons(result).slice(0, 1).join(', ')}
-            </span>
-          </div>
+          {isAdmin && result && approvalResult && (
+            <Callout tone="success" title="Persetujuan berhasil">
+              <strong>Disetujui oleh:</strong> {approvalResult.plan.approvedByName}{' '}
+              <strong>Pada:</strong> {approvalResult.plan.approvedAt ? formatDateIndo(approvalResult.plan.approvedAt) : '—'}
+              {approvalResult.plan.approvalReason && (
+                <> <strong>Alasan:</strong> {approvalResult.plan.approvalReason} </>
+              )}
+              <br />
+              <strong>Overload disetujui:</strong> {approvalResult.plan.approvedOverload ? 'Ya' : 'Tidak'}
+            </Callout>
+          )}
+          {!isAdmin && result && (
+            <Callout tone="info" title="Akses terbatas">
+              Hanya Admin yang melihat kontrol persetujuan. Leader/Operator: monitoring saja.
+            </Callout>
+          )}
         </section>
       )}
 
@@ -893,13 +1035,13 @@ export function WeeklyPlanDetailPage() {
                   tone="sky"
                 />
                 <StatCard
-                  label="Backlog (pcs)"
+                  label="Backlog (pcs) — tidak masuk QueueItem"
                   value={formatNumber(releaseInfo.totalBacklog)}
                   icon={PackageX}
                   tone={releaseInfo.totalBacklog > 0 ? 'red' : 'green'}
                 />
                 <StatCard
-                  label="Overload (menit)"
+                  label="Overload (jam)"
                   value={formatNumber(releaseInfo.totalOverload)}
                   icon={AlertTriangle}
                   tone={releaseInfo.totalOverload > 0 ? 'red' : 'green'}
@@ -911,38 +1053,163 @@ export function WeeklyPlanDetailPage() {
                   produksi terlebih dahulu.
                 </Callout>
               )}
-              {result.operationalReady && (
-                <Callout tone="info" title="Status rilis">
-                  Rencana belum dirilis. Endpoint rilis belum tersedia.
+              {result.operationalReady && plan?.status !== 'approved' && (
+                <Callout tone="warning" title="Belum disetujui">
+                  Rencana harus berstatus approved sebelum dapat dirilis ke antrean produksi.
                 </Callout>
               )}
-              <h4 style={{ margin: '0 0 8px' }}>Status</h4>
-              <div className="cell-stack">
+              {result.operationalReady && plan?.status === 'approved' && (
+                <Callout tone="info" title="Siap untuk rilis">
+                  Rencana approved dan siap operasional. Rilis kuantitas = plannedQtyPcs per hari.
+                  Backlog tidak dimasukkan ke QueueItem.
+                </Callout>
+              )}
+              <h4 style={{ margin: '0 0 8px' }}>Pratinjau Rilis per Part & Tanggal</h4>
+              {result.dailyAllocations.length > 0 && (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="data-table table-compact">
+                    <thead>
+                      <tr>
+                        <th>Part Number</th>
+                        <th>Collect Date</th>
+                        <th>Production Date</th>
+                        <th>Target Shift</th>
+                        <th className="num">Planned Qty (pcs)</th>
+                        <th className="num">Backlog (pcs)</th>
+                        <th className="num">Kanban (qty/kanban: {plan?.lines[0]?.qtyPerKanban ?? '—'})</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.dailyAllocations.flatMap((alloc) =>
+                        alloc.lines.map((line, idx) => {
+                          const dayPlanned = line.plannedQtyPcs
+                          const dayBacklog = line.backlogPcs
+                          const qtyPerKanban = plan?.lines.find((pl) => pl.partNumber === line.partNumber)?.qtyPerKanban ?? 1
+                          const numKanbans = dayPlanned > 0 ? Math.ceil(dayPlanned / qtyPerKanban) : 0
+                          return (
+                            <tr key={`${alloc.collectDate}-${line.lineId}-${idx}`}>
+                              <td>{line.partNumber}</td>
+                              <td>{formatDateIndo(alloc.collectDate)}</td>
+                              <td>{alloc.productionDate ? formatDateIndo(alloc.productionDate) : '—'}</td>
+                              <td className="num">{alloc.targetShift ?? '—'}</td>
+                              <td className="num">{formatNumber(dayPlanned)}</td>
+                              <td className="num">{formatNumber(dayBacklog)}</td>
+                              <td className="num">{numKanbans}</td>
+                              <td><Badge tone={alloc.allocationStatus === 'OVERLOAD' ? 'danger' : alloc.allocationStatus === 'OK' ? 'success' : 'warning'}>{alloc.allocationStatus}</Badge></td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="cell-stack" style={{ marginTop: 8 }}>
                 <span className="cell-sub">
-                  <Badge tone={result.operationalReady ? 'neutral' : 'warning'}>
-                    {result.operationalReady ? 'Ready untuk Rilis' : 'Belum Ready'}
-                  </Badge>
+                  Total rilis: {formatNumber(releaseInfo.totalAllocated)} pcs ({releaseInfo.allocatedDays} hari)
                 </span>
                 <span className="cell-sub">
-                  Total yang teralokasi: {formatNumber(result.dailyAllocations.reduce((sum, a) => sum + a.lines.reduce((s, l) => s + l.plannedQtyPcs, 0), 0))} pcs
+                  Estimasi QueueItem: {result.dailyAllocations.flatMap((a) => a.lines).reduce((s, l) => s + Math.ceil(l.plannedQtyPcs / (plan?.lines.find((pl) => pl.partNumber === l.partNumber)?.qtyPerKanban ?? 1)), 0)}
                 </span>
-                <span className="cell-sub">
-                  Backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs
+                <span className="cell-sub" style={{ color: 'var(--muted)' }}>
+                  Backlog {formatNumber(releaseInfo.totalBacklog)} pcs tidak dirilis ke antrean.
                 </span>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
-                <Button
-                  variant="secondary"
-                  leftIcon={<PlayCircle size={15} />}
-                  disabled
-                  title={getApprovalReleaseDisabledReasons(result).join('\n')}
-                >
-                  Rilis Produksi
-                </Button>
-                <span className="cell-sub">
-                  {getApprovalReleaseDisabledReasons(result).slice(0, 2).join(', ')}
-                </span>
-              </div>
+              {isAdmin && result && result.operationalReady && plan?.status === 'approved' && (
+                <div style={{ display: 'grid', gap: 12, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                  <h4 style={{ margin: '0 0 8px' }}>Rilis Produksi ke Antrean</h4>
+                  <div className="cell-stack">
+                    <span className="cell-sub">
+                      Alasan rilis (wajib, minimal 5 karakter)
+                    </span>
+                    <textarea
+                      id="releaseReason"
+                      className="input"
+                      value={releaseReason}
+                      onChange={(e) => setReleaseReason(e.target.value)}
+                      rows={3}
+                      maxLength={200}
+                      placeholder="Alasan rilis ke antrean produksi…"
+                      disabled={releasing || !STAGE4_PERSIST_ACTIVATED}
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+                      <Button
+                        variant="secondary"
+                        leftIcon={<PlayCircle size={15} />}
+                        loading={releasing}
+                        onClick={handleRelease}
+                        disabled={!STAGE4_PERSIST_ACTIVATED || releasing || releaseReason.trim().length < 5}
+                        title={!STAGE4_PERSIST_ACTIVATED
+                          ? 'Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.'
+                          : getApprovalReleaseDisabledReasons(result).join('\n')}
+                      >
+                        Rilis Produksi
+                      </Button>
+                      {releaseReason.trim().length > 0 && releaseReason.trim().length < 5 && (
+                        <span className="cell-sub" style={{ color: 'var(--danger)', alignSelf: 'center' }}>
+                          Minimal 5 karakter
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {isAdmin && result && releaseResult && (
+                <Callout tone="success" title="Rilis berhasil">
+                  <strong>Batch:</strong> {releaseResult.releaseBatch}{' '}
+                  <strong>Hari dirilis:</strong> {releaseResult.releasedDays}{' '}
+                  <strong>QueueItem dibuat:</strong> {releaseResult.createdQueueItems}
+                  <br />
+                  {releaseResult.details.length > 0 && (
+                    <details style={{ marginTop: 8 }}>
+                      <summary className="cell-sub">Detail per hari ({releaseResult.details.length} entri)</summary>
+                      <div style={{ overflowX: 'auto', marginTop: 8 }}>
+                        <table className="data-table table-compact">
+                          <thead>
+                            <tr>
+                              <th>Part Number</th>
+                              <th>Collect Date</th>
+                              <th>Production Date</th>
+                              <th className="num">Planned (pcs)</th>
+                              <th className="num">Backlog (pcs)</th>
+                              <th className="num">Released (pcs)</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {releaseResult.details.map((d: WeeklyPlanReleaseDetail, i: number) => (
+                              <tr key={i}>
+                                <td>{d.partNumber}</td>
+                                <td>{formatDateIndo(d.collectDate)}</td>
+                                <td>{formatDateIndo(d.productionDate)}</td>
+                                <td className="num">{formatNumber(d.plannedQtyPcs)}</td>
+                                <td className="num">{formatNumber(d.backlogPcs)}</td>
+                                <td className="num">{formatNumber(d.releasedQty)}</td>
+                                <td>
+                                  <Badge
+                                    tone={
+                                      d.status === 'success' ? 'success' :
+                                      d.status === 'no-release-needed' ? 'neutral' : 'danger'
+                                    }
+                                  >
+                                    {d.status}
+                                  </Badge>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
+                  )}
+                </Callout>
+              )}
+              {!isAdmin && result && (
+                <Callout tone="info" title="Akses terbatas">
+                  Hanya Admin yang melihat kontrol rilis. Leader/Operator: monitoring saja.
+                </Callout>
+              )}
             </>
             )
           })()}

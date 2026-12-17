@@ -203,6 +203,24 @@ export function ShiftsPage() {
                 </div>
               </div>
               <div className="shift-config-item">
+                <label htmlFor={`${shift.id}-workhours`}>Jam kerja normal (jam)</label>
+                <input
+                  id={`${shift.id}-workhours`}
+                  className="input"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={shift.workHours ?? ''}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    const workHours = value === '' ? undefined : Number(value)
+                    if (workHours === undefined || Number.isInteger(workHours) && workHours > 0) {
+                      updateShift(shift.id, { workHours })
+                    }
+                  }}
+                />
+              </div>
+              <div className="shift-config-item">
                 <span>Istirahat</span>
                 <div className="shift-time-range">
                   <span className="mono">{shift.breakStart}</span>
@@ -236,13 +254,15 @@ export function ShiftsPage() {
                   className="input"
                   type="number"
                   min="0"
+                  max={shift.name === 'Shift 1' ? 200 : shift.name === 'Shift 2' ? 150 : undefined}
                   step="15"
                   placeholder="Tidak ditetapkan"
                   value={shift.maxOvertimeMinutes ?? ''}
                   onChange={(event) => {
                     const value = event.target.value
                     const maxOvertimeMinutes = value === '' ? undefined : Number(value)
-                    if (maxOvertimeMinutes === undefined || Number.isInteger(maxOvertimeMinutes) && maxOvertimeMinutes >= 0) {
+                    const maxAllowed = shift.name === 'Shift 1' ? 200 : shift.name === 'Shift 2' ? 150 : Infinity
+                    if (maxOvertimeMinutes === undefined || (Number.isInteger(maxOvertimeMinutes) && maxOvertimeMinutes >= 0 && maxOvertimeMinutes <= maxAllowed)) {
                       updateShift(shift.id, { maxOvertimeMinutes })
                     }
                   }}

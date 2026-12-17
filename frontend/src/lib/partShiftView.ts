@@ -9,6 +9,7 @@ export interface ShiftAllocationRow {
   partNumber: string
   lineName: string | null
   masterDataStatus: string | null
+  cycleTimeSeconds: number | null
   shift: 1 | 2
   pcs: number
   unitCount: number
@@ -24,6 +25,7 @@ export interface BacklogRow {
   collectDate: string
   partNumber: string
   lineName: string | null
+  cycleTimeSeconds: number | null
   pcs: number
   unitCount: number
   partialCount: number
@@ -44,6 +46,7 @@ export function shiftRows(allocation: DailyAllocation, planLines: PlanLines): Sh
       const partUnits = units.filter((unit) => unit.partNumber === entry.partNumber)
       if (entry.totalPcs <= 0 && partUnits.length === 0) continue
       const line = planLine(planLines, entry.partNumber)
+      const calculatedLine = allocation.lines.find((item) => item.partNumber === entry.partNumber)
       rows.push({
         key: `${allocation.productionDate}-${entry.partNumber}-s${shift}`,
         productionDate: allocation.productionDate,
@@ -51,6 +54,7 @@ export function shiftRows(allocation: DailyAllocation, planLines: PlanLines): Sh
         partNumber: entry.partNumber,
         lineName: line?.line ?? null,
         masterDataStatus: line?.masterDataStatus ?? null,
+        cycleTimeSeconds: calculatedLine?.cycleTimeSeconds ?? null,
         shift,
         pcs: entry.totalPcs,
         unitCount: partUnits.length,
@@ -75,12 +79,14 @@ export function backlogRows(allocation: DailyAllocation, planLines: PlanLines): 
   return [...byPart.entries()]
     .map(([partNumber, units]) => {
       const line = planLine(planLines, partNumber)
+      const calculatedLine = allocation.lines.find((item) => item.partNumber === partNumber)
       return {
         key: `${allocation.productionDate}-${partNumber}-backlog`,
         productionDate: allocation.productionDate,
         collectDate: allocation.collectDate,
         partNumber,
         lineName: line?.line ?? null,
+        cycleTimeSeconds: calculatedLine?.cycleTimeSeconds ?? null,
         pcs: units.reduce((sum, unit) => sum + unit.pcs, 0),
         unitCount: units.length,
         partialCount: units.filter((unit) => unit.isPartial).length,

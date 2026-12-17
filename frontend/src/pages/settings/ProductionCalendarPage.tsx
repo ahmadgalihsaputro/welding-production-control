@@ -40,7 +40,7 @@ function saveCalendar(config: CalendarConfig): Promise<ProductionCalendarSource>
 export function ProductionCalendarPage() {
   const { confirm } = useConfirmation()
   const [config, setConfig] = useState<CalendarConfig>({
-    workdays: [1, 2, 3, 4, 5, 6],
+    workdays: [1, 2, 3, 4, 5],
     holidays: [],
     collectiveLeave: [],
     workingOverrides: [],
@@ -71,8 +71,8 @@ export function ProductionCalendarPage() {
     void loadData()
   }, [])
 
-  const dirty = JSON.stringify(config) !== JSON.stringify(toCalendarConfig({
-    workdays: [1, 2, 3, 4, 5, 6],
+  const dirty = source === 'default' || JSON.stringify(config) !== JSON.stringify(toCalendarConfig({
+    workdays: [1, 2, 3, 4, 5],
     holidays: [],
     source: 'default',
   }))
@@ -113,6 +113,14 @@ export function ProductionCalendarPage() {
       ...prev,
       collectiveLeave: [...new Set([...prev.collectiveLeave, date])].sort(),
     }))
+  }
+
+  const removeCollectiveLeave = (date: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      collectiveLeave: prev.collectiveLeave.filter((d) => d !== date),
+    }))
+    setMessage('')
   }
 
   const toggleWorkingOverride = (date: string) => {
@@ -163,7 +171,7 @@ export function ProductionCalendarPage() {
   const handleReset = async () => {
     const confirmed = await confirm({
       title: 'Reset ke konfigurasi default?',
-      message: 'Workdays akan diatur ulang ke Senin-Sabtu, holidays dan working overrides akan dihapus.',
+      message: 'Workdays akan diatur ulang ke Senin-Jumat, holidays dan working overrides akan dihapus.',
       confirmLabel: 'Reset',
       tone: 'danger',
     })
@@ -174,7 +182,7 @@ export function ProductionCalendarPage() {
     setMessage('')
     try {
       const saved = await saveCalendar({
-        workdays: [1, 2, 3, 4, 5, 6],
+        workdays: [1, 2, 3, 4, 5],
         holidays: [],
         collectiveLeave: [],
         workingOverrides: [],
@@ -241,7 +249,7 @@ export function ProductionCalendarPage() {
           <section className="card">
             <div className="settings-card__head">
               <h3>Hari Kerja</h3>
-              <p>Senin-Jumat (1-5) adalah hari kerja standar. Sabtu (6) juga kerja. Sunday (7) non-kerja.</p>
+              <p>Senin-Jumat (1-5) adalah hari kerja standar. Sabtu (6) dan Minggu (7) non-kerja secara default.</p>
             </div>
             <div className="grid grid--cols-4" style={{ gap: 12 }}>
               {WEEKDAY_NAMES.map((name, idx) => {
@@ -353,7 +361,23 @@ export function ProductionCalendarPage() {
               <p>Tanggal cuti bersama yang dapat dikonfirmasi sebagai hari libur produksi.</p>
             </div>
             {config.collectiveLeave.length > 0 ? (
-              <p className="muted">{config.collectiveLeave.length} tanggal kandidat cuti bersama.</p>
+              <DataTable
+                columns={[
+                  { key: 'date', header: 'Tanggal', render: (d: string) => d },
+                  {
+                    key: 'action',
+                    header: '',
+                    render: (d: string) => (
+                      <Button size="sm" variant="ghost" onClick={() => removeCollectiveLeave(d)}>
+                        <XCircle size={14} />
+                      </Button>
+                    ),
+                  },
+                ] as Column<string>[]}
+                rows={config.collectiveLeave}
+                rowKey={(d) => d}
+                minWidth={300}
+              />
             ) : (
               <p className="muted">Tidak ada kandidat cuti bersama.</p>
             )}

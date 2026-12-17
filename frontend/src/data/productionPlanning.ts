@@ -11,7 +11,7 @@ const CYCLE_TIME_KEY = 'wpc.production-cycle-times.v2'
 const LEGACY_CYCLE_TIME_KEY = 'wpc.robot-g-cycle-times.v1'
 const WORKDAYS_KEY = 'wpc.workdays.v1'
 export const workingDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'] as const
-const defaultWorkdays = workingDays.slice(0, 6)
+const defaultWorkdays = workingDays.slice(0, 5)
 
 export interface CycleTimeConfig {
   partNumber: string
@@ -230,6 +230,22 @@ export function validateShiftConfigs(configs: ShiftConfig[]): void {
       )
     ) {
       throw new Error(`${shift.name}: jam istirahat harus berada di dalam jam shift.`)
+    }
+    // Overtime max validation per Q-02
+    const isS1 = shift.name === 'Shift 1'
+    const isS2 = shift.name === 'Shift 2'
+    if (isS1 && shift.maxOvertimeMinutes !== undefined && shift.maxOvertimeMinutes > 200) {
+      throw new Error('Shift 1: batas lembur maksimum 200 menit (Q-02).')
+    }
+    if (isS2 && shift.maxOvertimeMinutes !== undefined && shift.maxOvertimeMinutes > 150) {
+      throw new Error('Shift 2: batas lembur maksimum 150 menit (Q-02).')
+    }
+    // Work hours validation per Q-02
+    if (isS1 && shift.workHours !== undefined && shift.workHours !== 8) {
+      throw new Error('Shift 1: jam kerja normal harus 8 jam (Q-02).')
+    }
+    if (isS2 && shift.workHours !== undefined && shift.workHours !== 7) {
+      throw new Error('Shift 2: jam kerja normal harus 7 jam (Q-02).')
     }
   }
   for (let minute = 0; minute < 1440; minute += 1) {

@@ -145,13 +145,13 @@ test('daily demand comes from plan days, not the weekly total', () => {
   assert.notEqual(planDayDemand(planLines, 'line-1', '2026-12-16'), planLines[0].customerCollectQty)
 })
 
-test('backlog pcs and spare minutes stay separate columns', () => {
+test('backlog pcs and spare hours stay separate columns', () => {
   const overloadDay = allocations[2]
   const totals = dailyGroupTotals(overloadDay, planLines)
   assert.equal(totals.backlogPcs, 550)
   assert.notEqual(overloadDay.totalSpareMinutes, totals.backlogPcs)
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  for (const label of ['Backlog (pcs)', 'Spare normal (menit)', 'Spare overtime (menit)', 'Total spare (menit)']) {
+  for (const label of ['Backlog (pcs)', 'Spare normal (jam)', 'Spare overtime (jam)', 'Total spare (jam)']) {
     assert.ok(page.includes(label), `column label missing: ${label}`)
   }
 })
@@ -174,9 +174,9 @@ test('daily tab renders every required column and unit', () => {
     'Planned (pcs)',
     'Shift 1 (pcs)',
     'Shift 2 (pcs)',
-    'Total menit line',
-    'Normal (menit)',
-    'Overtime (menit)',
+    'Total jam line',
+    'Normal (jam)',
+    'Overtime (jam)',
   ]) {
     assert.ok(page.includes(label), `daily tab label missing: ${label}`)
   }
