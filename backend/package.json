@@ -15,9 +15,11 @@
     "db:stop": "/usr/lib/postgresql/16/bin/pg_ctl -D .pgdata stop",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test tests/unit/*.test.ts",
-    "test:db": "tsx --test tests/db/*.test.ts",
-    "test:db:preflight": "tsx tests/helpers/printTestDb.ts",
-    "demo:stage4": "tsx src/demo/stage4DemoServer.ts"
+    "test:db": "node --import=tsx --import=./tests/helpers/bootstrap.ts --experimental-test-coverage --test --test-concurrency=1 tests/db/*.test.ts",
+    "test:db:preflight": "node --import=tsx --import=./tests/helpers/bootstrap.ts tests/helpers/printTestDb.ts",
+    "demo:stage4": "tsx src/demo/stage4DemoServer.ts",
+    "uat": "node --import=tsx --import=./src/uat/bootstrap.ts ./src/uat/server.ts",
+    "uat:create-admin": "node --import=tsx --import=./src/uat/bootstrap.ts ./src/uat/createAdmin.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

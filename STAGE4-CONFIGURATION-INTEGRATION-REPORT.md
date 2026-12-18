@@ -4,6 +4,19 @@
 **Status:** Completed (All tests passed, TypeScript clean)
 
 ## Executive Summary
+
+**Pembaruan hard gate (2026-12-16):** konfigurasi shift invalid, termasuk
+`operatorCount <= 0`, mengeluarkan `SHIFT_CONFIG_INCOMPLETE` tanpa fallback
+kapasitas. Overtime S1 aktual tidak ditimpa nilai Accepted. Engine kini memakai
+prioritas kalender yang sama dengan tanggal collect: working override,
+holiday, lalu workday; override ikut dipakai load leveling. Cuti bersama tetap
+kandidat. Kalender fallback tidak sah untuk readiness. Keputusan A-02, A-06,
+A-08 dan cycle time provisional masih memblokir operasi.
+
+[Laporan hard gate](docs/superpowers/weekly-production-planning/STAGE4-BACKEND-HARD-GATE-REPORT.md)
+memuat hasil terbaru (backend 296/296, frontend 268/268, typecheck/build lulus).
+Hasil DB historis di bawah tidak diulang; env test tidak tersedia.
+
 Stage 4 configuration integration successfully connects WPC backend production planning logic and API routes to the PostgreSQL database for:
 1. **Shift Capacities & Active Shifts (`ShiftConfig`)**: Dynamic extraction of `workHours`, `maxOvertimeMinutes`, and `operatorCount` per shift, computing normal and max capacity minutes.
 2. **Production Calendar (`AppSetting`)**: Loading configured workdays, holidays, and working overrides from the `AppSetting` table (`production-calendar` key).

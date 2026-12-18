@@ -3,7 +3,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { applyStockMovement } from '../../src/lib/stock.js'
-import { prisma } from '../../src/lib/prisma.js'
+const { prisma } = await import('../../src/lib/prisma.js')
 import {
   activeBackendCount,
   cleanupStage2,

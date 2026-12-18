@@ -278,15 +278,15 @@ test('getApprovalReleaseDisabledReasons returns at least 2 reasons for null resp
 
 test('weekly plan active list excludes cancelled; history filter includes only cancelled', () => {
   const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
-  assert.match(list, /useState<'active' \| 'cancelled'>\('active'\)/)
+  assert.match(list, /useState\('active'\)/)
   assert.match(list, /statusFilter === 'active' \? undefined : statusFilter/)
-  assert.match(list, /Cancelled history|Riwayat dibatalkan/)
+  assert.match(list, /History dibatalkan/)
 })
 
 test('released day rows show Released without changing approved plan status', () => {
   const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
   assert.match(list, /day\.releaseKey \|\| day\.releasedAt/)
-  assert.match(list, />Released</)
+  assert.match(list, /isReleased \? 'Released' : config\.label/)
   assert.match(list, /plan\.status === 'approved'/)
 })
 

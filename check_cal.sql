@@ -1,0 +1,1 @@
+SELECT key, value FROM "AppSetting" WHERE key = 'production-calendar';

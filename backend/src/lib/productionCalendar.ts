@@ -1,9 +1,7 @@
-import { prisma } from './prisma.js'
-
 export interface ProductionCalendar {
   /** ISO weekdays that run production: 1 = Monday ... 7 = Sunday. */
   workdays: number[]
-  /** YYYY-MM-DD dates that never run production. */
+  /** YYYY-MM-DD dates excluded unless explicitly overridden. */
   holidays: string[]
   /** Collective leave candidates for admin confirmation. */
   collectiveLeave?: string[]
@@ -18,7 +16,7 @@ export interface ProductionCalendarSource extends ProductionCalendar {
 }
 
 export const DEFAULT_PRODUCTION_CALENDAR: ProductionCalendar = {
-  workdays: [1, 2, 3, 4, 5, 6],
+  workdays: [1, 2, 3, 4, 5],
   holidays: [],
 }
 
@@ -29,6 +27,12 @@ function readRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null
+}
+
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 export function parseProductionCalendar(
@@ -46,32 +50,32 @@ export function parseProductionCalendar(
     ? [...new Set(record.workdays.filter((d): d is number => Number.isInteger(d) && d >= 1 && d <= 7))].sort()
     : DEFAULT_PRODUCTION_CALENDAR.workdays
   const holidays = Array.isArray(record.holidays)
-    ? record.holidays.filter(
-        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
-      )
+    ? record.holidays.filter(isCalendarDate)
     : []
   const collectiveLeave = Array.isArray(record.collectiveLeave)
-    ? record.collectiveLeave.filter(
-        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
-      )
+    ? record.collectiveLeave.filter(isCalendarDate)
     : undefined
   const workingOverrides = Array.isArray(record.workingOverrides)
-    ? record.workingOverrides.filter(
-        (d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d),
-      )
+    ? record.workingOverrides.filter(isCalendarDate)
     : undefined
+  const configured = Array.isArray(record.workdays) && workdays.length > 0 &&
+    workdays.length === new Set(record.workdays).size &&
+    Array.isArray(record.holidays) && record.holidays.every(isCalendarDate) &&
+    (record.workingOverrides === undefined ||
+      (Array.isArray(record.workingOverrides) && record.workingOverrides.every(isCalendarDate)))
 
   return {
     workdays: workdays.length > 0 ? workdays : DEFAULT_PRODUCTION_CALENDAR.workdays,
     holidays,
     collectiveLeave,
     workingOverrides,
-    source: 'configured',
+    source: configured ? 'configured' : 'default',
     configuredAt: typeof record.configuredAt === 'string' ? record.configuredAt : undefined,
   }
 }
 
 export async function loadProductionCalendar(): Promise<ProductionCalendarSource> {
+  const { prisma } = await import('./prisma.js')
   const row = await prisma.appSetting.findUnique({ where: { key: PRODUCTION_CALENDAR_KEY } })
   return parseProductionCalendar(row?.value, { includeSource: true })
 }
@@ -83,6 +87,7 @@ export function parseShiftHandoverEnabled(value: unknown): boolean {
 }
 
 export async function isShiftHandoverEnabled(): Promise<boolean> {
+  const { prisma } = await import('./prisma.js')
   const row = await prisma.appSetting.findUnique({ where: { key: SHIFT_HANDOVER_KEY } })
   return parseShiftHandoverEnabled(row?.value)
 }
@@ -93,10 +98,9 @@ export function isoWeekday(dateKey: string): number {
 }
 
 export function isWorkingDate(dateKey: string, calendar: ProductionCalendar): boolean {
-  const weekday = isoWeekday(dateKey)
-  const isWorkday = calendar.workdays.includes(weekday) ||
-    (calendar.workingOverrides?.includes(dateKey) ?? false)
-  return isWorkday && !calendar.holidays.includes(dateKey)
+  if (calendar.workingOverrides?.includes(dateKey)) return true
+  if (calendar.holidays.includes(dateKey)) return false
+  return calendar.workdays.includes(isoWeekday(dateKey))
 }
 
 export function shiftDateKey(dateKey: string, days: number): string {

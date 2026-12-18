@@ -14,6 +14,7 @@ import {
 } from '../lib/backup.js'
 import { getPrintingSettings, printingSettingsSchema } from '../lib/printingSettings.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
+import { parseProductionCalendar, PRODUCTION_CALENDAR_KEY } from '../lib/productionCalendar.js'
 
 const router = Router()
 
@@ -346,6 +347,7 @@ router.post('/backups/cleanup', requireRole('admin'), async (_req, res, next) =>
 })
 
 router.get('/:key', async (req, res, next) => {
+  if (req.params.key === PRODUCTION_CALENDAR_KEY) return next()
   try {
     const setting = await prisma.appSetting.findUnique({
       where: { key: String(req.params.key) },
@@ -358,6 +360,7 @@ router.get('/:key', async (req, res, next) => {
 })
 
 router.put('/:key', requireRole('admin'), async (req, res, next) => {
+  if (req.params.key === PRODUCTION_CALENDAR_KEY) return next()
   try {
     const body = settingsSchema.parse(req.body)
     const setting = await prisma.appSetting.upsert({
@@ -385,45 +388,13 @@ const productionCalendarSchema = z.object({
 router.get('/production-calendar', async (_req, res, next) => {
   try {
     const setting = await prisma.appSetting.findUnique({
-      where: { key: 'production-calendar' },
+      where: { key: PRODUCTION_CALENDAR_KEY },
     })
-    if (!setting) {
-      // Return default with source indicator
-      return res.json({
-        workdays: [1, 2, 3, 4, 5, 6],
-        holidays: [],
-        collectiveLeave: [],
-        source: 'default',
-      })
-    }
-    const value = setting.value as Record<string, unknown>
-    if (typeof value !== 'object' || value === null) {
-      return res.json({
-        workdays: [1, 2, 3, 4, 5, 6],
-        holidays: [],
-        collectiveLeave: [],
-        source: 'default',
-      })
-    }
-    const workdays = Array.isArray(value.workdays)
-      ? [...new Set(value.workdays.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort()
-      : [1, 2, 3, 4, 5, 6]
-    const holidays = Array.isArray(value.holidays)
-      ? value.holidays.filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-      : []
-    const collectiveLeave = Array.isArray(value.collectiveLeave)
-      ? value.collectiveLeave.filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-      : []
-
+    const calendar = parseProductionCalendar(setting?.value)
     res.json({
-      workdays,
-      holidays,
-      collectiveLeave,
-      workingOverrides: Array.isArray(value.workingOverrides)
-        ? value.workingOverrides.filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-        : [],
-      source: 'configured',
-      configuredAt: typeof value.configuredAt === 'string' ? value.configuredAt : undefined,
+      ...calendar,
+      collectiveLeave: calendar.collectiveLeave ?? [],
+      workingOverrides: calendar.workingOverrides ?? [],
     })
   } catch (error) {
     next(error)
@@ -438,9 +409,9 @@ router.put('/production-calendar', requireRole('admin'), async (req, res, next) 
       configuredAt: new Date().toISOString(),
     }
     const setting = await prisma.appSetting.upsert({
-      where: { key: 'production-calendar' },
+      where: { key: PRODUCTION_CALENDAR_KEY },
       update: { value },
-      create: { key: 'production-calendar', value },
+      create: { key: PRODUCTION_CALENDAR_KEY, value },
     })
     res.json({
       workdays: value.workdays,

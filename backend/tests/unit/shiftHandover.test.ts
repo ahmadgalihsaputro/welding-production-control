@@ -36,9 +36,9 @@ test('login before handover does not affect the scan after handover', () => {
   assert.deepEqual(after, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-04' })
 })
 
-test('calendar defaults to Monday-Saturday and honors holidays', () => {
+test('calendar defaults to Monday-Friday and honors holidays', () => {
   const calendar = parseProductionCalendar({ holidays: ['2026-12-05'] })
-  assert.equal(calendar.workdays.length, 6)
+  assert.equal(calendar.workdays.length, 5)
   assert.equal(isWorkingDate('2026-12-04', calendar), true) // Friday
   assert.equal(isWorkingDate('2026-12-05', calendar), false) // holiday
   assert.equal(isWorkingDate('2026-12-06', calendar), false) // Sunday

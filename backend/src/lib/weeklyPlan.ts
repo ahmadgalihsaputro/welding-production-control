@@ -1,13 +1,7 @@
 import { z } from 'zod'
+import { isWorkingDate, type ProductionCalendar } from './productionCalendar.js'
 
-export interface PlanCalendar {
-  /** ISO weekdays that run production: 1 = Monday ... 7 = Sunday. */
-  workdays: number[]
-  /** YYYY-MM-DD dates that never run production. */
-  holidays: string[]
-  /** Working overrides: dates that are working days even if normally non-working. */
-  workingOverrides?: string[]
-}
+export type PlanCalendar = ProductionCalendar
 
 export interface DistributedDay {
   collectDate: string
@@ -29,11 +23,6 @@ export function toDateOnly(value: string): Date | null {
   return date
 }
 
-function isoWeekday(date: Date): number {
-  const day = date.getUTCDay()
-  return day === 0 ? 7 : day
-}
-
 /**
  * Customer collect dates inside the period that are working days and not holidays.
  * Throws on invalid dates or a reversed period so the caller never stores bad data.
@@ -44,17 +33,11 @@ export function collectDatesInPeriod(calendar: PlanCalendar, periodStart: string
   if (!start || !end) throw new Error('Period dates must be valid YYYY-MM-DD dates.')
   if (start.getTime() > end.getTime()) throw new Error('Period start must not be after period end.')
 
-  const holidays = new Set(calendar.holidays)
-  const workdays = new Set(calendar.workdays)
-  const workingOverrides = new Set(calendar.workingOverrides ?? [])
   const dates: string[] = []
   for (let cursor = start.getTime(); cursor <= end.getTime(); cursor += 86_400_000) {
     const date = new Date(cursor)
     const key = date.toISOString().slice(0, 10)
-    const isOverride = workingOverrides.has(key)
-    if (!isOverride && !workdays.has(isoWeekday(date))) continue
-    if (holidays.has(key)) continue
-    dates.push(key)
+    if (isWorkingDate(key, calendar)) dates.push(key)
   }
   return dates
 }
@@ -99,6 +82,47 @@ export function distributeDays(total: number, dates: string[], qtyPerKanban: num
   })
 }
 
+export function mapDailyCollectQuantities(
+  days: { collectDate: string; customerCollectQty: number }[],
+  dates: string[],
+  qtyPerKanban: number,
+): { customerCollectQty: number; distributedDays: DistributedDay[] } {
+  if (days.length !== dates.length || dates.some((date) => !days.some((day) => day.collectDate === date))) {
+    throw new Error('Daily quantities must include every collect date exactly once.')
+  }
+  if (!Number.isInteger(qtyPerKanban) || qtyPerKanban < 1) {
+    throw new Error('Quantity per kanban must be a positive integer.')
+  }
+
+  const quantities = new Map(days.map((day) => [day.collectDate, day.customerCollectQty]))
+  let cumulativeQty = 0
+  const distributedDays = dates.map((collectDate) => {
+    const customerCollectQty = quantities.get(collectDate)
+    if (typeof customerCollectQty !== 'number' || !Number.isInteger(customerCollectQty) || customerCollectQty < 0) {
+      throw new Error('Daily quantities must be non-negative integers.')
+    }
+    cumulativeQty += customerCollectQty
+    return {
+      collectDate,
+      customerCollectQty,
+      plannedKanban: Math.floor(customerCollectQty / qtyPerKanban),
+      partialPcs: customerCollectQty % qtyPerKanban,
+      cumulativeQty,
+    }
+  })
+
+  return {
+    customerCollectQty: cumulativeQty,
+    distributedDays,
+  }
+}
+
+export function hasPersistedAllocationData(
+  days: { allocationStatus: string | null; releaseKey: string | null; releasedAt: Date | null }[],
+): boolean {
+  return days.some((day) => day.allocationStatus !== null || day.releaseKey !== null || day.releasedAt !== null)
+}
+
 export function lineMasterDataStatus(cycleTime: number | null | undefined): MasterDataStatus {
   if (typeof cycleTime !== 'number' || !Number.isFinite(cycleTime) || cycleTime <= 0) {
     return { status: 'MASTER_DATA_MISSING', issues: ['CYCLE_TIME_MISSING'] }
@@ -110,14 +134,53 @@ export function isEligibleAssyPart(part: { line: string; type: string; status: s
   return part.line === 'Robot G' && part.type === 'Assy' && part.status === 'active'
 }
 
+export function isEligibleWeeklyPlanPart(
+  part: {
+    line: string
+    type: string
+    process: string
+    status: string
+    placeholder: boolean
+    packaging: number | null
+  },
+  workAreas: { line: string; type: string; process: string }[],
+): boolean {
+  return part.type === 'Assy'
+    && part.status === 'active'
+    && !part.placeholder
+    && typeof part.packaging === 'number'
+    && Number.isInteger(part.packaging)
+    && part.packaging > 0
+    && workAreas.some((area) =>
+      area.line === part.line && area.type === part.type && area.process === part.process)
+}
+
 const dateOnly = z.string().refine((value) => toDateOnly(value) !== null, {
   message: 'Must be a valid YYYY-MM-DD date.',
 })
 
-export const weeklyPlanLineSchema = z.object({
+const legacyWeeklyPlanLineSchema = z.object({
   partNumber: z.string().trim().min(1),
   customerCollectQty: z.number().int().positive(),
+}).strict()
+
+const dailyWeeklyPlanLineSchema = z.object({
+  partNumber: z.string().trim().min(1),
+  days: z.array(z.object({
+    collectDate: dateOnly,
+    customerCollectQty: z.number().int().nonnegative(),
+  }).strict()).min(1),
+}).strict().superRefine((line, ctx) => {
+  const seenDates = new Set<string>()
+  line.days.forEach((day, index) => {
+    if (seenDates.has(day.collectDate)) {
+      ctx.addIssue({ code: 'custom', path: ['days', index, 'collectDate'], message: 'Duplicate collect date.' })
+    }
+    seenDates.add(day.collectDate)
+  })
 })
+
+export const weeklyPlanLineSchema = z.union([legacyWeeklyPlanLineSchema, dailyWeeklyPlanLineSchema])
 
 export const weeklyPlanCreateSchema = z
   .object({
@@ -135,6 +198,7 @@ export const weeklyPlanCreateSchema = z
       ctx.addIssue({ code: 'custom', path: ['periodEnd'], message: 'periodEnd must not be before periodStart.' })
     }
     const seen = new Set<string>()
+    let totalDemand = 0
     value.lines.forEach((line, index) => {
       if (seen.has(line.partNumber)) {
         ctx.addIssue({
@@ -144,11 +208,17 @@ export const weeklyPlanCreateSchema = z
         })
       }
       seen.add(line.partNumber)
+      totalDemand += 'days' in line
+        ? line.days.reduce((sum, day) => sum + day.customerCollectQty, 0)
+        : line.customerCollectQty
     })
+    if (totalDemand <= 0) {
+      ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Plan must include positive customer collect demand.' })
+    }
   })
 
 export type WeeklyPlanCreateInput = z.infer<typeof weeklyPlanCreateSchema>
 
 export const weeklyPlanCancelSchema = z.object({
-  reason: z.string().trim().min(10).max(500),
+  reason: z.string().trim().min(10).max(500).optional(),
 })

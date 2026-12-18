@@ -1,5 +1,5 @@
 import { CalendarDays, PackageSearch, Save, ShieldCheck, X, AlertCircle, Info } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -10,28 +10,25 @@ import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError, describeApiError } from '../../lib/api'
-import { listParts, type ProductionPartRecord, type PartType } from '../../lib/masterApi'
+import { listParts, listWorkAreas, type ProductionPartRecord, type PartType } from '../../lib/masterApi'
 import { createWeeklyPlan, updateWeeklyPlan, type WeeklyPlanCreateInput, type WeeklyProductionPlan } from '../../lib/weeklyPlanApi'
 import type { WeeklyPlanLine, WeeklyPlanDay } from '../../types'
 import { collectDatesInPeriod, distributeDays, lineMasterDataStatus, type DistributedDay } from '../../lib/weeklyPlanLib'
 import { formatNumber, formatDateIndo, parseDateOnly } from '../../lib/utils'
 import { getProductionCalendar, type ProductionCalendarSource } from '../../lib/settingsApi'
-import {
-  hasCompleteCollectValues,
-  normalizeCollectInput,
-  reconcileCollectDates,
-  togglePageSelection,
-  validateCollectPaste,
-} from '../../lib/weeklyPlanGrid'
+import { togglePageSelection } from '../../lib/weeklyPlanGrid'
 
 const categories: PartType[] = ['Assy']
 
 interface FormLine {
   partNumber: string
   part?: ProductionPartRecord
+  productionLine: string
+  packaging: number | null
   masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
   masterDataIssues: string[]
-  dayQuantities: Record<string, string>
+  weeklyTotalQty: string
+  distributedDays: DistributedDay[]
 }
 
 function newOperationKey() {
@@ -61,6 +58,7 @@ export function WeeklyPlanFormPage() {
     holidays: [],
     source: 'default',
   })
+  const [distributionErrors, setDistributionErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -68,12 +66,11 @@ export function WeeklyPlanFormPage() {
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'all' | PartType>('all')
   const [processFilter, setProcessFilter] = useState('all')
+  const [pickerLine, setPickerLine] = useState('all')
   const [pickerPage, setPickerPage] = useState(1)
   const [selectedPartNumbers, setSelectedPartNumbers] = useState<Set<string>>(new Set())
   const [showPartPicker, setShowPartPicker] = useState(false)
   const [existingPlan, setExistingPlan] = useState<WeeklyProductionPlan | null>(null)
-
-  const attemptKeys = useRef<Record<string, string>>({})
 
   useEffect(() => {
     void getProductionCalendar()
@@ -83,8 +80,19 @@ export function WeeklyPlanFormPage() {
 
   const loadParts = useCallback(async () => {
     try {
-      const data = await listParts({ type: 'Assy', line: 'Robot G', status: 'active' })
-      setAllParts(data)
+      const [parts, workAreas] = await Promise.all([
+        listParts({ type: 'Assy', status: 'active' }),
+        listWorkAreas(),
+      ])
+      setAllParts(parts.filter((part) =>
+        part.type === 'Assy'
+        && part.status === 'active'
+        && !part.placeholder
+        && typeof part.packaging === 'number'
+        && Number.isInteger(part.packaging)
+        && part.packaging > 0
+        && workAreas.some((area) =>
+          area.line === part.line && area.type === part.type && area.process === part.process)))
     } catch (loadError) {
       setError(describeApiError(loadError, 'Gagal memuat daftar part.'))
     } finally {
@@ -109,16 +117,17 @@ export function WeeklyPlanFormPage() {
 
       const loadedLines: FormLine[] = plan.lines.map((line: WeeklyPlanLine) => {
         const part = allParts.find((p) => p.partNumber === line.partNumber)
-        const masterData = lineMasterDataStatus(line.cycleTimeSeconds)
+        const totalQty = line.days.reduce((sum, day) => sum + day.customerCollectQty, 0)
+        const distributed = distributeDays(totalQty, savedDates, line.qtyPerKanban)
         return {
           partNumber: line.partNumber,
           part,
-          masterDataStatus: masterData.status,
-          masterDataIssues: masterData.issues,
-          dayQuantities: Object.fromEntries(line.days.map((day: WeeklyPlanDay) => [
-            day.collectDate.slice(0, 10),
-            String(day.customerCollectQty),
-          ])),
+          productionLine: line.line,
+          packaging: line.qtyPerKanban,
+          masterDataStatus: line.masterDataStatus,
+          masterDataIssues: line.masterDataIssues ?? [],
+          weeklyTotalQty: String(totalQty),
+          distributedDays: distributed,
         }
       })
       setLines(loadedLines)
@@ -127,17 +136,17 @@ export function WeeklyPlanFormPage() {
     } finally {
       setLoading(false)
     }
-  }, [isEdit, id, allParts])
+  }, [isEdit, id])
 
   useEffect(() => {
     void loadParts()
   }, [loadParts])
 
   useEffect(() => {
-    if (isEdit && allParts.length > 0) {
+    if (isEdit) {
       void loadExistingPlan()
     }
-  }, [isEdit, allParts.length, loadExistingPlan])
+  }, [isEdit, loadExistingPlan])
 
   const handlePeriodChange = (field: 'periodStart' | 'periodEnd', value: string) => {
     const nextStart = field === 'periodStart' ? value : periodStart
@@ -148,23 +157,21 @@ export function WeeklyPlanFormPage() {
     } catch {
       nextDates = []
     }
-    const reconciliation = lines.map((line) => reconcileCollectDates(
-      collectDates,
-      nextDates,
-      line.dayQuantities,
-    ))
-    const removedDates = [...new Set(reconciliation.flatMap((result) => result.removedEnteredDates))]
-    if (removedDates.length > 0 && !window.confirm(`Perubahan periode menghapus Qty Collect pada ${removedDates.join(', ')}. Lanjutkan?`)) {
-      return
-    }
     if (field === 'periodStart') setPeriodStart(value)
     else setPeriodEnd(value)
     setCollectDates(nextDates)
     setWorkingDays(nextDates.length)
-    setLines((prev) => prev.map((line, index) => ({
-      ...line,
-      dayQuantities: reconciliation[index].values,
-    })))
+    setLines((prev) => prev.map((line) => {
+      const total = Number(line.weeklyTotalQty) || 0
+      const distributed = total > 0 && nextDates.length > 0 && line.packaging
+        ? distributeDays(total, nextDates, line.packaging)
+        : []
+      return {
+        ...line,
+        distributedDays: distributed,
+      }
+    }))
+    validateDistribution()
   }
 
   const handleAddLine = () => {
@@ -175,12 +182,18 @@ export function WeeklyPlanFormPage() {
 
   const addPart = (part: ProductionPartRecord) => {
     const masterData = lineMasterDataStatus(part.cycleTime)
+    const distributed = collectDates.length > 0 && part.packaging
+      ? distributeDays(0, collectDates, part.packaging)
+      : []
     setLines((prev) => [...prev, {
       partNumber: part.partNumber,
       part,
+      productionLine: part.line,
+      packaging: part.packaging,
       masterDataStatus: masterData.status,
       masterDataIssues: masterData.issues,
-      dayQuantities: Object.fromEntries(collectDates.map((date) => [date, ''])),
+      weeklyTotalQty: '',
+      distributedDays: distributed,
     }])
   }
 
@@ -192,53 +205,33 @@ export function WeeklyPlanFormPage() {
     setSelectedPartNumbers(new Set())
   }
 
-  const handleQtyChange = (index: number, date: string, value: string) => {
+  const handleWeeklyQtyChange = (index: number, value: string) => {
     if (value !== '' && !/^\d*$/.test(value)) return
     setLines((prev) => prev.map((line, lineIndex) => lineIndex === index
-      ? { ...line, dayQuantities: { ...line.dayQuantities, [date]: value } }
-      : line))
-  }
-
-  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>, row: number, column: number) => {
-    const text = event.clipboardData.getData('text')
-    if (!text.includes('\t') && !/[\r\n]/.test(text)) return
-    event.preventDefault()
-    try {
-      const pasted = validateCollectPaste(text, row, column, lines.length, collectDates.length)
-      setLines((prev) => {
-        const next = [...prev]
-        const updated = new Map<number, Record<string, string>>()
-        for (const cell of pasted) {
-          const dayQuantities = updated.get(cell.row) ?? { ...next[cell.row].dayQuantities }
-          dayQuantities[collectDates[cell.column]] = cell.value
-          updated.set(cell.row, dayQuantities)
+      ? {
+          ...line,
+          weeklyTotalQty: value,
+          distributedDays: collectDates.length > 0 && line.packaging && value !== ''
+            ? distributeDays(Number(value), collectDates, line.packaging)
+            : [],
         }
-        for (const [rowIndex, dayQuantities] of updated) next[rowIndex] = { ...next[rowIndex], dayQuantities }
-        return next
-      })
-      setError('')
-    } catch (pasteError) {
-      setError(pasteError instanceof Error ? pasteError.message : 'Paste tidak valid.')
-    }
+      : line))
+    validateDistribution()
   }
 
-  const handleGridKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
-    const offsets: Record<string, [number, number]> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    }
-    const offset = offsets[event.key]
-    if (!offset) return
-    const next = document.querySelector<HTMLInputElement>(
-      `[data-collect-row="${row + offset[0]}"][data-collect-column="${column + offset[1]}"]`,
-    )
-    if (next) {
-      event.preventDefault()
-      next.focus()
-    }
-  }
+  const validateDistribution = useCallback(() => {
+    const errors: Record<string, string> = {}
+    lines.forEach((line) => {
+      const total = Number(line.weeklyTotalQty) || 0
+      if (total > 0 && collectDates.length > 0 && line.packaging) {
+        const remainder = total % collectDates.length
+        if (remainder !== 0) {
+          errors[line.partNumber] = `Total ${total} tidak habis dibagi ${collectDates.length} hari kerja (sisa ${remainder}). Sesuaikan total atau hari kerja.`
+        }
+      }
+    })
+    setDistributionErrors(errors)
+  }, [lines, collectDates])
 
   const handleRemoveLine = (index: number) => {
     setLines((prev) => prev.filter((_, i) => i !== index))
@@ -249,24 +242,28 @@ export function WeeklyPlanFormPage() {
     return allParts
       .filter((p) => !used.has(p.partNumber))
       .filter((p) => categoryFilter === 'all' || p.type === categoryFilter)
+      .filter((p) => pickerLine === 'all' || p.line === pickerLine)
       .filter((p) => !search || p.partNumber.toLowerCase().includes(search.toLowerCase()) || p.process.toLowerCase().includes(search.toLowerCase()))
       .filter((p) => processFilter === 'all' || p.process === processFilter)
-  }, [allParts, lines, search, categoryFilter, processFilter])
+  }, [allParts, lines, search, categoryFilter, processFilter, pickerLine])
 
   const processes = useMemo(() => [...new Set(allParts.map((part) => part.process).filter(Boolean))].sort(), [allParts])
+  const pickerLines = useMemo(() => [...new Set(allParts.map((part) => part.line))].sort(), [allParts])
   const pageSize = 50
   const pickerPageCount = Math.max(1, Math.ceil(availableParts.length / pageSize))
   const pageParts = availableParts.slice((pickerPage - 1) * pageSize, pickerPage * pageSize)
+  const lineOptions = useMemo(() => [...new Set(lines.map((line) => line.productionLine))].sort(), [lines])
 
   const hasMissingMasterData = lines.some((l) => l.masterDataStatus === 'MASTER_DATA_MISSING')
   const hasInvalidDates = !periodStart || !periodEnd || collectDates.length === 0
   const hasLines = lines.length > 0
-  const allQuantitiesComplete = hasCompleteCollectValues(lines.map((line) => line.dayQuantities), collectDates)
-  const hasPositiveDemand = lines.some((line) => collectDates.some((date) => Number(line.dayQuantities[date]) > 0))
-  const planTotalQty = allQuantitiesComplete
-    ? lines.reduce((sum, line) => sum + collectDates.reduce((lineSum, date) => lineSum + Number(line.dayQuantities[date]), 0), 0)
+  const allWeeklyQtyComplete = lines.every((line) => line.weeklyTotalQty !== '' && /^\d+$/.test(line.weeklyTotalQty))
+  const hasPositiveDemand = lines.some((line) => Number(line.weeklyTotalQty) > 0)
+  const planTotalQty = allWeeklyQtyComplete
+    ? lines.reduce((sum, line) => sum + Number(line.weeklyTotalQty), 0)
     : null
-  const canSave = hasLines && !hasInvalidDates && allQuantitiesComplete && hasPositiveDemand && !saving
+  const hasDistributionErrors = Object.keys(distributionErrors).length > 0
+  const canSave = hasLines && !hasInvalidDates && allWeeklyQtyComplete && hasPositiveDemand && !hasDistributionErrors && !saving
 
   const handleSave = async () => {
     if (!isAdmin) {
@@ -274,7 +271,11 @@ export function WeeklyPlanFormPage() {
       return
     }
     if (!canSave) {
-      setError('Isi Qty Collect untuk setiap tanggal dan pastikan total rencana lebih dari 0.')
+      if (hasDistributionErrors) {
+        setError('Ada error distribusi: ' + Object.values(distributionErrors).join('; '))
+      } else {
+        setError('Isi Total Order Mingguan untuk setiap PN dan pastikan total rencana lebih dari 0.')
+      }
       return
     }
 
@@ -289,9 +290,9 @@ export function WeeklyPlanFormPage() {
       notes: notes.trim() || null,
       lines: lines.map((l) => ({
         partNumber: l.partNumber,
-        days: collectDates.map((date) => ({
+        days: collectDates.map((date, index) => ({
           collectDate: date,
-          customerCollectQty: Number(l.dayQuantities[date]),
+          customerCollectQty: l.distributedDays[index]?.customerCollectQty ?? 0,
         })),
       })),
     }
@@ -305,7 +306,7 @@ export function WeeklyPlanFormPage() {
         result = await createWeeklyPlan(input)
         setNotice(`Rencana ${result.planNumber} berhasil dibuat.`)
       }
-      setTimeout(() => navigate('/production/weekly-plan'), 1500)
+      navigate(`/production/weekly-plan/${result.id}`)
     } catch (saveError) {
       if (saveError instanceof ApiError && saveError.status === 409) {
         setError('Nomor rencana sudah ada. Isi nomor custom atau kosongkan untuk generate otomatis.')
@@ -356,13 +357,13 @@ export function WeeklyPlanFormPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page weekly-plan-workspace">
       <FormDialog
         open
         onClose={handleCancel}
         titleId="weekly-plan-form-title"
         title={isEdit ? 'Edit Weekly Plan' : 'Buat Rencana Mingguan'}
-          subtitle="Pilih part Robot G Assy aktif, masukkan Qty Collect untuk setiap tanggal, lalu simpan sebagai draft."
+        subtitle="Isi Total Order Mingguan untuk setiap PN. Distribusi otomatis rata ke hari kerja."
         badge={
           <span className="page-meta__item">
             <CalendarDays size={12} /> {workingDays} hari kerja
@@ -370,28 +371,16 @@ export function WeeklyPlanFormPage() {
         }
         className="form-dialog--wide"
       >
-      <div className="form-actions" style={{ marginBottom: 16 }}>
-        {hasMissingMasterData && (
-          <Badge tone="warning" className="badge-with-icon">
-            <AlertCircle size={12} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN missing cycle time
-          </Badge>
-        )}
-      </div>
       {error && <Callout tone="danger" title="Gagal">{error}</Callout>}
       {notice && <Callout tone="success" title="Berhasil">{notice}</Callout>}
 
       {hasMissingMasterData && (
-        <Callout tone="warning" title="Master Data Cycle Time Belum Lengkap">
-          <div className="small">
-            <AlertCircle size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'middle' }} />
-            Beberapa part terpilih memiliki <strong>cycleTime = null</strong>. Rencana tetap bisa disimpan sebagai draft,
-            namun tidak bisa dilanjutkan ke tahap produksi (Stage 4) sebelum cycle time diisi di Master Data → Cycle Time & Capacity.
-            Part terkait: <strong>{lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').map((l) => l.partNumber).join(', ')}</strong>.
-          </div>
+        <Callout tone="warning" title="Cycle Time belum lengkap">
+          <AlertCircle size={14} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN perlu Cycle Time sebelum Stage 4. Draft tetap dapat disimpan.
         </Callout>
       )}
 
-      <section className="card" style={{ marginBottom: 16 }}>
+      <section className="card weekly-plan-panel" style={{ marginBottom: 16 }}>
         <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 600 }}>Periode & Identitas</h3>
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
           <div className="form-field">
@@ -448,99 +437,110 @@ export function WeeklyPlanFormPage() {
         </div>
       </section>
 
-      <section className="card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      <section className="card weekly-plan-panel" style={{ marginBottom: 16 }}>
+        <div className="weekly-plan-section-head">
           <div>
-            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Qty Collect Harian</h3>
-            <span className="form-hint">Isi setiap tanggal. Kosong berbeda dari 0.</span>
+            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Total Order Mingguan per PN</h3>
+            <span className="form-hint">{lines.length} PN • {lineOptions.length} line • {collectDates.length} hari kerja. Distribusi otomatis rata ke setiap hari kerja.</span>
           </div>
           <Button variant="secondary" leftIcon={<PackageSearch size={15} />} onClick={handleAddLine} disabled={saving || availableParts.length === 0}>
             Tambah Part
           </Button>
         </div>
-        <div
-          className="weekly-plan-qty-grid"
-          role="region"
-          aria-label="Grid Qty Collect Harian"
-          tabIndex={0}
-        >
-          <table className="data-table" style={{ minWidth: 760 + collectDates.length * 120 }}>
+        {hasDistributionErrors && (
+          <Callout tone="warning" title="Validasi Distribusi">
+            {Object.entries(distributionErrors).map(([pn, msg]) => (
+              <div key={pn} className="cell-sub"><strong>{pn}:</strong> {msg}</div>
+            ))}
+          </Callout>
+        )}
+        {productionCalendar.source === 'default' && (
+          <div className="form-hint"><Info size={14} /> Kalender belum dikonfigurasi Admin; preview memakai default Senin–Jumat.</div>
+        )}
+        <div className="table-wrap" style={{ maxBlockSize: '50vh', overflow: 'auto' }}>
+          <table className="data-table table-compact" style={{ minWidth: 700 }}>
             <thead>
               <tr>
                 <th scope="col">Part Number</th>
-                <th scope="col">Process</th>
+                <th scope="col">Production Line</th>
                 <th scope="col">Pack</th>
-                {collectDates.map((date) => (
-                  <th scope="col" key={date} style={{ minWidth: 110, textAlign: 'center' }}>
-                    <div>{formatDate(date)}</div>
-                    <div className="mono muted" style={{ fontSize: 10 }}>{date}</div>
-                  </th>
-                ))}
-                <th scope="col">Total Qty</th>
+                <th scope="col">Cycle Time</th>
+                <th scope="col" style={{ minWidth: 140 }}>Total Order Mingguan (pcs)</th>
+                <th scope="col">Kanban/hari</th>
                 <th scope="col">Master Data</th>
                 <th scope="col"><span className="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 ? (
-                <tr><td colSpan={collectDates.length + 5} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
+                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
                   Belum ada part. Klik <strong>Tambah Part</strong> untuk mulai.
                 </td></tr>
-              ) : lines.map((line, rowIndex) => {
-                const complete = hasCompleteCollectValues([line.dayQuantities], collectDates)
-                const total = complete ? collectDates.reduce((sum, date) => sum + Number(line.dayQuantities[date]), 0) : null
-                return (
+              ) : lines.map((line, index) => (
+                <Fragment key={line.partNumber}>
+                  {(index === 0 || lines[index - 1].productionLine !== line.productionLine) && (
+                    <tr className="weekly-plan-group">
+                      <th scope="rowgroup" colSpan={8}>{line.productionLine}</th>
+                    </tr>
+                  )}
                   <tr key={line.partNumber}>
                     <th scope="row" className="mono strong">{line.partNumber}</th>
-                    <td>{line.part?.process ?? '-'}</td>
-                    <td className="mono">{line.part?.packaging ?? 1}</td>
-                    {collectDates.map((date, columnIndex) => {
-                      const quantity = line.dayQuantities[date] ?? ''
-                      const qtyPerKanban = line.part?.packaging ?? 1
-                      const qty = quantity !== '' && /^\d+$/.test(quantity) ? Number(quantity) : null
-                      return (
-                        <td key={date}>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            className="input mono"
-                            value={quantity}
-                            onChange={(event) => handleQtyChange(rowIndex, date, event.target.value)}
-                            onBlur={(event) => handleQtyChange(rowIndex, date, normalizeCollectInput(event.target.value))}
-                            onPaste={(event) => handlePaste(event, rowIndex, columnIndex)}
-                            onKeyDown={(event) => handleGridKeyDown(event, rowIndex, columnIndex)}
-                            data-collect-row={rowIndex}
-                            data-collect-column={columnIndex}
-                            disabled={saving}
-                            aria-label={`Qty Collect ${line.partNumber} ${date}`}
-                          />
-                          {qty !== null && (
-                            <span className="form-hint">{Math.floor(qty / qtyPerKanban)}K / {qty % qtyPerKanban} pcs sisa</span>
-                          )}
-                        </td>
-                      )
-                    })}
-                    <td className="mono">{total === null ? '—' : formatNumber(total)}</td>
-                    <td><Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>{line.masterDataStatus}</Badge></td>
+                    <td>{line.productionLine}</td>
+                    <td className="mono">{line.packaging ?? 1}</td>
+                    <td className="mono" style={{ textAlign: 'center' }}>{line.part?.cycleTime ? `${line.part.cycleTime}s` : <span className="muted">-</span>}</td>
                     <td>
-                      <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => handleRemoveLine(rowIndex)} disabled={saving} aria-label={`Hapus ${line.partNumber}`} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className="input mono"
+                        style={{ minWidth: 140 }}
+                        value={line.weeklyTotalQty}
+                        onChange={(e) => handleWeeklyQtyChange(index, e.target.value)}
+                        onBlur={(e) => handleWeeklyQtyChange(index, e.target.value === '' ? '' : String(Number(e.target.value)))}
+                        disabled={saving}
+                        aria-label={`Total Order Mingguan ${line.partNumber}`}
+                        placeholder="Contoh: 1170"
+                      />
+                      {distributionErrors[line.partNumber] && (
+                        <span className="helper-error" style={{ display: 'block', marginTop: 4 }}>{distributionErrors[line.partNumber]}</span>
+                      )}
+                    </td>
+                    <td className="mono" style={{ textAlign: 'center' }}>
+                      {line.packaging && line.weeklyTotalQty && collectDates.length > 0
+                        ? Math.floor(Number(line.weeklyTotalQty) / collectDates.length / line.packaging) + 'K'
+                        : '—'}
+                    </td>
+                    <td style={{ textAlign: 'center' }}><Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>{line.masterDataStatus}</Badge></td>
+                    <td>
+                      <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => handleRemoveLine(index)} disabled={saving} aria-label={`Hapus ${line.partNumber}`} />
                     </td>
                   </tr>
-                )
-              })}
+                  {line.weeklyTotalQty && line.distributedDays.length > 0 && (
+                    <tr>
+                      <td colSpan={8} style={{ padding: '8px 16px', background: 'var(--inset-bg)' }}>
+                        <div className="cell-sub" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+                          <strong>Preview Distribusi ({collectDates.length} hari kerja):</strong>
+                          {line.distributedDays.map((d, i) => (
+                            <span key={d.collectDate} className="mono" style={{ fontSize: 11 }}>
+                              {formatDate(d.collectDate)}: <strong>{d.customerCollectQty}</strong> pcs ({d.plannedKanban}K + {d.partialPcs} sisa)
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>
-        {!allQuantitiesComplete && lines.length > 0 && (
-          <div className="form-hint" role="status">Lengkapi seluruh sel, termasuk 0 bila tidak ada Qty Collect.</div>
+        {!allWeeklyQtyComplete && lines.length > 0 && (
+          <div className="form-hint" role="status">Isi Total Order Mingguan untuk setiap PN.</div>
         )}
         {planTotalQty !== null && (
           <div className="form-hint" aria-live="polite">
-            Total Qty Collect semua part: <strong>{formatNumber(planTotalQty)} pcs</strong>
+            Total Order Mingguan semua part: <strong>{formatNumber(planTotalQty)} pcs</strong>
           </div>
-        )}
-        {productionCalendar.source === 'default' && (
-          <div className="form-hint"><Info size={14} /> Kalender belum dikonfigurasi Admin; preview memakai default.</div>
         )}
       </section>
 
@@ -557,12 +557,18 @@ export function WeeklyPlanFormPage() {
         onClose={() => { setShowPartPicker(false); setSelectedPartNumbers(new Set()) }}
         titleId="weekly-plan-part-picker-title"
         title="Pilih Part"
-        subtitle="Cari, filter, lalu pilih satu atau beberapa part Robot G Assy aktif."
+         subtitle="Pilih Assy aktif dengan WorkArea dan packaging yang valid."
         className="form-dialog--wide"
       >
         <div className="toolbar-group" style={{ marginBottom: 12 }}>
           <div style={{ flex: 1, maxWidth: 300 }}>
             <SearchInput value={search} onChange={(value) => { setSearch(value); setPickerPage(1) }} placeholder="Cari PN atau deskripsi..." className="search-inline" />
+          </div>
+          <div className="select-wrap">
+            <select className="select" value={pickerLine} onChange={(e) => { setPickerLine(e.target.value); setPickerPage(1) }} style={{ width: 180 }} aria-label="Filter Production Line">
+              <option value="all">Semua Production Line</option>
+              {pickerLines.map((line) => <option key={line} value={line}>{line}</option>)}
+            </select>
           </div>
           <div className="select-wrap">
             <select className="select" value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value as 'all' | typeof categories[number]); setPickerPage(1) }} style={{ width: 160 }} aria-label="Filter kategori">

@@ -11,7 +11,9 @@ unit 256/256, full DB suite serial 217/217 lulus (11,5 dtk), Stage 4 persistence
 5/5 di `wpc_test_20261212`, typecheck + build lulus. Yang belum siap:
 A-02/A-06/A-08 belum diputuskan, 5 part cycle time NULL, demand belum mengurangi
 stok, `productionDate = collectDate`, shift/kalender hard-code, approval/release
-belum ada. Migration produksi **belum diterapkan** — menunggu persetujuan eksplisit.
+belum ada; endpoint approval/release sudah ada di backend tetapi tertutup gate
+`STAGE4_PERSIST_ACTIVATED = false`. Migration produksi **belum diterapkan** —
+menunggu persetujuan eksplisit.
 Backup project sebelum perubahan: `C:\Users\HP ENVY\Downloads\BUILD\_backup\wpc-20261212-082254`.
 
 Lembar keputusan user: [STAGE4-USER-DECISIONS.md](./STAGE4-USER-DECISIONS.md).
@@ -273,10 +275,21 @@ Laporan regresi akhir: [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRES
 
 1. Menunggu keputusan bisnis user (A-08, A-02, A-06, Master Data cycle
    time, ShiftConfig, ProductionCalendar) untuk mengaktifkan Stage 4 operasional.
-2. Persistence, approval, dan release tetap nonaktif (`STAGE4_PERSIST_ACTIVATED = false`,
-   endpoint belum ada); migrasi produksi menunggu persetujuan eksplisit.
+2. Persistence, approval, dan release tetap nonaktif (`STAGE4_PERSIST_ACTIVATED = false`);
+   UI approval/release sudah terintegrasi API backend asli (2026-12-16) —
+   [STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md](./STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md);
+   migrasi produksi menunggu persetujuan eksplisit.
 3. Collect workflow transition (Stage 7 roadmap) belum dimulai.
 4. Uji HTTP 409 dan alur persist lewat route backend end-to-end **selesai** (2026-12-15): `stage4PersistHttp.test.ts` 10/10 di `wpc_test_20261212`, 409 diterima via request route asli. Rincian: [STAGE4-HTTP-E2E-VERIFICATION.md](./STAGE4-HTTP-E2E-VERIFICATION.md).
+
+### Integrasi UI approval/release dengan API backend (2026-12-16)
+
+UI Approval & Production Release dihubungkan ke endpoint backend asli
+(`POST /api/weekly-plan/:id/approve` dan `/:id/release`). Gate
+`STAGE4_PERSIST_ACTIVATED = false` tetap tertutup: tombol disabled, klik tidak
+mengirim request HTTP, alasan disabled menyebut blocker bisnis (A-02/A-06/A-08,
+migrasi menunggu persetujuan). Frontend test 268/268, typecheck + build lulus.
+Detail: [STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md](./STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md).
 
 ### Konfigurasi kalender produksi (2026-12-15)
 
@@ -300,8 +313,33 @@ Rencana konfigurasi Stage 4 dieksekusi sebagian; laporan verifikasi:
    cuti bersama, prioritas tanggal, kalkulasi preview, responsive desktop/mobile),
    laporan di [STAGE4-CALENDAR-BROWSER-QA.md](./STAGE4-CALENDAR-BROWSER-QA.md).
 4. **A-02 (buffer 4 jam), A-06 (offset tanggal), A-08 (efisiensi 85%) tetap
-   menunggu keputusan bisnis.** Cycle time PROVISIONAL dipakai mentah tanpa
-   faktor 85%. Gate `STAGE4_PERSIST_ACTIVATED = false` tetap. Tanpa commit/push.
+    menunggu keputusan bisnis.** Cycle time PROVISIONAL dipakai mentah tanpa
+    faktor 85%. Gate `STAGE4_PERSIST_ACTIVATED = false` tetap. Tanpa commit/push.
+
+### Prompt 2/2 — Weekly Plan, Cycle Time, Capacity (2026-12-17)
+
+- Form create/edit memakai `FormDialog` existing dengan overlay native, posisi
+  tengah, tombol Batal/Simpan sejajar, dan validasi lama tetap dipakai.
+- API GET detail dan calculate mengirim Cycle Time live dari relasi
+  `ProductionPart`; calculation service juga membaca relasi itu. Snapshot line
+  lama tidak lagi ditampilkan seolah nilai kalkulasi terkini.
+- Test HTTP isolated ditambahkan untuk PATCH Master Data, GET readback, dan
+  calculation berikutnya. Belum dijalankan: DB preflight menolak karena
+  `WPC_TEST_DB` tidak diset.
+- Jika kapasitas kedua shift nol, demand masuk backlog seluruhnya, alokasi shift
+  nol, `overloadMinutes=0`, status `NO_ACTIVE_SHIFT`. Warning penyebab sama
+  dideduplikasi. ShiftConfig tetap blocker readiness.
+- Readiness UI membedakan cycle time missing/provisional, ShiftConfig invalid,
+  kalender fallback, dan master data umum.
+- Verifier tunggal menerima hanya URL eksplisit localhost ke `wpc_test_*`,
+  schema `public`; tidak punya expected hard-coded dan tidak auto-run.
+- Invalid verifier scripts dihapus setelah pencarian dependency. Referensi
+  tersisa hanya catatan historis, bukan caller/runtime dependency.
+- Actual `5220BA42` belum diverifikasi melalui API produksi karena akses
+  produksi dilarang dalam sesi ini. Nilai Cycle Time tidak diubah.
+- Backend unit 314/314, frontend 269/269, typecheck/build backend/frontend PASS.
+- Stage 4 tetap NO-GO: konfirmasi final CT, operatorCount/config shift, kalender,
+  migrasi produksi, dan flag aktivasi tetap blocker terpisah.
 
 ### Audit integrasi konfigurasi sumber (2026-12-15)
 
@@ -333,6 +371,71 @@ aksi persist, approval, atau release yang aktif.
 Rancangan tabel, idempotensi, feature flag, dan rekonsiliasi revisi ada di
 `STAGE-1-BUSINESS-RULES.md` bagian 14–15. Migration hanya setelah rancangan
 disetujui dan database uji tersedia.
+
+## Approval & Release backend (2026-12-16)
+
+Bug backend Stage 4 sudah diperbaiki dan diuji di `wpc_test_20261212`:
+
+1. **Approve** memuat relasi `part`, sehingga pembacaan `cycleTime` tidak lagi
+   `TypeError`. Shift readiness memakai alias `S1`/`Shift 1` dan `S2`/`Shift 2`;
+   shift ambigu (`SHIFT_CONFIG_AMBIGUOUS`) atau tidak lengkap
+   (`SHIFT_CONFIG_INCOMPLETE`) memblokir approval.
+2. **Release** mengambil `type`/`process`/`packaging`/`cycleTime` dari
+   `ProductionPart`, memakai row lock `SELECT ... FOR UPDATE`, dan menyimpan
+   `releaseKey` per hari `${releaseBatch}:${day.id}` karena index `releaseKey`
+   unik global.
+3. **Idempotency:** replay `releaseKey` yang sama tidak membuat QueueItem baru.
+   Key berbeda setelah plan dirilis ditolak HTTP 409 (rekonsiliasi A-09).
+4. **Kontrak:** route menerima `releaseKey?`; `queuePrefix?` tetap sebagai alias.
+   Tipe frontend `WeeklyPlanReleaseInput` sudah diperbarui.
+5. **Test:** HTTP 21/21 lulus, persist HTTP 10/10, persist unit 5/5, backend unit
+   280/280, frontend 268/268, typecheck dan build lulus. Kegagalan
+   `verifyCycleTimes.test.ts` sudah diperbaiki pada ronde queue numbering; full DB
+   suite kini 258/258.
+
+Gate `STAGE4_PERSIST_ACTIVATED = false` tetap; tombol Save/Overwrite/Approval/
+Release tetap disabled; `wpc` tidak disentuh; tanpa migration produksi, commit,
+atau push. Laporan: [STAGE4-APPROVAL-RELEASE-VERIFICATION.md](./STAGE4-APPROVAL-RELEASE-VERIFICATION.md)
+dan [STAGE4-APPROVAL-RELEASE-IMPLEMENTATION-REPORT.md](./STAGE4-APPROVAL-RELEASE-IMPLEMENTATION-REPORT.md).
+
+## Queue numbering hardening (2026-12-16)
+
+1. **Satu sumber nomor.** `allocateQueueNo(tx)` di `backend/src/lib/queue.ts`
+   mengambil nomor dari sequence Postgres `QueueItem_no_seq`. Dipakai scan/collect
+   dan production release; `count + 1` dan `MAX(no) + 1` tidak lagi jadi sumber
+   nomor di jalur normal.
+2. **Sifat nomor.** `nextval()` atomik, monoton, tidak pernah mundur: baris yang
+   dihapus tidak membebaskan nomornya, dan dua transaksi paralel tidak mendapat
+   nomor sama.
+3. **Migration.** `20261216090000_queue_item_no_sequence` (additive: `CREATE
+   SEQUENCE` + `setval` ke `MAX(no)+1`). Diterapkan hanya ke `wpc_test_20261212`;
+   `wpc` belum.
+4. **Tanpa unique index baru pada `no`.** Reorder/archive memadatkan nomor
+   tampilan; identitas item tetap `id` dan `kanbanId`.
+5. **Test.** `queueNumbering.test.ts` 12/12 (6 source-guard + 6 DB: delete, paralel, scan+release,
+   multi-hari, retry idempoten); `verifyCycleTimes.test.ts` 2/2; full DB suite
+   258/258 serial.
+6. **Gap migration Stage 4 (sudah diperbaiki via reconciliation).** Migration
+   `20261216150000_stage4_reconciliation` menambahkan 5 kolom approval + index
+   `approvedById` + memperbaiki `backlogPcs` nullable. Database kosong dari
+   migration repo kini menghasilkan schema Stage 4 lengkap.
+
+### Langkah berikut
+
+1. **Jangan deploy langsung.** Audit `wpc/public` menemukan 27/30 migration tercatat,
+   tetapi kolom alokasi dan approval sudah ada. Ikuti prosedur baseline riwayat dan
+   deploy sequence/rekonsiliasi dalam [rencana rekonsiliasi](./STAGE4-PRODUCTION-RECONCILIATION-PLAN.md)
+   dan [runbook produksi](./STAGE4-PRODUCTION-DEPLOYMENT-RUNBOOK.md) hanya setelah
+   persetujuan eksplisit.
+2. Pertahankan `STAGE4_PERSIST_ACTIVATED = false`. S1 overtime 9 vs 200 menit,
+   kedua `operatorCount=0`, dan kalender produksi belum dikonfigurasi.
+3. Pertahankan `STAGE4_OPERATIONS_ENABLED` tidak aktif. Harness dan cleanup
+   fixture sudah diverifikasi offline. Pada ronde PostgreSQL yang diotorisasi,
+   sediakan env test, verifikasi preflight dan schema, lalu jalankan suite serial.
+   Lihat [laporan safety harness](./STAGE4-TEST-HARNESS-SAFETY-REPORT.md) dan
+   [status regresi PostgreSQL](./STAGE4-POSTGRESQL-APPROVAL-RELEASE-REPORT.md).
+4. Sahkan lima cycle time provisional dan putuskan A-02, A-06, A-08. Validasi
+   shift dan kalender Senin–Jumat yang disahkan sebelum persetujuan aktivasi terpisah.
 
 ## Perintah baseline
 

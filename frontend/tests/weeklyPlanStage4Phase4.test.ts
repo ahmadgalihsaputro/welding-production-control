@@ -204,7 +204,8 @@ test('part tab source shows grouped table, separate backlog, and states', () => 
   ]) {
     assert.ok(page.includes(label), `part tab label missing: ${label}`)
   }
-  assert.ok(page.includes('Backlog (tidak dialokasikan)'), 'separate backlog section missing')
+  assert.ok(page.includes("activeTab === 'backlog'"), 'separate backlog tab missing')
+  assert.ok(page.includes('belum teralokasi tidak masuk antrean produksi'), 'backlog must stay separate from allocation')
   assert.ok(page.includes('kalkulasi ini hanya preview'), 'fallback calendar must be preview-only')
   assert.ok(page.includes('Parsial'), 'partial kanban legend missing')
   assert.ok(page.includes('Menghitung alokasi part & shift'), 'loading state missing')

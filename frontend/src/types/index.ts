@@ -644,6 +644,10 @@ export interface DailyAllocationLine {
   s1Pcs: number
   s2Pcs: number
   backlogPcs: number
+  qtyPerKanban: number | null
+  fullKanbanCount: number
+  partialKanbanCount: number
+  packagingBacklogPcs: number
 }
 
 export interface DailyAllocation {

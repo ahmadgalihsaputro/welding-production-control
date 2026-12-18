@@ -3,6 +3,144 @@
    ================================================================== */
 
 /* ---------- Weekly Plan Qty Collect ---------- */
+.weekly-plan-workspace {
+  min-inline-size: 0;
+}
+
+.weekly-plan-workspace .weekly-plan-panel {
+  padding: clamp(16px, 2vw, 24px);
+}
+
+.weekly-plan-workspace .tabs {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  display: flex;
+  flex-wrap: nowrap;
+  margin-block: 16px;
+}
+
+.weekly-plan-workspace .tab {
+  flex: none;
+  border-block-end: 3px solid transparent;
+}
+
+.weekly-plan-workspace .tab.is-active {
+  border-block-end-color: var(--accent-strong);
+}
+
+@media (forced-colors: active) {
+  .weekly-plan-workspace .tab.is-active { border-block-end-color: Highlight; }
+}
+
+.weekly-plan-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+
+.weekly-plan-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.weekly-plan-partial-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.weekly-plan-result-grid,
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .weekly-plan-result-grid,
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .weekly-plan-result-grid,
+  .stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .weekly-plan-preview-actions { justify-content: flex-start; }
+}
+
+.weekly-plan-section-head,
+.weekly-plan-toolbar,
+.weekly-plan-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.weekly-plan-section-head,
+.weekly-plan-pagination {
+  justify-content: space-between;
+}
+
+.weekly-plan-section-head h2,
+.weekly-plan-history h2 {
+  margin-block: 0 6px;
+}
+
+.weekly-plan-toolbar {
+  margin-block: 16px;
+}
+
+.weekly-plan-toolbar .search-inline {
+  flex: 1 1 220px;
+}
+
+.weekly-plan-toolbar .select {
+  max-inline-size: 230px;
+}
+
+.weekly-plan-pagination {
+  margin-block-start: 12px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.weekly-plan-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent-strong);
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+}
+
+.weekly-plan-link:hover { text-decoration: underline; }
+.weekly-plan-link:focus-visible,
+.weekly-plan-qty-grid:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.weekly-plan-history {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.weekly-plan-history > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 3fr;
+  padding-block: 12px;
+  border-block-end: 1px solid var(--glass-line);
+}
+.weekly-plan-history dt { color: var(--muted); }
+.weekly-plan-history dd { margin: 0; }
+
 .weekly-plan-qty-grid {
   max-inline-size: 100%;
   max-block-size: min(70vh, 32rem);
@@ -19,11 +157,46 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
+  background: var(--bg);
 }
 
 .weekly-plan-qty-grid .data-table thead th:first-child {
+  position: sticky;
   inset-inline-start: 0;
   z-index: 3;
+}
+
+.weekly-plan-qty-grid--editable .data-table tbody td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.weekly-plan-qty-grid--editable .data-table tbody th[scope='row'],
+.weekly-plan-qty-grid--editable .data-table thead th:nth-child(2) {
+  inset-inline-start: 48px;
+}
+.weekly-plan-qty-grid--editable .data-table thead th:nth-child(2) { z-index: 3; }
+
+.weekly-plan-qty-grid .weekly-plan-group th {
+  background: var(--bg-deep);
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.weekly-plan-qty-grid input[type='checkbox'] {
+  min-inline-size: 20px;
+  min-block-size: 20px;
+}
+
+.weekly-plan-qty-grid .input {
+  min-inline-size: 86px;
+  padding-inline: 8px;
+}
+
+@media (max-width: 640px) {
+  .weekly-plan-toolbar .select { max-inline-size: none; flex: 1 1 180px; }
+  .weekly-plan-history > div { grid-template-columns: 1fr; gap: 4px; }
 }
 
 /* ---------- Dashboard ---------- */

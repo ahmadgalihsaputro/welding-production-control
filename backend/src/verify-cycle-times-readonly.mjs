@@ -1,60 +1,55 @@
 import { PrismaClient } from '@prisma/client'
-const prisma = new PrismaClient()
 
-const EXPECTED = {
-  '5220AU50': 57,
-  '5220BA42': 62,
-  '75110B000P': 68,
-  '75110C000P': 74,
-  '75114W000P': 81,
+// Read-only cycle-time report. No auto-run, no writes, no expected truth.
+// Usage (explicit test-database URL only):
+//   WPC_VERIFY_DATABASE_URL=postgresql://...@127.0.0.1:5432/wpc_test_name?schema=public WPC_VERIFY_CYCLE_TIME_READONLY=1 node backend/src/verify-cycle-times-readonly.mjs
+// Optional filter:
+//   WPC_VERIFY_PART_NUMBERS=5220AU50,5220BA42
+// Safety: refuses to run without explicit opt-in.
+
+if (process.env.WPC_VERIFY_CYCLE_TIME_READONLY !== '1') {
+  console.error('Refused: set WPC_VERIFY_CYCLE_TIME_READONLY=1 to run this read-only report.')
+  process.exit(2)
 }
+
+const databaseUrl = process.env.WPC_VERIFY_DATABASE_URL
+if (!databaseUrl) {
+  console.error('Refused: WPC_VERIFY_DATABASE_URL must point to an isolated test database.')
+  process.exit(2)
+}
+
+const database = new URL(databaseUrl)
+if (
+  !['localhost', '127.0.0.1', '::1'].includes(database.hostname) ||
+  !database.pathname.slice(1).startsWith('wpc_test_') ||
+  database.searchParams.get('schema') !== 'public'
+) {
+  console.error('Refused: verifier only accepts localhost wpc_test_* databases with schema=public.')
+  process.exit(2)
+}
+
+const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+
+const filter = (process.env.WPC_VERIFY_PART_NUMBERS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
 
 try {
   const parts = await prisma.productionPart.findMany({
-    where: { partNumber: { in: Object.keys(EXPECTED) } },
-    select: { partNumber: true, cycleTime: true }
+    where: filter.length > 0 ? { partNumber: { in: filter } } : undefined,
+    select: { partNumber: true, line: true, type: true, status: true, cycleTime: true, packaging: true },
+    orderBy: [{ line: 'asc' }, { type: 'asc' }, { partNumber: 'asc' }],
   })
 
-  console.log('Cycle Time Verification Results (read-only):')
-  console.log('='.repeat(50))
-
-  const found = {}
+  console.log('Cycle Time Report (read-only)')
+  console.log('count=' + parts.length)
   for (const p of parts) {
-    found[p.partNumber] = p.cycleTime
+    console.log([p.partNumber, p.line, p.type, p.status, `cycleTime=${p.cycleTime ?? 'NULL'}`, `packaging=${p.packaging ?? 'NULL'}`].join('\t'))
   }
-
-  for (const [partNumber, expected] of Object.entries(EXPECTED)) {
-    const actual = found[partNumber]
-    const status = actual === expected ? 'PASS' : 'FAIL'
-    console.log(partNumber + ': expected=' + expected + ', actual=' + actual + ' [' + status + ']')
-  }
-
-  console.log('='.repeat(50))
-  console.log('Found ' + Object.keys(found).length + ' parts (expected 5)')
-
-  // Check for extra parts
-  const allWithCycleTime = await prisma.productionPart.findMany({
-    where: { cycleTime: { not: null } },
-    select: { partNumber: true, cycleTime: true }
-  })
-
-  let extraCount = 0
-  for (const p of allWithCycleTime) {
-    if (!EXPECTED[p.partNumber] && p.cycleTime !== null) {
-      console.log('EXTRA: ' + p.partNumber + ' = ' + p.cycleTime)
-      extraCount++
-    }
-  }
-  console.log(extraCount + ' extra parts with cycle time outside Stage 4 fixture')
-
-  if (Object.keys(found).length === 5 && extraCount === 0) {
-    console.log('VERIFICATION: PASS')
-  } else {
-    console.log('VERIFICATION: FAIL')
-  }
-
 } catch (error) {
-  console.error('ERROR:', error.message)
+  console.error('ERROR:', error instanceof Error ? error.message : String(error))
+  process.exitCode = 1
 } finally {
   await prisma.$disconnect()
 }

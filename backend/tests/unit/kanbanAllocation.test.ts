@@ -62,6 +62,7 @@ describe('Kanban Allocation Engine — buildKanbanUnits', () => {
       qtyPerKanban: 10,
       cycleTimeSeconds: 60,
       deadline: null,
+      allowPartial: true,
     })
     assert.equal(result.masterDataStatus, 'OK')
     assert.equal(result.units.length, 11)
@@ -333,6 +334,20 @@ describe('Kanban Allocation Engine — isDpInputSafe', () => {
 })
 
 describe('Kanban Allocation Engine — loadLevelingDays', () => {
+  test('holiday dengan working override menjadi tujuan leveling yang feasible', () => {
+    const unitsByDate = new Map([
+      ['2026-12-14', [0, 1, 2].map((i) => unit('A', i, 10, 60, '2026-12-15'))],
+      ['2026-12-15', []],
+    ])
+    const { dayAllocations } = loadLevelingDays({
+      unitsByDate,
+      workdays: [1, 2, 3, 4, 5],
+      holidays: ['2026-12-15'],
+      workingOverrides: ['2026-12-15'],
+    })
+    assert.equal(dayAllocations.get('2026-12-15')?.units.length, 1)
+  })
+
   test('single day: no change', () => {
     const unitsByDate = new Map<string, KanbanUnit[]>()
     unitsByDate.set('2026-12-14', [unit('A', 0, 10, 60, '2026-12-14')])

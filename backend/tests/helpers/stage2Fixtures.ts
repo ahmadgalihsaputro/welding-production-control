@@ -1,11 +1,13 @@
 import type { Role } from '@prisma/client'
 import jwt from 'jsonwebtoken'
-import { env } from '../../src/config/env.js'
-import { prisma } from '../../src/lib/prisma.js'
+import { TEST_JWT_SECRET } from './testDbGuard.js'
+import { createFixtureScope } from './fixtureScope.js'
+const { prisma } = await import('../../src/lib/prisma.js')
 
 // Semua data fixture memakai prefix jelas agar mudah dikenali dan dibersihkan
 // hanya di database test (guard memastikan target bukan database operasional).
-export const PREFIX = 'TEST-S2-'
+const scope = createFixtureScope('TEST-S2')
+export const PREFIX = scope.prefix
 
 export function part(suffix: string) {
   return `${PREFIX}${suffix}`
@@ -19,13 +21,13 @@ export async function cleanupStage2Data() {
 
 export async function cleanupStage2() {
   await cleanupStage2Data()
-  await prisma.user.deleteMany({ where: { username: { startsWith: 's2test_' } } })
+  await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } })
 }
 
 export async function createStock(partNumber: string, store: number) {
   return prisma.stockItem.create({
     data: {
-      partNumber,
+      partNumber: scope.ownedKey(partNumber),
       description: 'Stage 2 test fixture',
       category: 'Assy',
       store,
@@ -41,8 +43,8 @@ export async function createStock(partNumber: string, store: number) {
 export async function createTestUser(role: Role, label: string) {
   return prisma.user.create({
     data: {
-      employeeId: `S2-${label}`,
-      username: `s2test_${label}`,
+      employeeId: `${PREFIX}${label}`,
+      username: `${PREFIX}${label}`,
       name: `Stage2 ${label}`,
       password: 'not-used-in-test',
       role,
@@ -56,7 +58,7 @@ export async function createTestUser(role: Role, label: string) {
 }
 
 export function tokenFor(userId: string) {
-  return jwt.sign({ sub: userId }, env.jwtSecret, { expiresIn: '10m' })
+  return jwt.sign({ sub: userId }, TEST_JWT_SECRET, { expiresIn: '10m' })
 }
 
 export async function readState(partNumber: string) {

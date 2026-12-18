@@ -2,7 +2,6 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-process.env.JWT_SECRET ??= 'device-registration-test'
 
 const { deviceSchema, deviceTypeIssues } = await import('../../src/routes/users')
 

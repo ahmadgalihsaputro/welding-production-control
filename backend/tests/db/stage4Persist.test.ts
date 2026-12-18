@@ -3,16 +3,20 @@ import '../helpers/testDbGuard.js'
 
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { PrismaClient } from '@prisma/client'
-import {
+import type { DailyAllocation } from '../../src/services/productionPlanning.service.js'
+import type { ShiftAllocation } from '../../src/lib/kanbanAllocation.js'
+import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
+import { planningFixtures } from '../helpers/planningFixtures.js'
+const {
   calculatePlanProduction,
   persistProductionAllocation,
   DuplicateAllocationError,
-  type DailyAllocation,
-} from '../../src/services/productionPlanning.service.js'
-import type { ShiftAllocation } from '../../src/lib/kanbanAllocation.js'
+} = await import('../../src/services/productionPlanning.service.js')
+const { PrismaClient } = await import('@prisma/client')
 
 const prisma = new PrismaClient()
+const scope = createFixtureScope('ST4-PERSIST')
+const config = planningFixtures(prisma)
 
 const CYCLE = 60 // seconds per piece
 const QTY_PER_KANBAN = 10
@@ -83,9 +87,10 @@ async function createPlanWithPart(opts: {
   dates: string[]
   collectQty?: number
 }): Promise<{ planId: string; lineId: string }> {
+  const partNumber = `${scope.prefix}${opts.planNumber}`
   await prisma.stockItem.create({
     data: {
-      partNumber: opts.planNumber,
+      partNumber,
       category: 'Assy',
       location: 'Store Assy',
       description: 'Stage 4 persist test part',
@@ -97,7 +102,7 @@ async function createPlanWithPart(opts: {
   })
   await prisma.productionPart.create({
     data: {
-      partNumber: opts.planNumber,
+      partNumber,
       line: 'Robot G',
       type: 'Assy',
       process: 'Welding',
@@ -109,17 +114,18 @@ async function createPlanWithPart(opts: {
   })
   const plan = await prisma.weeklyProductionPlan.create({
     data: {
-      planNumber: opts.planNumber,
+      planNumber: partNumber,
       periodStart: new Date('2026-12-14T00:00:00.000Z'),
       periodEnd: new Date('2026-12-15T00:00:00.000Z'),
       workingDays: opts.dates.length,
       status: opts.status ?? 'draft',
     },
   })
+  scope.recordPlan(plan.id)
   const line = await prisma.weeklyProductionPlanLine.create({
     data: {
       planId: plan.id,
-      partNumber: opts.planNumber,
+      partNumber,
       model: 'MODEL-A',
       line: 'Robot G',
       customerCollectQty: opts.collectQty ?? COLLECT_QTY,
@@ -146,20 +152,19 @@ async function createPlanWithPart(opts: {
 
 describe('Stage 4 persistence — calculate, persist, re-read', () => {
   before(async () => {
-    await prisma.weeklyProductionPlanDay.deleteMany()
-    await prisma.weeklyProductionPlanLine.deleteMany()
-    await prisma.weeklyProductionPlan.deleteMany()
-    await prisma.productionPart.deleteMany({ where: { partNumber: { startsWith: '52220ST4' } } })
-    await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: '52220ST4' } } })
+    await config.shifts()
+    await config.calendar({ workdays: [1, 2, 3, 4, 5], holidays: [] })
   })
 
   after(async () => {
-    await prisma.weeklyProductionPlanDay.deleteMany()
-    await prisma.weeklyProductionPlanLine.deleteMany()
-    await prisma.weeklyProductionPlan.deleteMany()
-    await prisma.productionPart.deleteMany({ where: { partNumber: { startsWith: '52220ST4' } } })
-    await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: '52220ST4' } } })
-    await prisma.$disconnect()
+    try {
+      await cleanupWeeklyPlans(prisma, scope)
+      const where = { partNumber: { startsWith: scope.prefix } }
+      await prisma.productionPart.deleteMany({ where })
+      await prisma.stockItem.deleteMany({ where })
+    } finally {
+      try { await config.restore() } finally { await prisma.$disconnect() }
+    }
   })
 
   test('transaction rollback: failed day update leaves all days untouched', async () => {

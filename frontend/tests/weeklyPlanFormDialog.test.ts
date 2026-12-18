@@ -12,24 +12,19 @@ test('weekly plan form uses centered FormDialog and keeps save/cancel actions to
   assert.match(source, /if \(!canSave\)/)
 })
 
-test('weekly plan form loads and saves explicit daily quantities without redistributing edits', () => {
-  assert.match(source, /dayQuantities/)
-  assert.match(source, /days:\s*collectDates\.map/)
-  assert.match(source, /line\.days\.map/)
-  assert.doesNotMatch(source, /distributeDays\(line\.customerCollectQty/)
+test('weekly plan form uses weekly total input per PN with auto distribution', () => {
+  assert.match(source, /weeklyTotalQty/)
+  assert.match(source, /distributeDays\(/)
+  assert.match(source, /distributedDays/)
+  assert.match(source, /handleWeeklyQtyChange/)
+  assert.match(source, /Total Order Mingguan/)
 })
 
-test('weekly plan grid confirms destructive date changes and validates paste atomically', () => {
-  assert.match(source, /window\.confirm/)
-  assert.match(source, /validateCollectPaste/)
-  assert.match(source, /onPaste/)
-  assert.match(source, /onKeyDown/)
-})
-
-test('weekly plan quantity grid keeps column headers visible while scrolling', () => {
-  assert.match(source, /className="weekly-plan-qty-grid"/)
-  assert.match(pageStyles, /\.weekly-plan-qty-grid \.data-table thead th\s*\{[^}]*position:\s*sticky/s)
-  assert.match(pageStyles, /\.weekly-plan-qty-grid\s*\{[^}]*max-block-size/s)
+test('weekly plan form validates distribution remainder and shows errors', () => {
+  assert.match(source, /distributionErrors/)
+  assert.match(source, /tidak habis dibagi/)
+  assert.match(source, /validateDistribution/)
+  assert.match(source, /hasDistributionErrors/)
 })
 
 test('weekly plan picker supports bulk selection and 50-row pagination', () => {
@@ -37,6 +32,17 @@ test('weekly plan picker supports bulk selection and 50-row pagination', () => {
   assert.match(source, /pageSize\s*=\s*50/)
   assert.match(source, /Pilih semua/)
   assert.match(source, /selectedPartNumbers/)
+})
+
+test('weekly plan picker loads validated Assy mappings across lines and keeps saved snapshot rows editable', () => {
+  assert.match(source, /listParts\(\{ type: 'Assy', status: 'active' \}\)/)
+  assert.match(source, /listWorkAreas\(\)/)
+  assert.match(source, /area\.line === part\.line && area\.type === part\.type && area\.process === part\.process/)
+  assert.match(source, /pickerLine === 'all' \|\| p\.line === pickerLine/)
+  assert.match(source, /productionLine: line\.line/)
+  assert.match(source, /packaging: line\.qtyPerKanban/)
+  assert.match(source, /masterDataStatus: line\.masterDataStatus/)
+  assert.match(source, /masterDataIssues: line\.masterDataIssues \?\? \[\]/)
 })
 
 test('weekly plan create route adds /new and keeps /create alias', () => {

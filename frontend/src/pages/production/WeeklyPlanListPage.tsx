@@ -1,5 +1,6 @@
-import { Calendar, Plus, RefreshCw, Search, Edit, Layers, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Calendar, Plus, RefreshCw, Edit, Layers, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -7,9 +8,8 @@ import { DataTable, type Column } from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
-import { ApiError, describeApiError } from '../../lib/api'
+import { describeApiError } from '../../lib/api'
 import { cancelWeeklyPlan, listWeeklyPlans, type WeeklyPlanListResponse, type WeeklyProductionPlan, type WeeklyPlanStatus } from '../../lib/weeklyPlanApi'
-import type { WeeklyPlanLine } from '../../types'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
 import type { Tone } from '../../types'
 
@@ -20,18 +20,15 @@ const statusConfig: Record<WeeklyPlanStatus, { label: string; tone: Tone }> = {
 }
 
 const statusOptions = [
-  { value: 'active', label: 'Active' },
-  { value: 'cancelled', label: 'Cancelled history' },
+  { value: 'active', label: 'Semua aktif' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'approved', label: 'Disetujui' },
+  { value: 'released', label: 'Released' },
+  { value: 'cancelled', label: 'History dibatalkan' },
 ]
 
-function newOperationKey() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-}
-
 export function WeeklyPlanListPage() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
 
@@ -41,12 +38,17 @@ export function WeeklyPlanListPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'active' | 'cancelled'>('active')
+  const [statusFilter, setStatusFilter] = useState('active')
   const [page, setPage] = useState(1)
-  const [take, setTake] = useState(20)
+  const take = 20
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1) }, 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -54,6 +56,7 @@ export function WeeklyPlanListPage() {
     try {
       const response: WeeklyPlanListResponse = await listWeeklyPlans({
         status: statusFilter === 'active' ? undefined : statusFilter,
+        search: query,
         page,
         take,
       })
@@ -65,28 +68,18 @@ export function WeeklyPlanListPage() {
     } finally {
       setLoading(false)
     }
-  }, [statusFilter, page, take])
+  }, [statusFilter, page, query])
 
   useEffect(() => {
     void loadData()
   }, [loadData])
-
-  const filteredPlans = useMemo(() => {
-    const needle = search.trim().toLowerCase()
-    if (!needle) return plans
-    return plans.filter((plan) =>
-      plan.planNumber.toLowerCase().includes(needle) ||
-      plan.notes?.toLowerCase().includes(needle) ||
-      plan.lines.some((line) => line.partNumber.toLowerCase().includes(needle) || line.model.toLowerCase().includes(needle))
-    )
-  }, [plans, search])
 
   const handleCancel = async (plan: WeeklyProductionPlan) => {
     if (!isAdmin) {
       setError('Hanya Admin yang boleh membatalkan rencana.')
       return
     }
-    if (!window.confirm(`Batalkan draft ${plan.planNumber}?`)) return
+    if (!window.confirm(`Batalkan draft ${plan.planNumber}? Rencana tetap tersimpan di History.`)) return
 
     setCancelling(plan.id)
     setError('')
@@ -106,55 +99,49 @@ export function WeeklyPlanListPage() {
   const columns: Column<WeeklyProductionPlan>[] = [
     {
       key: 'planNumber',
-      header: 'Nomor Rencana',
+      header: 'Nomor WPP',
       render: (plan) => (
         <div className="cell-stack">
-          <span className="cell-main mono strong">{plan.planNumber}</span>
-          <span className="cell-sub">Rev {plan.revision} • {plan.workingDays} hari kerja</span>
+          <button type="button" className="weekly-plan-link mono" onClick={() => navigate(`/production/weekly-plan/${plan.id}`)}>{plan.planNumber}</button>
+          <span className="cell-sub">Rev {plan.revision}</span>
         </div>
       ),
     },
     {
       key: 'period',
-      header: 'Periode',
+      header: 'Periode Collect Actual',
       render: (plan) => (
         <div className="cell-stack">
           <span className="cell-main">{formatDateIndo(plan.periodStart)} – {formatDateIndo(plan.periodEnd)}</span>
-          <span className="cell-sub mono">{plan.periodStart.slice(0, 10)} to {plan.periodEnd.slice(0, 10)}</span>
+          <span className="cell-sub">{plan.workingDays} hari kerja</span>
         </div>
       ),
     },
     {
-      key: 'parts',
-      header: 'Part Number',
-      render: (plan) => (
-        <div className="cell-stack" style={{ maxWidth: 280 }}>
-          <span className="cell-main">{plan.lines.map((l: WeeklyPlanLine) => l.partNumber).join(', ')}</span>
-          <span className="cell-sub">{plan.lines.length} PN • Total {formatNumber(plan.lines.reduce((sum: number, l: WeeklyPlanLine) => sum + l.customerCollectQty, 0))} pcs</span>
-        </div>
-      ),
+      key: 'lineCount',
+      header: 'Jumlah Line',
+      align: 'right',
+      render: (plan) => formatNumber(new Set(plan.lines.map((line) => line.line)).size),
     },
     {
-      key: 'masterData',
-      header: 'Master Data',
-      render: (plan) => {
-        const missing = plan.lines.filter((l: WeeklyPlanLine) => l.masterDataStatus === 'MASTER_DATA_MISSING')
-        if (missing.length === 0) return <Badge tone="success">OK</Badge>
-        return (
-          <div className="cell-stack">
-            <Badge tone="warning">{missing.length}/{plan.lines.length} Missing</Badge>
-            <span className="cell-sub muted">{missing.map((l: WeeklyPlanLine) => l.partNumber).join(', ')}</span>
-          </div>
-        )
-      },
+      key: 'partCount',
+      header: 'Jumlah PN',
+      align: 'right',
+      render: (plan) => formatNumber(new Set(plan.lines.map((line) => line.partNumber)).size),
     },
     {
-      key: 'createdBy',
-      header: 'Dibuat Oleh',
+      key: 'demand',
+      header: 'Total Demand',
+      align: 'right',
+      render: (plan) => <strong className="mono">{formatNumber(plan.lines.reduce((sum, line) => sum + line.customerCollectQty, 0))} pcs</strong>,
+    },
+    {
+      key: 'createdAt',
+      header: 'Tanggal Dibuat',
       render: (plan) => (
         <div className="cell-stack">
-          <span className="cell-main">{plan.createdByName}</span>
-          <span className="cell-sub muted">{formatDateIndo(plan.createdAt)}</span>
+          <span className="cell-main">{formatDateIndo(plan.createdAt)}</span>
+          <span className="cell-sub muted">{plan.createdByName}</span>
         </div>
       ),
     },
@@ -168,8 +155,7 @@ export function WeeklyPlanListPage() {
         )
         return (
           <div className="cell-stack">
-            <Badge tone={config.tone}>{config.label}</Badge>
-            {isReleased && <Badge tone="success">Released</Badge>}
+            <Badge tone={isReleased ? 'sky' : config.tone}>{isReleased ? 'Released' : config.label}</Badge>
           </div>
         )
       },
@@ -184,7 +170,7 @@ export function WeeklyPlanListPage() {
             variant="ghost"
             size="sm"
             leftIcon={<Layers size={14} />}
-            onClick={() => window.location.href = `/production/weekly-plan/${plan.id}`}
+            onClick={() => navigate(`/production/weekly-plan/${plan.id}`)}
             aria-label={`Detail ${plan.planNumber}`}
             title="Detail & kalkulasi rencana"
           />
@@ -192,12 +178,12 @@ export function WeeklyPlanListPage() {
             variant="ghost"
             size="sm"
             leftIcon={<Edit size={14} />}
-            onClick={() => window.location.href = `/production/weekly-plan/edit/${plan.id}`}
-            disabled={plan.status !== 'draft' || cancelling === plan.id}
+            onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
+            disabled={!isAdmin || plan.status !== 'draft' || cancelling === plan.id}
             aria-label={`Edit ${plan.planNumber}`}
             title={plan.status !== 'draft' ? 'Hanya draft yang bisa diedit' : 'Edit rencana'}
           />
-          {plan.status === 'draft' && (
+          {isAdmin && plan.status === 'draft' && (
             <Button
               variant="danger"
               size="sm"
@@ -214,18 +200,15 @@ export function WeeklyPlanListPage() {
   ]
 
   return (
-    <div className="page">
+    <div className="page weekly-plan-workspace">
       <PageHeader
         eyebrow="Production Control"
-        title="Weekly Production Plan"
-        subtitle="Rencana collect mingguan customer. Operator & Admin: lihat daftar. Admin: buat, edit, batalkan draft."
+        title="Weekly Schedule"
+        subtitle="Rencana collect, alokasi, dan status produksi dalam satu daftar."
         meta={
           <>
             <span className="page-meta__item">
               <Calendar size={12} /> {total} rencana
-            </span>
-            <span className="page-meta__item">
-              {plans.filter((p) => p.status === 'draft').length} draft
             </span>
           </>
         }
@@ -243,7 +226,7 @@ export function WeeklyPlanListPage() {
               <Button
                 variant="primary"
                 leftIcon={<Plus size={15} />}
-                onClick={() => window.location.href = '/production/weekly-plan/new'}
+                onClick={() => navigate('/production/weekly-plan/new')}
               >
                 Buat Rencana Baru
               </Button>
@@ -256,16 +239,16 @@ export function WeeklyPlanListPage() {
       {notice && <Callout tone="success" title="Berhasil">{notice}</Callout>}
       {loading && plans.length === 0 && <Callout tone="info">Memuat data rencana…</Callout>}
 
-      <section className="card">
+      <section className="card weekly-plan-panel">
         <div className="table-toolbar">
           <div className="toolbar-group">
             <div className="select-wrap">
               <select
                 className="select"
-                style={{ width: 180, height: 38, minHeight: 38 }}
+                style={{ minWidth: 180 }}
                 value={statusFilter}
                 onChange={(e) => {
-                  setStatusFilter(e.target.value as 'active' | 'cancelled')
+                  setStatusFilter(e.target.value)
                   setPage(1)
                 }}
                 aria-label="Filter status"
@@ -279,29 +262,30 @@ export function WeeklyPlanListPage() {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Cari nomor rencana, PN, model, catatan…"
+            placeholder="Cari nomor WPP, Part Number, catatan…"
             className="search-inline"
           />
         </div>
 
         <DataTable
           columns={columns}
-          rows={filteredPlans}
+          rows={plans}
           rowKey={(row) => row.id}
-          minWidth={1300}
+          minWidth={980}
+          compact
           emptyMessage={loading ? 'Memuat data rencana…' : 'Belum ada rencana produksi mingguan.'}
           footer={
             <>
               <span>
-                Menampilkan <strong>{filteredPlans.length}</strong> dari {plans.length} rencana (halaman {page} dari {totalPages || 1})
+                Menampilkan <strong>{plans.length}</strong> dari {total} rencana • halaman {page} dari {totalPages || 1}
               </span>
               <span>
                 {totalPages > 1 && (
                   <>
-                    <Button variant="ghost" size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
+                    <Button variant="ghost" size="sm" aria-label="Halaman sebelumnya" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
                       <ChevronLeft size={14} />
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
+                    <Button variant="ghost" size="sm" aria-label="Halaman berikutnya" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
                       <ChevronRight size={14} />
                     </Button>
                   </>

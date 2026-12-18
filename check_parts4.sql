@@ -1,0 +1,1 @@
+SELECT "partNumber", "cycleTime", "type", "packaging" FROM "ProductionPart" WHERE "type" = 'Assy';

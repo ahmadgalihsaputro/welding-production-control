@@ -1,16 +1,12 @@
 import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type { AddressInfo } from 'node:net'
-import type { Server } from 'node:http'
 import { after, before, test } from 'node:test'
-import express from 'express'
 import jwt from 'jsonwebtoken'
 
-process.env.JWT_SECRET ??= 'collect-plan-route-test-secret'
+import { TEST_JWT_SECRET } from '../helpers/testDbGuard.js'
+import { startTestServer, type TestServer } from '../helpers/testServer.js'
 
-const { default: productionRoutes } = await import('../../src/routes/production.js')
-const { errorHandler, notFoundHandler } = await import('../../src/middleware/error.js')
 const { prisma } = await import('../../src/lib/prisma.js')
 
 const QTY_PER_KANBAN = 20
@@ -28,27 +24,16 @@ interface Fixture {
   input(overrides?: Record<string, unknown>): Record<string, unknown>
 }
 
-let server: Server
+let server: TestServer
 let baseUrl: string
 
 before(async () => {
-  const app = express()
-  app.use(express.json())
-  app.use('/api/production', productionRoutes)
-  app.use(notFoundHandler)
-  app.use(errorHandler)
-  server = await new Promise<Server>((resolve) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener))
-  })
-  const address = server.address() as AddressInfo
-  baseUrl = `http://127.0.0.1:${address.port}`
+  server = await startTestServer()
+  baseUrl = server.baseUrl
 })
 
 after(async () => {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()))
-  })
-  await prisma.$disconnect()
+  await server?.close()
 })
 
 function dateKey(value: string): Date {
@@ -72,7 +57,7 @@ async function createUser(role: Role, suffix: string): Promise<TestUser> {
   })
   return {
     id: user.id,
-    token: jwt.sign({ sub: user.id }, process.env.JWT_SECRET!, { expiresIn: '5m' }),
+    token: jwt.sign({ sub: user.id }, TEST_JWT_SECRET, { expiresIn: '5m' }),
   }
 }
 

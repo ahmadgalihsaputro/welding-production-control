@@ -22,12 +22,12 @@ import {
   computePlanAllocations,
   resolveCapMinutes,
   ShiftCapacity,
-  DEFAULT_SHIFT_CAPACITY,
   type DailyAllocation,
   type PartShiftAllocation,
   type PlanningLineInput,
 } from '../lib/productionPlanningCore.js'
-import { loadProductionCalendar } from '../lib/productionCalendar.js'
+import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../lib/productionCalendar.js'
+import { allocateQueueNo } from '../lib/queue.js'
 
 export {
   SHIFT_CAPACITY_S1,
@@ -56,6 +56,7 @@ export interface PlanningResult {
     }
   }>
   dailyAllocations: DailyAllocation[]
+  configWarnings: string[]
   weeklySummary: {
     totalMinutes: number
     totalBacklogMinutes: number
@@ -67,47 +68,86 @@ export interface PlanningResult {
 }
 
 /**
+ * Canonical shift-name aliases. WPC data uses both "S1"/"S2" and the
+ * historical "Shift 1"/"Shift 2" labels; both mean the same shift.
+ */
+const SHIFT_NAME_ALIASES: Record<'S1' | 'S2', string[]> = {
+  S1: ['s1', 'shift 1', 'shift1'],
+  S2: ['s2', 'shift 2', 'shift2'],
+}
+
+function isShiftNamed(name: string, aliases: string[]): boolean {
+  const normalized = name.trim().toLowerCase().replace(/\s+/g, ' ')
+  return aliases.includes(normalized)
+}
+
+/**
  * Get active shift configuration from ShiftConfig table.
  * Returns active shifts and computes capacity from workHours, maxOvertimeMinutes, operatorCount.
+ * Ambiguous or incomplete config yields a readiness warning; never picks a row at random.
  */
-async function getActiveShift(): Promise<{
-  activeShift: ActiveShiftConfig
-  shiftCapacity: { s1: ShiftCapacity; s2: ShiftCapacity }
-  warnings: string[]
-}> {
+async function getActiveShift() {
   const shifts = await prisma.shiftConfig.findMany({
     where: { active: true },
     orderBy: { start: 'asc' },
   })
+  return evaluateShiftConfig(shifts)
+}
 
-  const s1 = shifts.find((s) => s.name === 'S1')
-  const s2 = shifts.find((s) => s.name === 'S2')
-
-  const activeShift: ActiveShiftConfig = {
-    s1Active: !!s1,
-    s2Active: !!s2,
-  }
-
+export function evaluateShiftConfig(shifts: ReadonlyArray<{
+  name: string
+  workHours: number
+  operatorCount: number
+  maxOvertimeMinutes: number
+}>): {
+  activeShift: ActiveShiftConfig
+  shiftCapacity: { s1: ShiftCapacity; s2: ShiftCapacity }
+  warnings: string[]
+} {
+  const s1Matches = shifts.filter((s) => isShiftNamed(s.name, SHIFT_NAME_ALIASES.S1))
+  const s2Matches = shifts.filter((s) => isShiftNamed(s.name, SHIFT_NAME_ALIASES.S2))
   const warnings: string[] = []
 
-  // Compute capacity from DB config, fallback to defaults
-  const computeCapacity = (shift: typeof s1 | undefined, defaultCap: ShiftCapacity): ShiftCapacity => {
-    if (!shift) return defaultCap
-    const workHours = shift.workHours ?? 0
-    const operatorCount = shift.operatorCount ?? 1
-    const maxOvertime = shift.maxOvertimeMinutes ?? 0
+  if (s1Matches.length > 1) {
+    warnings.push(
+      `SHIFT_CONFIG_AMBIGUOUS: ${s1Matches.length} active ShiftConfig rows match S1 (` +
+      `${s1Matches.map((s) => s.name).join(', ')}). Readiness blocked until duplicates are removed.`
+    )
+  }
+  if (s2Matches.length > 1) {
+    warnings.push(
+      `SHIFT_CONFIG_AMBIGUOUS: ${s2Matches.length} active ShiftConfig rows match S2 (` +
+      `${s2Matches.map((s) => s.name).join(', ')}). Readiness blocked until duplicates are removed.`
+    )
+  }
+
+  const s1 = s1Matches.length === 1 ? s1Matches[0] : undefined
+  const s2 = s2Matches.length === 1 ? s2Matches[0] : undefined
+
+  const computeCapacity = (label: string, shift: typeof s1): ShiftCapacity => {
+    if (!shift) return { normal: 0, overtime: 0, max: 0 }
+    const { workHours, operatorCount, maxOvertimeMinutes } = shift
     const normal = Math.round(workHours * 60 * operatorCount)
-    const overtime = Math.round(maxOvertime * operatorCount)
-    return {
-      normal: normal > 0 ? normal : defaultCap.normal,
-      overtime: overtime >= 0 ? overtime : defaultCap.overtime,
-      max: (normal > 0 ? normal : defaultCap.normal) + (overtime >= 0 ? overtime : defaultCap.overtime),
+    const overtime = Math.round(maxOvertimeMinutes * operatorCount)
+    if (!Number.isFinite(normal) || normal <= 0 || workHours <= 0 || operatorCount <= 0 ||
+        !Number.isFinite(overtime) || maxOvertimeMinutes < 0) {
+      warnings.push(
+        `SHIFT_CONFIG_INCOMPLETE: ${label} "${shift.name}" has workHours=${workHours}, ` +
+        `operatorCount=${operatorCount}, maxOvertimeMinutes=${maxOvertimeMinutes}. ` +
+        'A positive capacity and non-negative overtime are required.'
+      )
+      return { normal: 0, overtime: 0, max: 0 }
     }
+    return { normal, overtime, max: normal + overtime }
   }
 
   const shiftCapacity = {
-    s1: computeCapacity(s1, DEFAULT_SHIFT_CAPACITY.s1),
-    s2: computeCapacity(s2, DEFAULT_SHIFT_CAPACITY.s2),
+    s1: computeCapacity('S1', s1),
+    s2: computeCapacity('S2', s2),
+  }
+  const activeShift: ActiveShiftConfig = {
+    s1Active: shiftCapacity.s1.max > 0,
+    s2Active: shiftCapacity.s2.max > 0,
   }
 
   // S1 overtime mismatch detection (business rule: 200 min accepted, DB has 9 min)
@@ -120,10 +160,41 @@ async function getActiveShift(): Promise<{
 
   // Validate active shifts
   if (!activeShift.s1Active && !activeShift.s2Active) {
-    warnings.push('NO_ACTIVE_SHIFT: neither S1 nor S2 is active in ShiftConfig')
+    warnings.push('NO_ACTIVE_SHIFT: neither S1 nor S2 has valid active capacity in ShiftConfig')
   }
 
   return { activeShift, shiftCapacity, warnings }
+}
+
+export async function getStage4PlanningConfig() {
+  const [{ activeShift, shiftCapacity, warnings }, calendar] = await Promise.all([
+    getActiveShift(),
+    loadProductionCalendar(),
+  ])
+  if (calendar.source === 'default') {
+    warnings.push('CALENDAR_SOURCE: using a preview-only fallback calendar. Configure production-calendar AppSetting.')
+  }
+  return { activeShift, shiftCapacity, calendar, warnings }
+}
+
+export function getStage4AllocationBlockers(
+  dailyAllocations: readonly DailyAllocation[],
+  configWarnings: readonly string[],
+): string[] {
+  return [...new Set([
+    ...configWarnings,
+    ...dailyAllocations.flatMap((allocation) => [
+      ...allocation.masterDataIssues,
+      ...allocation.warnings.filter((warning) => warning.startsWith('NON_WORKING_DAY:')),
+    ]),
+    ...(dailyAllocations.length === 0 ? ['NO_DAILY_ALLOCATIONS'] : []),
+  ])]
+}
+
+export class Stage4ReleaseReadinessError extends Error {
+  constructor(public readonly blockers: string[]) {
+    super('Stage 4 belum siap dirilis.')
+  }
 }
 
 /**
@@ -142,6 +213,7 @@ async function getActiveShift(): Promise<{
 export async function calculatePlanProduction(
   planId: string,
   userId: string,
+  options: { allowPartialBoxes?: boolean } = {},
 ): Promise<PlanningResult> {
   // Load plan with all lines and days
   const plan = await prisma.weeklyProductionPlan.findUniqueOrThrow({
@@ -150,7 +222,7 @@ export async function calculatePlanProduction(
       lines: {
         include: {
           days: true,
-          part: { select: { partNumber: true, cycleTime: true } },
+          part: { select: { partNumber: true, cycleTime: true, packaging: true } },
         },
       },
     },
@@ -160,20 +232,13 @@ export async function calculatePlanProduction(
     throw new Error('Only draft plans can be calculated.')
   }
 
-  // Load shift configuration from DB
-  const { activeShift, shiftCapacity, warnings: configWarnings } = await getActiveShift()
-
-  // Load production calendar from AppSetting
-  const calendar = await loadProductionCalendar()
-  const calendarWarnings = calendar.source === 'default'
-    ? ['CALENDAR_SOURCE: using default calendar (Mon-Sat, no holidays). Configure production-calendar AppSetting for actual calendar.']
-    : []
+  const { activeShift, shiftCapacity, calendar, warnings: configWarnings } = await getStage4PlanningConfig()
 
   const planningLines: PlanningLineInput[] = plan.lines.map((line) => ({
     id: line.id,
     partNumber: line.partNumber,
     customerCollectQty: line.customerCollectQty,
-    qtyPerKanban: line.qtyPerKanban,
+    qtyPerKanban: line.part.packaging,
     cycleTimeSeconds: line.part.cycleTime ?? null,
     days: line.days.map((day) => ({
       id: day.id,
@@ -186,20 +251,26 @@ export async function calculatePlanProduction(
   const { dailyAllocations, weeklySummary } = computePlanAllocations(planningLines, {
     activeShift,
     shiftCapacity,
+    allowPartialBoxes: options.allowPartialBoxes ?? false,
     workdays: calendar.workdays,
     holidays: calendar.holidays,
     workingOverrides: calendar.workingOverrides,
   })
 
   // Prepend config warnings to all daily allocations
-  if (configWarnings.length > 0 || calendarWarnings.length > 0) {
-    const allWarnings = [...configWarnings, ...calendarWarnings]
+  if (configWarnings.length > 0) {
     for (const alloc of dailyAllocations) {
-      alloc.warnings = [...allWarnings, ...alloc.warnings]
+      const seenNoActiveShift = new Set<string>()
+      alloc.warnings = [...configWarnings, ...alloc.warnings].filter((warning) => {
+        if (!warning.startsWith('NO_ACTIVE_SHIFT:')) return true
+        if (seenNoActiveShift.has('NO_ACTIVE_SHIFT')) return false
+        seenNoActiveShift.add('NO_ACTIVE_SHIFT')
+        return true
+      })
     }
   }
 
-  return { plan, dailyAllocations, weeklySummary }
+  return { plan, dailyAllocations, weeklySummary, configWarnings }
 }
 
 /**
@@ -267,7 +338,7 @@ export async function approveWeeklyPlan(
   return prisma.$transaction(async (tx) => {
     const plan = await tx.weeklyProductionPlan.findUniqueOrThrow({
       where: { id: planId },
-      include: { lines: { include: { days: true } } },
+      include: { lines: { include: { days: true, part: true } } },
     })
 
     if (plan.status !== 'draft') {
@@ -275,11 +346,7 @@ export async function approveWeeklyPlan(
     }
 
     // Check for approval blockers by recalculating
-    const { activeShift, shiftCapacity, warnings: configWarnings } = await getActiveShift()
-    const calendar = await loadProductionCalendar()
-    const calendarWarnings = calendar.source === 'default'
-      ? ['CALENDAR_SOURCE: using default calendar (Mon-Sat, no holidays). Configure production-calendar AppSetting for actual calendar.']
-      : []
+    const { activeShift, shiftCapacity, calendar, warnings: configWarnings } = await getStage4PlanningConfig()
 
     const planningLines: PlanningLineInput[] = plan.lines.map((line) => ({
       id: line.id,
@@ -303,26 +370,8 @@ export async function approveWeeklyPlan(
       workingOverrides: calendar.workingOverrides,
     })
 
-    // Prepend config/calendar warnings
-    if (configWarnings.length > 0 || calendarWarnings.length > 0) {
-      const allWarnings = [...configWarnings, ...calendarWarnings]
-      for (const alloc of dailyAllocations) {
-        alloc.warnings = [...allWarnings, ...alloc.warnings]
-      }
-    }
-
-    // Check for blockers
-    const hasCycleTimeMissing = dailyAllocations.some((a) => a.masterDataIssues.length > 0)
-    const hasConfigWarnings = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('SHIFT_CONFIG_MISMATCH')))
-    const usingDefaultCalendar = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('CALENDAR_SOURCE')))
-    const hasNoActiveShift = dailyAllocations.some((a) => a.warnings.some((w) => w.includes('NO_ACTIVE_SHIFT')))
-
-    if (hasCycleTimeMissing || hasConfigWarnings || usingDefaultCalendar || hasNoActiveShift) {
-      const blockers: string[] = []
-      if (hasCycleTimeMissing) blockers.push('CYCLE_TIME_MISSING')
-      if (hasConfigWarnings) blockers.push('SHIFT_CONFIG_MISMATCH')
-      if (usingDefaultCalendar) blockers.push('CALENDAR_SOURCE: default calendar')
-      if (hasNoActiveShift) blockers.push('NO_ACTIVE_SHIFT')
+    const blockers = getStage4AllocationBlockers(dailyAllocations, configWarnings)
+    if (blockers.length > 0) {
       throw new Error(`Approval blocked: ${blockers.join(', ')}.`)
     }
 
@@ -377,7 +426,8 @@ export async function releasePlanToQueue(
   userId: string,
   userName: string,
   releaseReason: string,
-  batchId?: string
+  requestedKey?: string,
+  productionCalendar?: ProductionCalendar,
 ): Promise<{
   releasedDays: number
   createdQueueItems: number
@@ -393,7 +443,12 @@ export async function releasePlanToQueue(
     status: 'success' | 'no-release-needed' | 'blocked-overload'
   }>
 }> {
+  const calendar = productionCalendar ?? await loadProductionCalendar()
   return prisma.$transaction(async (tx) => {
+    // Serialise releases per plan: without this lock two concurrent requests can
+    // both read releaseKey = null and create duplicate QueueItems.
+    await tx.$queryRaw`SELECT id FROM "WeeklyProductionPlan" WHERE id = ${planId} FOR UPDATE`
+
     const plan = await tx.weeklyProductionPlan.findUniqueOrThrow({
       where: { id: planId },
       include: {
@@ -410,22 +465,36 @@ export async function releasePlanToQueue(
       throw new Error('Plan must be approved before release.')
     }
 
-    // Check if already released with this batch
-    const releaseBatch = batchId ?? `REL-${Date.now()}`
-    const existingRelease = await tx.weeklyProductionPlanDay.findFirst({
-      where: { releaseKey: releaseBatch, line: { planId } },
+    const blockers = new Set<string>()
+    for (const line of plan.lines) {
+      if (!line.part.cycleTime || line.part.cycleTime <= 0) {
+        blockers.add(`CYCLE_TIME_MISSING:${line.partNumber}`)
+      }
+      for (const day of line.days) {
+        if ((day.plannedQtyPcs ?? 0) <= 0) continue
+        const date = (day.productionDate ?? day.collectDate).toISOString().slice(0, 10)
+        if (!isWorkingDate(date, calendar)) blockers.add(`NON_WORKING_DAY:${date}`)
+      }
+    }
+    if (blockers.size > 0) throw new Stage4ReleaseReadinessError([...blockers])
+
+    // One request = one idempotency key. Each day stores `<key>:<dayId>` so the
+    // global unique constraint on releaseKey holds for multi-day plans.
+    const releaseBatch = requestedKey?.trim() || `REL-${Date.now()}`
+    const keyPrefix = `${releaseBatch}:`
+
+    const existingDays = await tx.weeklyProductionPlanDay.findMany({
+      where: { line: { planId }, releaseKey: { startsWith: keyPrefix } },
+      include: { line: { select: { partNumber: true } } },
+      orderBy: [{ collectDate: 'asc' }, { lineId: 'asc' }],
     })
-    if (existingRelease) {
-      // Already released with this batch - return existing info
-      const days = await tx.weeklyProductionPlanDay.findMany({
-        where: { releaseKey: releaseBatch, line: { planId } },
-        include: { line: { select: { partNumber: true } } },
-      })
+    if (existingDays.length > 0) {
+      // Replay of the same request key: idempotent, no new QueueItems.
       return {
-        releasedDays: days.length,
+        releasedDays: existingDays.length,
         createdQueueItems: 0,
         releaseBatch,
-        details: days.map((d) => ({
+        details: existingDays.map((d) => ({
           dayId: d.id,
           partNumber: d.line.partNumber,
           collectDate: d.collectDate.toISOString().slice(0, 10),
@@ -438,10 +507,28 @@ export async function releasePlanToQueue(
       }
     }
 
-    // Get days to release
+    const alreadyReleased = await tx.weeklyProductionPlanDay.findFirst({
+      where: { line: { planId }, releaseKey: { not: null } },
+    })
+    if (alreadyReleased) {
+      throw new Error(
+        'Plan already released under a different releaseKey. A-09 reconciliation is required before re-release.'
+      )
+    }
+
+    // Get days to release. Part fields live on ProductionPart, not on the line.
     const days = await tx.weeklyProductionPlanDay.findMany({
       where: { line: { planId }, releaseKey: null },
-      include: { line: { select: { partNumber: true, line: true, type: true, packaging: true, cycleTime: true } } },
+      include: {
+        line: {
+          select: {
+            partNumber: true,
+            line: true,
+            model: true,
+            part: { select: { type: true, process: true, packaging: true, cycleTime: true } },
+          },
+        },
+      },
       orderBy: [{ collectDate: 'asc' }, { lineId: 'asc' }],
     })
 
@@ -491,7 +578,7 @@ export async function releasePlanToQueue(
         // No items to release, but mark day as released
         await tx.weeklyProductionPlanDay.update({
           where: { id: day.id },
-          data: { releaseKey: releaseBatch, releasedAt: new Date() },
+          data: { releaseKey: `${releaseBatch}:${day.id}`, releasedAt: new Date() },
         })
         details.push({
           dayId: day.id,
@@ -508,29 +595,24 @@ export async function releasePlanToQueue(
 
       // Create QueueItems - one per kanban unit (per A-04)
       // Calculate number of kanbans = ceil(releaseQty / qtyPerKanban)
-      const qtyPerKanban = day.line.packaging ?? 1
+      const qtyPerKanban = day.line.part.packaging ?? 1
       const numKanbans = Math.ceil(releaseQty / qtyPerKanban)
-
-      // Find max queue no for this line/shift/date to continue sequence
-      const existingQueueItems = await tx.queueItem.count({
-        where: { line: day.line.line, targetShift },
-      })
-      let queueNo = existingQueueItems + 1
 
       for (let i = 0; i < numKanbans; i++) {
         const kanbanQty = Math.min(qtyPerKanban, releaseQty - i * qtyPerKanban)
-        
+        const queueNo = await allocateQueueNo(tx)
+
         // Generate kanban code
-        const kanbanCode = `${day.line.partNumber}-${day.line.type}-${productionDate}-S${targetShift}-${queueNo.toString().padStart(4, '0')}`
+        const kanbanCode = `${day.line.partNumber}-${day.line.part.type}-${productionDate}-S${targetShift}-${queueNo.toString().padStart(4, '0')}`
 
         await tx.queueItem.create({
           data: {
             no: queueNo,
             partNumber: day.line.partNumber,
-            model: day.line.type, // Note: using type as model field
-            type: day.line.type === 'Assy' ? 'Assy' : 'Sub_Assy',
+            model: day.line.model,
+            type: day.line.part.type === 'Assy' ? 'Assy' : 'Sub_Assy',
             line: day.line.line,
-            process: day.line.type,
+            process: day.line.part.process,
             targetShift,
             kanban: kanbanCode,
             taken: kanbanQty,
@@ -541,13 +623,12 @@ export async function releasePlanToQueue(
             time: new Date().toTimeString().slice(0, 5),
           },
         })
-        queueNo++
         createdQueueItems++
       }
 
       await tx.weeklyProductionPlanDay.update({
         where: { id: day.id },
-        data: { releaseKey: releaseBatch, releasedAt: new Date() },
+        data: { releaseKey: `${releaseBatch}:${day.id}`, releasedAt: new Date() },
       })
 
       details.push({

@@ -71,8 +71,34 @@ export interface CreateCollectQueueItemInput {
 }
 
 // Queue numbers are global: order and reorder span the whole active queue.
-// One transaction-scoped advisory lock serializes both creation and reorder.
+// Creation takes numbers from the sequence; reorder serializes on this lock.
 export const QUEUE_NUMBER_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('wpc.queue.number'))"
+
+/**
+ * Allocate the next global queue number.
+ *
+ * Numbers come from the `QueueItem_no_seq` sequence, so a deleted row never
+ * frees its number and concurrent inserts cannot collide. The sequence is
+ * created by an additive migration. Until that migration runs, fall back to
+ * the legacy locked max(no) path so queue creation never breaks.
+ */
+export async function allocateQueueNo(tx: Prisma.TransactionClient): Promise<number> {
+  try {
+    const rows = await tx.$queryRaw<Array<{ nextval: bigint }>>`SELECT nextval('"QueueItem_no_seq"') AS nextval`
+    return Number(rows[0].nextval)
+  } catch (error) {
+    if (!isMissingQueueSequence(error)) throw error
+    await tx.$executeRawUnsafe(QUEUE_NUMBER_LOCK_SQL)
+    const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
+    return (aggregate._max.no ?? 0) + 1
+  }
+}
+
+function isMissingQueueSequence(error: unknown): boolean {
+  const meta = (error as { meta?: { code?: string } } | null)?.meta
+  if (meta?.code === '42P01') return true
+  return error instanceof Error && error.message.includes('QueueItem_no_seq')
+}
 
 export function queueOrderPhases(ids: string[]) {
   if (new Set(ids).size !== ids.length) {
@@ -90,11 +116,10 @@ export async function createCollectQueueItem(
   input: CreateCollectQueueItemInput,
 ): Promise<QueueItem> {
   const { request, part, targetShift, sourceBarcodePayload } = input
-  await tx.$executeRawUnsafe(QUEUE_NUMBER_LOCK_SQL)
-  const aggregate = await tx.queueItem.aggregate({ _max: { no: true } })
+  const queueNo = await allocateQueueNo(tx)
   return tx.queueItem.create({
     data: {
-      no: (aggregate._max.no ?? 0) + 1,
+      no: queueNo,
       partNumber: request.partNumber,
       model: request.model,
       type: request.type,

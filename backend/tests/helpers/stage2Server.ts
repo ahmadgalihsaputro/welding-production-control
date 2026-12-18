@@ -1,15 +1,7 @@
-import type { AddressInfo } from 'node:net'
-import type { Server } from 'node:http'
-import app from '../../src/app.js'
+import { startTestServer } from './testServer.js'
 
 export async function startStage2Server() {
-  const server: Server = app.listen(0, '127.0.0.1')
-  await new Promise<void>((resolve) => server.once('listening', () => resolve()))
-  const { port } = server.address() as AddressInfo
-  return {
-    baseUrl: `http://127.0.0.1:${port}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  }
+  return startTestServer()
 }
 
 export async function adjust(

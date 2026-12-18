@@ -1,11 +1,13 @@
 import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createFixtureScope } from '../helpers/fixtureScope.js'
 
 
 const { splitScanCode, getKanbanPartType, scopedIdempotencyKey, createProductionScanRequest } = await import('../../src/lib/scan.js')
 
 const actor = { id: 'user-1', name: 'Andi', kind: 'user' as const }
+const invalidPayloadPart = `${createFixtureScope('SCAN-INVALID').prefix}PART`
 
 test('prefix pairing code dipisahkan dari barcode', () => {
   assert.deepEqual(splitScanCode('SCN-DEMO001|4650C745'), {
@@ -42,7 +44,7 @@ test('idempotency key is scoped to user id and scanned code', () => {
 })
 
 test('kanban payload without kanbanId is rejected', async () => {
-  const payload = JSON.stringify({ version: 1, partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+  const payload = JSON.stringify({ version: 1, partNumber: invalidPayloadPart, model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
   const result = await createProductionScanRequest(payload, actor)
   assert.equal(result.ok, false)
   assert.equal(result.status, 422)
@@ -50,7 +52,7 @@ test('kanban payload without kanbanId is rejected', async () => {
 })
 
 test('preview kanban is rejected by production scan', async () => {
-  const payload = JSON.stringify({ version: 1, preview: true, kanbanId: 'preview-kanban-0001', partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+  const payload = JSON.stringify({ version: 1, preview: true, kanbanId: 'preview-kanban-0001', partNumber: invalidPayloadPart, model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
   const result = await createProductionScanRequest(payload, actor)
   assert.equal(result.ok, false)
   assert.equal(result.status, 422)
@@ -59,7 +61,7 @@ test('preview kanban is rejected by production scan', async () => {
 
 for (const preview of [false, 'true', null]) {
   test(`preview flag present as ${JSON.stringify(preview)} is rejected`, async () => {
-    const payload = JSON.stringify({ version: 1, preview, kanbanId: 'preview-kanban-0001', partNumber: 'P1', model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
+    const payload = JSON.stringify({ version: 1, preview, kanbanId: 'preview-kanban-0001', partNumber: invalidPayloadPart, model: 'M1', line: 'L1', qty: 1, operator: 'O', shift: 1, storeLocation: 'S', kanbanType: 'KD', partType: 'Assy', process: 'W', nextProcess: 'N' })
     const result = await createProductionScanRequest(payload, actor)
     assert.equal(result.ok, false)
     assert.equal(result.status, 422)

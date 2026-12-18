@@ -233,7 +233,7 @@ bagian 15.
 
 | ID | Topik | Keputusan |
 |---|---|---|
-| A-01 | Overtime | S1 normal 480, OT max 200, total max 680. S2 normal 420, OT max 150, total max 570. Excel 213 menit dan DB 9 menit adalah ketidaksesuaian data; jangan seed atau ubah DB tahap ini. |
+| A-01 | Overtime | S1 normal 480, OT max 200, total max 680. S2 normal 420, OT max 150, total max 570. Excel 213 menit dan DB 9 menit adalah ketidaksesuaian data; jangan seed atau ubah DB tahap ini. Konfirmasi ulang user 2026-12-17: target bisnis S1 workHours 8 / OT max 200; S2 workHours 7 / OT max 150. Jumlah operator S1/S2 tetap perlu diisi Admin di DB produksi. |
 | A-03 | Shift aktif | Kedua shift default jika ShiftConfig mengizinkan; Admin boleh batasi shift di weekly plan; kapasitas dihitung ulang. |
 | A-04 | Kanban | Kanban utuh tidak dipecah antarshift; parsial diperbolehkan sebagai satu unit; total pcs demand terjaga. |
 | A-05 | Overload | Admin boleh approve overload dengan alasan eksplisit; release hanya untuk qty teralokasi; backlog tetap dicatat dan tidak hilang. |
@@ -249,12 +249,12 @@ bagian 15.
 | A-06 | Tanggal produksi | Satu hari kerja sebelum customer collect | Proposed — belum Accepted; jangan aktifkan rumus ini |
 | A-12 | Unplanned Collect | Catat tanpa QueueItem, Store Out tetap sekali | Proposed — belum Accepted; jangan ubah workflow Collect scan |
 
-### Tetap Pending
+### Tetap Pending / dikonsolidasikan (2026-12-17)
 
 | ID | Topik | Status | Catatan |
 |---|---|---|---|
-| A-02 | Buffer 4 jam | **Pending** | `StockItem.buffer = 0`, `safetyStock = 15% maxStore`, `InventoryLocation` tanpa field jam buffer. `safetyStock` tidak otomatis = buffer 4 jam. Jangan bikin formula baru, jangan isi buffer perkiraan, jangan kurangi safetyStock dan buffer dua kali. Hanya blokir kalkulasi buffer otomatis, tidak blokir stock baseline dasar. |
-| A-08 | Efisiensi 85% | **Pending** | Belum diputuskan apakah cycle time sudah include efisiensi atau perlu dikoreksi 85%. Jangan terapkan 85% sebelum keputusan. Hanya blokir production planning engine yang butuh keputusan ini, tidak blokir stock baseline dasar. |
+| A-02 | Buffer 4 jam | **Deferred / no-buffer awal (selaras gate)** | Keputusan pengguna 2026-12-17: tahap awal tidak memakai buffer 4 jam; jangan tambah formula buffer. Mekanisme transaksi stok existing tetap berlaku. `StockItem.buffer` dan `safetyStock` existing tidak diubah. `A-02_PENDING` dihapus dari `stage4ReadinessBlockers()` pada 2026-12-17 agar gate tidak memblokir keputusan yang sudah final untuk scope awal; tidak ada perubahan stock/ledger/queue logic. Blocker lain tetap aktif. |
+| A-08 | Efisiensi 85% / arti cycle time | **Accepted initial (2026-12-17): Opsi A.** Cycle time tersimpan = efektif. Rumus: `menit = qty * cycleTimeSeconds / 60` langsung. Tidak pakai faktor 0.85, tidak koreksi ganda. 5 nilai awal tetap provisional/editable Admin. | `A-08_PENDING` dihapus dari gate; `CYCLE_TIMES_PROVISIONAL` tetap. |
 
 ---
 

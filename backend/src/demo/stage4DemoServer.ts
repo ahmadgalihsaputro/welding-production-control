@@ -22,7 +22,7 @@ import {
   isDemoEnabled,
 } from './stage4DemoFixture.js'
 
-export const DEMO_CALENDAR = { workdays: [1, 2, 3, 4, 5, 6], holidays: [] as string[] }
+export const DEMO_CALENDAR = { workdays: [1, 2, 3, 4, 5], holidays: [] as string[] }
 
 interface DemoLineInput {
   partNumber: string
@@ -117,6 +117,7 @@ export function calculateDemoDraft(input: ReturnType<typeof parseDemoInput>): De
     activeShift: { s1Active: true, s2Active: true },
     workdays: DEMO_CALENDAR.workdays,
     holidays: DEMO_CALENDAR.holidays,
+    allowPartialBoxes: true,
   })
 
   return {
@@ -234,7 +235,7 @@ function renderPage(range: { start: string; end: string }): string {
       <label>Period end <input type="date" id="periodEnd" value="${range.end}"></label>
       <button id="run">Hitung alokasi demo</button>
     </div>
-    <p class="muted">Hari kerja: Senin–Sabtu. Demand dibagi rata ke tanggal kerja seperti form produksi.</p>
+    <p class="muted">Hari kerja: Senin–Jumat. Demand dibagi rata ke tanggal kerja seperti form produksi.</p>
     <p id="error" class="status-OVERLOAD"></p>
   </section>
 

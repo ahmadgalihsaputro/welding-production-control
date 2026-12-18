@@ -223,15 +223,16 @@ Contoh simbolis, bukan data produksi:
 #### Keputusan user
 
 ```text
+[x] Tahap awal: tidak pakai buffer 4 jam / no-buffer. Jangan tambah formula buffer.
 [ ] Opsi A — available = store − safetyStock
 [ ] Opsi B — available = store − safetyStock − buffer4hPcs
 [ ] Opsi C — available = store − buffer4hPcs
 [ ] Perlu pembahasan
 
 Catatan user:
-______________________________________________________________________
+2026-12-17: tahap awal jangan pakai buffer. Pakai mekanisme transaksi stok existing.
 
-Nama: ______________________________  Tanggal: ____________________
+Nama: user  Tanggal: 2026-12-17
 ```
 
 ---
@@ -601,16 +602,16 @@ user menjawab.
 
 | Item | Topik | Status | Tanggal jawaban | Catatan |
 |---|---|---|---|---|
-| A-08 | Definisi cycle time dan efisiensi | `BELUM DIJAWAB` | | |
-| A-02 | Buffer 4 jam | `BELUM DIJAWAB` | | |
-| A-06 | Tanggal produksi vs collect | `BELUM DIJAWAB` | | |
-| MD-01 | Cycle time 5220AU50 | `PERLU DATA` | | |
-| MD-02 | Cycle time 5220BA42 | `PERLU DATA` | | |
-| MD-03 | Cycle time 75110B000P | `PERLU DATA` | | |
-| MD-04 | Cycle time 75110C000P | `PERLU DATA` | | |
-| MD-05 | Cycle time 75114W000P | `PERLU DATA` | | |
-| CFG-01 | ShiftConfig S1 overtime | `PERLU DATA` | | |
-| CFG-02 | ProductionCalendar resmi | `PERLU DATA` | | |
+| A-08 | Definisi cycle time dan efisiensi | `BELUM DIJAWAB` | | Tetap pending |
+| A-02 | Buffer 4 jam | `SUDAH DIJAWAB` | 2026-12-17 | Deferred/no-buffer awal; jangan tambah formula buffer. A-02_PENDING dihapus dari `stage4ReadinessBlockers()` (2026-12-17) karena tidak ada formula buffer yang diimplementasikan; transaksi stok existing tidak diubah. |
+| A-06 | Tanggal produksi vs collect | `BELUM DIJAWAB` | | Tetap pending; jangan aktifkan offset |
+| MD-01 | Cycle time 5220AU50 | `SUDAH DIJAWAB` | 2026-12-17 | Nilai awal 57 detik/pcs; Admin boleh ubah; belum final konfirmasi bisnis |
+| MD-02 | Cycle time 5220BA42 | `SUDAH DIJAWAB` | 2026-12-17 | Nilai awal 62 detik/pcs; Admin boleh ubah; belum final konfirmasi bisnis |
+| MD-03 | Cycle time 75110B000P | `SUDAH DIJAWAB` | 2026-12-17 | Nilai awal 68 detik/pcs; Admin boleh ubah; belum final konfirmasi bisnis |
+| MD-04 | Cycle time 75110C000P | `SUDAH DIJAWAB` | 2026-12-17 | Nilai awal 74 detik/pcs; Admin boleh ubah; belum final konfirmasi bisnis |
+| MD-05 | Cycle time 75114W000P | `SUDAH DIJAWAB` | 2026-12-17 | Nilai awal 81 detik/pcs; Admin boleh ubah; belum final konfirmasi bisnis |
+| CFG-01 | ShiftConfig S1/S2 | `PERLU DATA` | 2026-12-17 (target bisnis) | Target bisnis: S1 workHours 8, OT max 200; S2 workHours 7, OT max 150. Masih perlu Admin isi operatorCount S1/S2 aktual dan samakan nilai aktual di DB produksi (audit 2026-12-16: S1 OT=9, operatorCount S1/S2=0). |
+| CFG-02 | ProductionCalendar resmi | `PERLU DATA` | 2026-12-17 (arah) | Default Senin-Jumat dipakai; Admin boleh edit hari kerja/libur/override. Masih perlu Admin simpan/konfirmasi AppSetting `production-calendar` resmi di DB produksi; selama belum disimpan tetap `CALENDAR_SOURCE` default preview. |
 | PQ-01 | Definisi plannedQtyPcs | `SUDAH DIJAWAB` | 2026-12-12 | Opsi C: plannedQtyPcs = S1 + S2 teralokasi hari itu; backlogPcs = sisa |
 | PQ-02 | Baris line tanpa unit | `SUDAH DIJAWAB` | 2026-12-12 | Opsi A: tetap simpan baris dengan nilai 0 |
 

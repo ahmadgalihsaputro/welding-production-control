@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-process.env.JWT_SECRET ??= 'scan-rate-limit-test'
 
 const { hashRateLimitCredential } = await import('../../src/middleware/rateLimit.js')
 

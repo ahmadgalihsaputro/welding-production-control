@@ -5,10 +5,13 @@ import {
   distributeDays,
   distributionTotal,
   isEligibleAssyPart,
+  isEligibleWeeklyPlanPart,
   lineMasterDataStatus,
   splitEvenly,
   weeklyPlanCancelSchema,
   weeklyPlanCreateSchema,
+  mapDailyCollectQuantities,
+  hasPersistedAllocationData,
   type PlanCalendar,
 } from '../../src/lib/weeklyPlan.js'
 
@@ -18,6 +21,18 @@ const calendar: PlanCalendar = {
 }
 
 describe('Weekly plan — periode dan working days', () => {
+  test('override menang atas holiday, sementara cuti bersama tetap kandidat', () => {
+    const setting = {
+      workdays: [1, 2, 3, 4, 5],
+      holidays: ['2026-12-14', '2026-12-15'],
+      collectiveLeave: ['2026-12-16'],
+      workingOverrides: ['2026-12-14'],
+    }
+    assert.deepEqual(collectDatesInPeriod(setting, '2026-12-14', '2026-12-16'), [
+      '2026-12-14', '2026-12-16',
+    ])
+  })
+
   test('menolak tanggal yang tidak valid', () => {
     assert.throws(() => collectDatesInPeriod(calendar, '2026-13-01', '2026-12-18'))
     assert.throws(() => collectDatesInPeriod(calendar, '2026-12-01', '2026-12-32'))
@@ -114,6 +129,29 @@ describe('Weekly plan — master data', () => {
     assert.equal(isEligibleAssyPart({ line: 'Robot G', type: 'Sub_Assy', status: 'active' }), false)
     assert.equal(isEligibleAssyPart({ line: 'Robot G', type: 'Assy', status: 'inactive' }), false)
   })
+
+  test('kandidat baru mensyaratkan Assy aktif non-placeholder, packaging positif, dan WorkArea tepat', () => {
+    const part = {
+      line: 'Robot H',
+      type: 'Assy',
+      process: 'Welding',
+      status: 'active',
+      placeholder: false,
+      packaging: 20,
+    }
+    const areas = [{ line: 'Robot H', type: 'Assy', process: 'Welding' }]
+    assert.equal(isEligibleWeeklyPlanPart(part, areas), true)
+    assert.equal(isEligibleWeeklyPlanPart({ ...part, type: 'Sub_Assy' }, areas), false)
+    assert.equal(isEligibleWeeklyPlanPart({ ...part, status: 'inactive' }, areas), false)
+    assert.equal(isEligibleWeeklyPlanPart({ ...part, placeholder: true }, areas), false)
+    for (const packaging of [null, 0, -1]) {
+      assert.equal(isEligibleWeeklyPlanPart({ ...part, packaging }, areas), false)
+    }
+    assert.equal(isEligibleWeeklyPlanPart(part, []), false)
+    assert.equal(isEligibleWeeklyPlanPart(part, [{ ...areas[0], process: 'Painting' }]), false)
+    assert.equal(isEligibleWeeklyPlanPart({ ...part, cycleTime: null }, areas), true)
+  })
+
 })
 
 describe('Weekly plan — validasi input', () => {
@@ -126,6 +164,102 @@ describe('Weekly plan — validasi input', () => {
   test('input valid diterima', () => {
     const parsed = weeklyPlanCreateSchema.parse({ ...base, workingDays: 4 })
     assert.equal(parsed.lines.length, 1)
+  })
+
+  test('legacy weekly totals remain valid', () => {
+    assert.equal(weeklyPlanCreateSchema.safeParse(base).success, true)
+  })
+
+  test('daily input preserves explicit zero alongside positive demand', () => {
+    const result = weeklyPlanCreateSchema.safeParse({
+      ...base,
+      lines: [{
+        partNumber: '5220BA42',
+        days: [
+          { collectDate: '2026-12-15', customerCollectQty: 0 },
+          { collectDate: '2026-12-16', customerCollectQty: 10 },
+          { collectDate: '2026-12-17', customerCollectQty: 0 },
+          { collectDate: '2026-12-18', customerCollectQty: 0 },
+        ],
+      }],
+    })
+    assert.equal(result.success, true)
+    if (result.success) assert.equal(result.data.lines[0].days?.[0].customerCollectQty, 0)
+  })
+
+  test('all-zero daily demand is rejected', () => {
+    assert.equal(weeklyPlanCreateSchema.safeParse({
+      ...base,
+      lines: [{
+        partNumber: '5220BA42',
+        days: [{ collectDate: '2026-12-15', customerCollectQty: 0 }],
+      }],
+    }).success, false)
+  })
+
+  test('daily dates must be unique and valid', () => {
+    for (const days of [
+      [
+        { collectDate: '2026-12-15', customerCollectQty: 1 },
+        { collectDate: '2026-12-15', customerCollectQty: 2 },
+      ],
+      [{ collectDate: '2026-02-30', customerCollectQty: 1 }],
+    ]) {
+      assert.equal(weeklyPlanCreateSchema.safeParse({
+        ...base,
+        lines: [{ partNumber: '5220BA42', days }],
+      }).success, false)
+    }
+  })
+
+  test('daily quantities must be non-negative integers', () => {
+    for (const customerCollectQty of [-1, 1.5]) {
+      assert.equal(weeklyPlanCreateSchema.safeParse({
+        ...base,
+        lines: [{
+          partNumber: '5220BA42',
+          days: [{ collectDate: '2026-12-15', customerCollectQty }],
+        }],
+      }).success, false)
+    }
+  })
+
+  test('daily mapping requires every working date and derives day calculations', () => {
+    assert.throws(() => mapDailyCollectQuantities(
+      [{ collectDate: '2026-12-15', customerCollectQty: 0 }],
+      ['2026-12-15', '2026-12-16'],
+      10,
+    ), /every collect date/)
+
+    assert.deepEqual(mapDailyCollectQuantities(
+      [
+        { collectDate: '2026-12-15', customerCollectQty: 0 },
+        { collectDate: '2026-12-16', customerCollectQty: 12 },
+      ],
+      ['2026-12-15', '2026-12-16'],
+      10,
+    ), {
+      customerCollectQty: 12,
+      distributedDays: [
+        { collectDate: '2026-12-15', customerCollectQty: 0, plannedKanban: 0, partialPcs: 0, cumulativeQty: 0 },
+        { collectDate: '2026-12-16', customerCollectQty: 12, plannedKanban: 1, partialPcs: 2, cumulativeQty: 12 },
+      ],
+    })
+  })
+
+  test('persisted allocation or release data blocks draft edits', () => {
+    assert.equal(hasPersistedAllocationData([
+      { allocationStatus: null, releaseKey: null, releasedAt: null },
+    ]), false)
+    assert.equal(hasPersistedAllocationData([
+      { allocationStatus: 'OK', releaseKey: null, releasedAt: null },
+    ]), true)
+    assert.equal(hasPersistedAllocationData([
+      { allocationStatus: null, releaseKey: 'release:day', releasedAt: null },
+    ]), true)
+    assert.equal(hasPersistedAllocationData([
+      { allocationStatus: null, releaseKey: null, releasedAt: new Date() },
+    ]), true)
   })
 
   test('quantity nol, negatif, dan pecahan ditolak', () => {
@@ -173,7 +307,8 @@ describe('Weekly plan — validasi input', () => {
     }
   })
 
-  test('reason cancel wajib dan minimal 10 karakter', () => {
+  test('reason cancel optional but limited when supplied', () => {
+    assert.equal(weeklyPlanCancelSchema.safeParse({}).success, true)
     assert.equal(weeklyPlanCancelSchema.safeParse({ reason: '' }).success, false)
     assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'ok' }).success, false)
     assert.equal(weeklyPlanCancelSchema.safeParse({ reason: 'short' }).success, false)

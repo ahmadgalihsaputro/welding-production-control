@@ -50,9 +50,9 @@ test('midnight belongs to shift 2', () => {
   assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-01' })
 })
 
-test('shift 2 after midnight targets shift 1 on the next production date', () => {
+test('shift 2 after midnight skips weekend to next production date', () => {
   const result = resolveCollectTargetShift(new Date('2026-12-04T18:00:00.000Z'), shifts) // 01:00 Dec 5 Jakarta
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-05' })
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-07' })
 })
 
 test('shift 2 target date skips production calendar holidays', () => {
@@ -66,7 +66,7 @@ test('shift 2 target date skips production calendar holidays', () => {
 
 test('next-day 07:29:59 is still shift 2', () => {
   const result = resolveCollectTargetShift(new Date('2026-12-05T00:29:59.000Z'), shifts)
-  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-05' })
+  assert.deepEqual(result, { ok: true, sourceShift: 2, targetShift: 1, targetDate: '2026-12-07' })
 })
 
 test('configured windows cannot move the fixed shift boundary', () => {

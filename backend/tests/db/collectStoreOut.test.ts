@@ -1,15 +1,17 @@
 import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
+import { planningFixtures } from '../helpers/planningFixtures.js'
 
 
 const { prisma } = await import('../../src/lib/prisma.js')
 const { createProductionScanFromPartNumber } = await import('../../src/lib/scan.js')
-const { ensureActiveShifts } = await import('../helpers/shiftFixtures.js')
 type ScanActor = import('../../src/lib/scan.js').ScanActor
 
-await ensureActiveShifts()
+const config = planningFixtures(prisma)
+before(() => config.shifts())
+after(() => config.restore())
 
 const actor: ScanActor = { id: 'store-out-test', name: 'Store Out Test', kind: 'user', source: 'hid' }
 const scanTime = new Date('2026-11-30T03:00:00.000Z') // 10:00 Jakarta, Shift 1.

@@ -1250,7 +1250,7 @@ router.get('/shifts', async (_req, res, next) => {
   }
 })
 
-const shiftSchema = z.object({
+const shiftBaseSchema = z.object({
   name: z.string().min(1),
   start: z.string().min(1),
   end: z.string().min(1),
@@ -1261,6 +1261,27 @@ const shiftSchema = z.object({
   operatorCount: z.number().int().nonnegative().optional(),
   active: z.boolean().optional(),
 })
+
+function shiftQ02Refine(data: Partial<z.infer<typeof shiftBaseSchema>>, ctx: z.RefinementCtx): void {
+  if (data.name === 'Shift 1') {
+    if (data.workHours !== undefined && data.workHours !== 8) {
+      ctx.addIssue({ code: 'custom', message: 'Shift 1: jam kerja normal harus 8 jam (Q-02).', path: ['workHours'] })
+    }
+    if (data.maxOvertimeMinutes !== undefined && data.maxOvertimeMinutes > 200) {
+      ctx.addIssue({ code: 'custom', message: 'Shift 1: batas lembur maksimum 200 menit (Q-02).', path: ['maxOvertimeMinutes'] })
+    }
+  }
+  if (data.name === 'Shift 2') {
+    if (data.workHours !== undefined && data.workHours !== 7) {
+      ctx.addIssue({ code: 'custom', message: 'Shift 2: jam kerja normal harus 7 jam (Q-02).', path: ['workHours'] })
+    }
+    if (data.maxOvertimeMinutes !== undefined && data.maxOvertimeMinutes > 150) {
+      ctx.addIssue({ code: 'custom', message: 'Shift 2: batas lembur maksimum 150 menit (Q-02).', path: ['maxOvertimeMinutes'] })
+    }
+  }
+}
+
+const shiftSchema = shiftBaseSchema.superRefine(shiftQ02Refine)
 
 router.post('/shifts', writeRoles, async (req, res, next) => {
   try {
@@ -1286,7 +1307,7 @@ router.post('/shifts', writeRoles, async (req, res, next) => {
 
 router.patch('/shifts/:id', writeRoles, async (req, res, next) => {
   try {
-    const body = shiftSchema.partial().parse(req.body)
+    const body = shiftBaseSchema.partial().superRefine(shiftQ02Refine).parse(req.body)
     const existing = await prisma.shiftConfig.findUnique({ where: { id: String(req.params.id) } })
     if (!existing) return res.status(404).json({ message: 'Konfigurasi shift tidak ditemukan.' })
     const shiftNumber = shiftNumberFromName(body.name ?? existing.name)

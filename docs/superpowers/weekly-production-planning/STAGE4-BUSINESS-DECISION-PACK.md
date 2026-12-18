@@ -55,7 +55,8 @@ Database produksi `wpc` hanya dibaca. Tidak ada query tulis.
 
 ### 3.1 Status dan bukti
 
-Status: **PENDING** (`DECISIONS.md` baris 256; Stage 1 §6.2).
+Status dokumen asli: **PENDING** (`DECISIONS.md` baris 256; Stage 1 §6.2).
+Konsolidasi 2026-12-17: user memutuskan **tahap awal no-buffer** (tanpa formula buffer baru; pakai transaksi stok existing). Keputusan ini dicatat di `DECISIONS.md`/`STAGE4-USER-DECISIONS.md`. Gate kode masih `A-02_PENDING`; pelepasan blocker butuh persetujuan owner + perubahan gate/test.
 
 Yang ditemukan:
 
@@ -208,12 +209,43 @@ Tanpa tujuh jawaban ini, formula tidak boleh dibuat.
 - Stage 1 §9.3 menyatakan offset belum ditetapkan: 0, 1, 2, 3 hari, kalender
   atau hari kerja, dan apakah produksi pada tanggal collect diizinkan.
 
-Kode saat ini menulis:
+Kode (2026-12-17, A-06 accepted Opsi A; trace tetap valid):
 
 ```text
-productionPlanning.service.ts:337  // productionDate = collectDate until A-06 is accepted
-productionPlanning.service.ts:346  collectDate = productionDate // Until A-06 decided
+backend/src/lib/productionPlanningCore.ts
+  // "Note: productionDate = collectDate until A-06 is accepted"
+  const collectDate = productionDate // Until A-06 decided
+backend/src/lib/weeklyPlan.ts
+  collectDatesInPeriod() -> only working collect dates in period
+backend/src/services/productionPlanning.service.ts
+  persist productionDate = alloc.productionDate
+  release uses productionDate ?? collectDate, validates isWorkingDate(productionDate)
+  QueueItem.collectDate is written as productionDate; kanban code uses productionDate
+backend/src/middleware/stage4Operations.ts
+  A-06_PENDING still blocks Stage 4 operations
 ```
+
+Perilaku aktual: collect date difilter hari kerja; engine set `productionDate == collectDate`; tidak ada offset/hari-kerja-sebelumnya. Non-working day hanya relevan jika masuk alokasi (warning `NON_WORKING_DAY`, kapasitas 0).
+
+### 4.1a Analisis teknis (2026-12-17, read-only)
+
+Perilaku kode saat ini:
+- `weeklyPlan.ts` `collectDatesInPeriod()` hanya mengembalikan tanggal collect yang lolos `isWorkingDate()` dalam periode.
+- `productionPlanningCore.ts` menghitung per `collectDate` lalu set `productionDate = collectDate` (komentar: "until A-06 is accepted").
+- Load leveling (`loadLevelingDays`) bekerja di tanggal yang ada (kunci map), hanya memindah antar hari kerja (`workingDates`).
+- Persist menyimpan `productionDate = alloc.productionDate`. Release memakai `productionDate ?? collectDate`, cek `isWorkingDate(productionDate)`, dan membuat QueueItem dengan `collectDate` field = `productionDate` + kanban code tanggal produksi.
+- `A-06_PENDING` masih ada di `stage4ReadinessBlockers()` -> operasi Stage 4 tetap terkunci.
+
+Contoh konkret (kalender Mon-Fri, libur 2026-12-26 Jumat; collect Senin 2026-12-29):
+- Opsi A (current, offset 0): productionDate = 2026-12-29. Kapasitas dihitung hari Senin itu. Tidak ada slack sebelum collect.
+- Opsi B (1 hari kerja sebelum collect): mundur dari 2026-12-29 -> 28 Minggu skip, 27 Sabtu skip, 26 Jumat libur skip, 25 Kamis kerja => productionDate = 2026-12-25 (3 hari kalender mundur, tapi 1 hari kerja). Produksi lebih awal; beban pindah ke 2026-12-25.
+
+Dampak utama Opsi B:
+- Butuh fungsi "previous working day" berbasis kalender (hari kerja/libur/override).
+- Bisa mendorong productionDate keluar periodStart collect (mis. collect Senin pertama periode -> produksi Jumat minggu sebelumnya) sehingga period/range/load-leveling harus didefinisikan ulang.
+- Queue target/kanban date berubah ke hari produksi; perlu keputusan apakah field QueueItem.collectDate tetap makna collect atau ikut production date.
+- Release/readiness harus validasi tanggal produksi, bukan hanya tanggal collect.
+- Perlu aturan jika previous working day tidak ditemukan dalam horizon kalender.
 
 ### 4.2 Perbandingan dua alternatif
 
@@ -281,7 +313,13 @@ Contoh ini menunjukkan dua hal:
 6. Bagaimana `CollectPlan.deliveryDate` berhubungan dengan `collectDate`?
 7. Apakah `productionStart`/`productionEnd` boleh keluar dari periode collect?
 
-## 5. A-08 — Cycle time dan efisiensi 85%
+## 5. A-08 - Cycle time dan efisiensi 85%
+
+### 5.0 Keputusan initial (2026-12-17)
+- **Accepted initial: Opsi A**. Cycle time tersimpan dianggap cycle time efektif untuk perhitungan awal.
+- Rumus tetap: `menit = qty * cycleTimeSeconds / 60` (langsung). Tidak ada faktor 0.85. Tidak ada koreksi ganda.
+- 5 nilai awal (tetap provisional, editable Admin): 5220AU50=57, 5220BA42=62, 75110B000P=68, 75110C000P=74, 75114W000P=81 detik.
+- `A-08_PENDING` dihapus dari readiness gate. `CYCLE_TIMES_PROVISIONAL` **tetap blocker** sampai konfirmasi final nilai.
 
 ### 5.1 Dua interpretasi
 
@@ -343,21 +381,64 @@ saat ini **underestimate** sekitar 15% dari kebutuhan sebenarnya.
 
 Tanpa jawaban ini, jangan menerapkan atau menghapus faktor 0,85.
 
+
+## 4.2a Analisis teknis A-06 (2026-12-17, read-only)
+
+Perilaku kode saat ini:
+- `weeklyPlan.ts collectDatesInPeriod()` mengembalikan hanya collect date yang `isWorkingDate()` dalam periode.
+- `productionPlanningCore.ts computePlanAllocations()` mengelompokkan per collect date, lalu set `productionDate = collectDate` (komentar "until A-06 is accepted"). Load leveling hanya antar tanggal existing yang working.
+- `productionPlanning.service.ts` persist: `productionDate = alloc.productionDate`. Release: pakai `productionDate ?? collectDate`, validasi `isWorkingDate(productionDate)`, QueueItem `collectDate` ditulis = productionDate, kanban code pakai productionDate.
+- `stage4Operations.ts`: `A-06_PENDING` dihapus (2026-12-17, Opsi A accepted). `CYCLE_TIMES_PROVISIONAL` tetap.
+
+| Aspek | Opsi A: production = collect (current) | Opsi B: 1 hari kerja sebelum collect |
+|---|---|---|
+| Tanggal produksi | Sama dengan collectDate. | Mundur ke hari kerja sebelumnya (skip weekend/libur/override). |
+| Kalender/libur | Collect difilter hari kerja. | Offset wajib consult kalender; bisa mundur >1 hari kalender. |
+| Weekly Plan period | Period = collect range. | Perlu aturan: productionDate boleh sebelum periodStart? load window/leveling ikut berubah. |
+| Load leveling | Antar tanggal collect/produksi yang sama. | Antar tanggal produksi hasil offset; beban bisa pindah ke hari/minggu sebelumnya. |
+| Backlog | Muncul saat kapasitas tanggal collect penuh. | Muncul saat kapasitas tanggal produksi-offset penuh; demand total sama. |
+| Shift handover / antrean | Queue/kanban target = tanggal produksi (=collect). | Queue/kanban target pindah ke tanggal produksi-offset; perlu makna field collect vs produksi yang eksplisit. |
+| Risiko implementasi | Rendah, existing. | Sedang: fungsi previous-working-day, boundary period, leveling keys, release/queue semantics, edge-case tests. |
+
+Contoh konkret (Mon-Fri, libur Jumat 2026-12-26; collect Senin 2026-12-29):
+- Opsi A: productionDate 2026-12-29 (Senin), tanpa slack.
+- Opsi B: 2026-12-29 mundur 1 hari kerja -> lewati 28 Minggu, 27 Sabtu, 26 libur => productionDate 2026-12-25 (Kamis). Produksi 1 hari kerja lebih awal. Boundary: collect Senin pertama periode bisa menghasilkan productionDate Jumat minggu sebelumnya (di luar periodStart) -> perlu keputusan.
+
+## 5.1a Analisis teknis A-08 (2026-12-17, read-only, 5 nilai awal)
+
+Nilai awal user (Admin-editable, belum final bisnis): 57, 62, 68, 74, 81 detik/pcs. Kode saat ini: `durationSeconds = pcs * cycleTimeSeconds` lalu dibagi 60 (`kanbanAllocation.ts`, `productionPlanningCore.ts`) -> **Opsi A/perilaku efektif langsung**. Tidak ada faktor 0.85.
+
+Kapasitas acuan: S1 480/OT200/max680; S2 420/OT150/max570; total max 1250 menit.
+
+Rumus: `pcs_max = floor(menit_window * 60 / CT_efektif)`. Opsi A: `CT_efektif=CT`. Opsi B (ideal, efisiensi 85%): `CT_efektif = CT/0.85` (durasi +17.65%, pcs -15%).
+
+| CT (s) | CT efektif Opsi B (s) | S1 normal 480m A (pcs) | S1 normal 480m B (pcs) | S1 max 680m A (pcs) | S1 max 680m B (pcs) |
+|---:|---:|---:|---:|---:|---:|
+| 57 | 67.06 | 505 | 429 | 715 | 607 |
+| 62 | 72.94 | 464 | 394 | 658 | 559 |
+| 68 | 80.00 | 423 | 360 | 600 | 510 |
+| 74 | 87.06 | 389 | 330 | 551 | 468 |
+| 81 | 95.29 | 355 | 302 | 503 | 427 |
+
+Contoh konkret (demand 400 pcs, CT 68):
+- Opsi A: 453.33 menit -> S1 normal cukup (sisa 26.67 m).
+- Opsi B: 533.33 menit -> butuh OT 53.33 m (masih < 680). Untuk demand lebih besar, Opsi B lebih cepat memicu OT/overload/backlog.
+
+Dampak: pilihan A/B mengubah semua menit, fase shift, spare, overload, backlog, dan release plan. Jangan gabung koreksi waktu + koreksi kapasitas sekaligus (double-count).
+
 ## 6. Master Data — cycle time Robot G Assy
 
-### 6.1 Temuan aktual
+### 6.1 Temuan aktual (snapshot audit 2026-12-16) + konsolidasi 2026-12-17
 
 | Part Number | Packaging | cycleTime | Status |
 |---|---:|---|---|
-| 5220AU50 | 39 | NULL | active |
-| 5220BA42 | 39 | NULL | active |
-| 75110B000P | 25 | NULL | active |
-| 75110C000P | 25 | NULL | active |
-| 75114W000P | 35 | NULL | active |
+| 5220AU50 | 39 | 57 (nilai awal 2026-12-17) | active |
+| 5220BA42 | 39 | 62 (nilai awal 2026-12-17) | active |
+| 75110B000P | 25 | 68 (nilai awal 2026-12-17) | active |
+| 75110C000P | 25 | 74 (nilai awal 2026-12-17) | active |
+| 75114W000P | 35 | 81 (nilai awal 2026-12-17) | active |
 
-Semua masih `NULL`. Engine mengembalikan `units: []` dengan issue
-`CYCLE_TIME_MISSING` (`kanbanAllocation.ts:100–108`). Semua hari menjadi
-`MASTER_DATA_MISSING`.
+Snapshot audit DB 2026-12-16 menunjukkan nilai ini sudah terisi di produksi. Konsolidasi 2026-12-17: user mengizinkan nilai awal tersebut dan Admin boleh ubah; **belum final konfirmasi bisnis**. `CYCLE_TIMES_PROVISIONAL` tetap di gate sampai konfirmasi final + owner setuju ubah gate/test.
 
 ### 6.2 Data yang harus disediakan pemilik proses
 

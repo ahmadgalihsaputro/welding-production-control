@@ -16,10 +16,8 @@ import {
   KanbanUnit,
   ShiftAllocation,
   buildKanbanUnits,
-  allocateDayToShifts,
-  selectBacklogDP,
-  loadLevelingDays,
 } from './kanbanAllocation.js'
+import { DEFAULT_PRODUCTION_CALENDAR, isWorkingDate } from './productionCalendar.js'
 
 /**
  * Shift capacity configuration from database.
@@ -222,6 +220,10 @@ export interface DailyAllocation {
     s1Pcs: number
     s2Pcs: number
     backlogPcs: number
+    qtyPerKanban: number | null
+    fullKanbanCount: number
+    partialKanbanCount: number
+    packagingBacklogPcs: number
   }[]
 }
 
@@ -245,7 +247,7 @@ export interface PlanningLineInput {
   id: string
   partNumber: string
   customerCollectQty: number
-  qtyPerKanban: number
+  qtyPerKanban: number | null
   cycleTimeSeconds: number | null
   days: PlanningDayInput[]
 }
@@ -253,6 +255,7 @@ export interface PlanningLineInput {
 export interface PlanningOptions {
   activeShift?: ActiveShiftConfig
   shiftCapacity?: { s1: ShiftCapacity; s2: ShiftCapacity }
+  allowPartialBoxes?: boolean
   workdays?: number[]
   holidays?: string[]
   workingOverrides?: string[]
@@ -282,6 +285,7 @@ export function resolveCapMinutes(
   activeShift: ActiveShiftConfig,
   capacity: { s1: ShiftCapacity; s2: ShiftCapacity } = DEFAULT_SHIFT_CAPACITY
 ): number {
+  if (!activeShift.s1Active && !activeShift.s2Active) return 0
   if (!activeShift.s2Active) return capacity.s1.max
   if (!activeShift.s1Active) return capacity.s2.max
   return capacity.s1.max + capacity.s2.max
@@ -333,8 +337,12 @@ export function computePlanAllocations(
   options: PlanningOptions = {}
 ): { dailyAllocations: DailyAllocation[]; weeklySummary: WeeklySummary } {
   const activeShift = options.activeShift ?? { s1Active: true, s2Active: true }
-
-  // Group days by collect date (Stage 1 §10.1: M is per production date)
+  const capacity = options.shiftCapacity ?? DEFAULT_SHIFT_CAPACITY
+  const calendar = {
+    workdays: options.workdays ?? DEFAULT_PRODUCTION_CALENDAR.workdays,
+    holidays: options.holidays ?? DEFAULT_PRODUCTION_CALENDAR.holidays,
+    workingOverrides: options.workingOverrides,
+  }
   const daysByDate = new Map<string, PlanningDayInput[]>()
   const lineById = new Map<string, PlanningLineInput>()
 
@@ -348,105 +356,89 @@ export function computePlanAllocations(
     }
   }
 
-  // Build kanban units per date (Stage 1 §10.1a steps 1-3)
+  // Keep each unit on its collect date. Stage 4 preview balances shift PCS across dates.
   const unitsByDate = new Map<string, KanbanUnit[]>()
-  // Unit object → owning line id. Unit objects keep their identity through
-  // load leveling and shift/backlog DP, so this map stays valid after leveling.
   const unitToLineId = new Map<KanbanUnit, string>()
+  const packagingBacklogByDate = new Map<string, Map<string, number>>()
 
   for (const [collectDate, days] of daysByDate) {
     const dateUnits: KanbanUnit[] = []
+    const datePackagingBacklog = new Map<string, number>()
 
     for (const day of days) {
       const line = lineById.get(day.lineId)
       if (!line) continue
 
-      const cycleTimeSeconds = line.cycleTimeSeconds ?? null
-      const qtyPerKanban = line.qtyPerKanban
-
       const result = buildKanbanUnits({
         partNumber: line.partNumber,
         customerCollectQty: day.customerCollectQty,
-        qtyPerKanban,
-        cycleTimeSeconds,
+        qtyPerKanban: line.qtyPerKanban,
+        cycleTimeSeconds: line.cycleTimeSeconds ?? null,
         deadline: collectDate,
+        allowPartial: options.allowPartialBoxes ?? false,
       })
-
       for (const unit of result.units) {
         unitToLineId.set(unit, day.lineId)
       }
-
       dateUnits.push(...result.units)
+      if (result.unallocatedPcs > 0) datePackagingBacklog.set(day.lineId, result.unallocatedPcs)
     }
-
     unitsByDate.set(collectDate, dateUnits)
+    packagingBacklogByDate.set(collectDate, datePackagingBacklog)
   }
 
-  // Load leveling between days (Stage 1 §10.2)
-  // Note: productionDate = collectDate until A-06 is accepted
-  const { dayAllocations: leveledDays, warnings: levelingWarnings } = loadLevelingDays({
-    unitsByDate,
-    workdays: options.workdays ?? [1, 2, 3, 4, 5, 6],
-    holidays: options.holidays ?? [],
-  })
-
-  const capacity = options.shiftCapacity ?? DEFAULT_SHIFT_CAPACITY
+  const sortedDates = [...unitsByDate.keys()].sort()
+  const assigned = new Map<string, { s1: KanbanUnit[]; s2: KanbanUnit[]; backlog: KanbanUnit[] }>()
+  const shiftPcs = { s1: 0, s2: 0 }
+  const shiftSeconds = new Map<string, { s1: number; s2: number }>()
+  for (const date of sortedDates) {
+    const s1: KanbanUnit[] = []
+    const s2: KanbanUnit[] = []
+    const backlog: KanbanUnit[] = []
+    const usage = { s1: 0, s2: 0 }
+    const workingDay = isWorkingDate(date, calendar)
+    const shifts = {
+      s1: workingDay && activeShift.s1Active,
+      s2: workingDay && activeShift.s2Active,
+    }
+    const units = [...unitsByDate.get(date)!].sort((a, b) =>
+      a.partNumber.localeCompare(b.partNumber) || a.sequence - b.sequence
+    )
+    for (const unit of units) {
+      const preferred = shiftPcs.s1 <= shiftPcs.s2 ? 's1' : 's2'
+      const other = preferred === 's1' ? 's2' : 's1'
+      const fits = (shift: 's1' | 's2') =>
+        shifts[shift] && usage[shift] + unit.durationSeconds <= capacity[shift].max * 60
+      const selected = fits(preferred) ? preferred : fits(other) ? other : null
+      if (!selected) {
+        backlog.push(unit)
+        continue
+      }
+      ;(selected === 's1' ? s1 : s2).push(unit)
+      usage[selected] += unit.durationSeconds
+      shiftPcs[selected] += unit.pcs
+    }
+    assigned.set(date, { s1, s2, backlog })
+    shiftSeconds.set(date, usage)
+  }
 
   const dailyAllocations: DailyAllocation[] = []
-
-  for (const [productionDate, dayAlloc] of leveledDays) {
-    const collectDate = productionDate // Until A-06 decided
-    const units = dayAlloc.units
-    const totalSeconds = units.reduce((sum: number, u: KanbanUnit) => sum + u.durationSeconds, 0)
+  for (const productionDate of sortedDates) {
+    const collectDate = productionDate
+    const units = unitsByDate.get(collectDate)!
+    const { s1: allocatedS1, s2: allocatedS2, backlog: backlogUnits } = assigned.get(collectDate)!
+    const packagingBacklog = packagingBacklogByDate.get(collectDate)!
+    const totalSeconds = units.reduce((sum, unit) => sum + unit.durationSeconds, 0)
     const totalMinutes = totalSeconds / 60
-    const phase = determinePhase(totalMinutes, capacity)
-
-    // Allocate units to shifts (Stage 1 §11 + §12)
-    const shiftResult = allocateDayToShifts({
-      units,
-      totalMinutes,
-      phase,
-      activeShift,
-      capacity,
-    })
-
-    // Handle overload with DP backlog selection (Stage 1 §12.4)
-    // Stage 1 §10.4: backlog only when the day is overloaded; otherwise
-    // every unit is allocated and backlog is empty.
-    let backlogUnits: KanbanUnit[] = []
-    let allocatedS1 = shiftResult.s1Units
-    let allocatedS2 = shiftResult.s2Units
-    let backlogSeconds = 0
-    let backlogPcs = 0
-
-    // Single-shift overload caps at that shift's max, not the combined max
-    const capMinutes = resolveCapMinutes(activeShift, capacity)
-    const isOverload = phase === 'overload' || shiftResult.warnings.some((w) => w.includes('OVERLOAD'))
-
-    if (isOverload) {
-      const excessMinutes = Math.max(0, totalMinutes - capMinutes)
-      const backlogResult = selectBacklogDP({
-        units: shiftResult.s1Units.concat(shiftResult.s2Units),
-        excessMinutes,
-      })
-      backlogUnits = backlogResult.backlogUnits
-      allocatedS1 = backlogResult.allocatedUnits.filter(
-        (u) => shiftResult.s1Units.includes(u)
-      )
-      allocatedS2 = backlogResult.allocatedUnits.filter(
-        (u) => shiftResult.s2Units.includes(u)
-      )
-      backlogSeconds = backlogResult.backlogSeconds
-      backlogPcs = backlogResult.backlogPcs
-    }
-
-    // Rebuild shift allocations after backlog selection
-    const s1Alloc = allocatedS1.length > 0
-      ? buildShiftAllocationFromUnits(1, allocatedS1, capacity)
-      : null
-    const s2Alloc = allocatedS2.length > 0
-      ? buildShiftAllocationFromUnits(2, allocatedS2, capacity)
-      : null
+    const workingDay = isWorkingDate(productionDate, calendar)
+    const noCapacity = !workingDay || (!activeShift.s1Active && !activeShift.s2Active)
+    const backlogSeconds = backlogUnits.reduce((sum, unit) => sum + unit.durationSeconds, 0)
+    const capacityBacklogPcs = backlogUnits.reduce((sum, unit) => sum + unit.pcs, 0)
+    const packagingBacklogPcs = [...packagingBacklog.values()].reduce((sum, pcs) => sum + pcs, 0)
+    const isOverload = capacityBacklogPcs > 0 && !noCapacity
+    const overloadMinutes = isOverload ? backlogSeconds / 60 : 0
+    const s1Alloc = allocatedS1.length ? buildShiftAllocationFromUnits(1, allocatedS1, capacity) : null
+    const s2Alloc = allocatedS2.length ? buildShiftAllocationFromUnits(2, allocatedS2, capacity) : null
 
     // Build per-part, per-shift breakdown
     const partShiftAllocations: PartShiftAllocation[] = []
@@ -500,6 +492,12 @@ export function computePlanAllocations(
     const backlogSet = new Set(backlogUnits)
     const lines = Array.from(lineById.values()).map((line) => {
       const lineUnits = units.filter((u) => unitToLineId.get(u) === line.id)
+      const fullKanbanCount = lineUnits.filter((unit) =>
+        !unit.isPartial && (allocatedS1Set.has(unit) || allocatedS2Set.has(unit))
+      ).length
+      const partialKanbanCount = lineUnits.filter((unit) =>
+        unit.isPartial && (allocatedS1Set.has(unit) || allocatedS2Set.has(unit))
+      ).length
       const lineS1Pcs = lineUnits.filter((u) => allocatedS1Set.has(u)).reduce(
         (sum, u) => sum + u.pcs,
         0
@@ -511,28 +509,38 @@ export function computePlanAllocations(
       const lineBacklogPcs = lineUnits.filter((u) => backlogSet.has(u)).reduce(
         (sum, u) => sum + u.pcs,
         0
-      )
+      ) + (packagingBacklog.get(line.id) ?? 0)
       const lineSeconds = lineUnits.reduce((sum, u) => sum + u.durationSeconds, 0)
 
       const cycleTimeSeconds = line.cycleTimeSeconds ?? null
+      const packagingValid = Number.isInteger(line.qtyPerKanban) && (line.qtyPerKanban ?? 0) > 0
       return {
         lineId: line.id,
         partNumber: line.partNumber,
         plannedQtyPcs: lineS1Pcs + lineS2Pcs,
         totalMinutes: lineSeconds / 60,
         cycleTimeSeconds,
-        masterDataStatus: (cycleTimeSeconds ? 'OK' : 'MASTER_DATA_MISSING') as 'OK' | 'MASTER_DATA_MISSING',
+        masterDataStatus: (Number.isFinite(cycleTimeSeconds) && (cycleTimeSeconds ?? 0) > 0 && packagingValid ? 'OK' : 'MASTER_DATA_MISSING') as 'OK' | 'MASTER_DATA_MISSING',
         s1Pcs: lineS1Pcs,
         s2Pcs: lineS2Pcs,
         backlogPcs: lineBacklogPcs,
+        qtyPerKanban: line.qtyPerKanban,
+        fullKanbanCount,
+        partialKanbanCount,
+        packagingBacklogPcs: packagingBacklog.get(line.id) ?? 0,
       }
     })
 
     // Collect master data issues
     const masterDataIssues: string[] = []
-    for (const line of planLines) {
-      if (!line.cycleTimeSeconds) {
+    for (const day of daysByDate.get(collectDate) ?? []) {
+      const line = lineById.get(day.lineId)
+      if (!line || day.customerCollectQty <= 0) continue
+      if (!Number.isFinite(line.cycleTimeSeconds) || (line.cycleTimeSeconds ?? 0) <= 0) {
         masterDataIssues.push(`CYCLE_TIME_MISSING:${line.partNumber}`)
+      }
+      if (!Number.isInteger(line.qtyPerKanban) || (line.qtyPerKanban ?? 0) < 1) {
+        masterDataIssues.push(`PACKAGING_MISSING:${line.partNumber}`)
       }
     }
 
@@ -540,19 +548,21 @@ export function computePlanAllocations(
     let allocationStatus: DailyAllocation['allocationStatus'] = 'OK'
     if (masterDataIssues.length > 0) {
       allocationStatus = 'MASTER_DATA_MISSING'
+    } else if (noCapacity) {
+      allocationStatus = 'NO_ACTIVE_SHIFT'
     } else if (isOverload) {
       allocationStatus = 'OVERLOAD'
-    } else if (shiftResult.forcedOvertime) {
-      allocationStatus = 'KANBAN_FORCED_OVERTIME'
     }
 
-    const allWarnings = [...shiftResult.warnings, ...levelingWarnings]
+    const allWarnings = !workingDay ? ['NON_WORKING_DAY: Tidak ada kapasitas produksi.'] :
+      noCapacity ? ['NO_ACTIVE_SHIFT: neither S1 nor S2 is active'] :
+        isOverload ? ['OVERLOAD: Kanban tidak muat pada kapasitas shift tanggal ini.'] : []
 
     dailyAllocations.push({
       collectDate,
       productionDate,
       totalMinutes,
-      overloadMinutes: isOverload ? Math.max(0, totalMinutes - capMinutes) : 0,
+      overloadMinutes,
       allocationStatus,
       warnings: allWarnings,
       masterDataIssues: masterDataIssues.length > 0 ? masterDataIssues : [],
@@ -574,7 +584,7 @@ export function computePlanAllocations(
       0
     ),
     totalBacklogPcs: dailyAllocations.reduce(
-      (sum, d) => sum + d.backlogUnits.reduce((s, u) => s + u.pcs, 0),
+      (sum, d) => sum + d.lines.reduce((lineSum, line) => lineSum + line.backlogPcs, 0),
       0
     ),
     daysWithOverload: dailyAllocations.filter((d) => d.allocationStatus === 'OVERLOAD').length,

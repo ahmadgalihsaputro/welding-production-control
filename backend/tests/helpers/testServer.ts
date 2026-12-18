@@ -1,43 +1,52 @@
 // Test server terisolasi untuk tests/db.
 //
 // Urutan penting:
-// 1. testDbGuard.js dievaluasi lebih dulu (static import). Guard memvalidasi
-//    WPC_TEST_DATABASE_URL, menyetel process.env.DATABASE_URL, dan sudah
-//    memastikan SELECT current_database() cocok.
-// 2. Modul aplikasi (src/app.js dan src/lib/prisma.js) baru di-import dinamis
-//    di dalam startTestServer(), sehingga PrismaClient singleton dibuat SETELAH
-//    DATABASE_URL menunjuk database test.
+// 1. Guard memvalidasi WPC_TEST_DATABASE_URL tanpa mengubah environment.
+// 2. Modul aplikasi baru di-import setelah preflight Prisma.
 // 3. Sebelum listen, preflight diulang lewat PrismaClient milik aplikasi itu
 //    sendiri — bukan probe terpisah. Setelah itu server listen di port ephemeral.
 //
 // Jangan pernah menjalankan modul ini tanpa WPC_TEST_DB=1 + WPC_TEST_DATABASE_URL.
 
-import './testDbGuard.js'
-
 import { TEST_DB } from './testDbGuard.js'
+import { afterDatabasePreflight } from './testDbUrl.js'
 import type { AddressInfo } from 'node:net'
+import { registerHooks } from 'node:module'
 
 export interface TestServer {
   baseUrl: string
   close: () => Promise<void>
 }
 
-export async function startTestServer(): Promise<TestServer> {
+export async function startTestServer(options: { simulateStage4BusinessApproval?: boolean } = {}): Promise<TestServer> {
   const { prisma } = await import('../../src/lib/prisma.js')
 
   try {
     // Preflight pada koneksi yang benar-benar dipakai aplikasi.
-    const rows = await prisma.$queryRawUnsafe<Array<{ current_database: string }>>(
-      'SELECT current_database() AS current_database',
-    )
-    const actual = rows[0]?.current_database
-    if (actual !== TEST_DB.name) {
-      throw new Error(
-        `[test-server] current_database() = ${actual}, diharapkan ${TEST_DB.name}. Server tidak dijalankan.`,
-      )
-    }
+    await afterDatabasePreflight(TEST_DB.name, async () => {
+      const rows = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`
+      return rows[0]?.name
+    }, () => undefined)
 
-    const { default: app } = await import('../../src/app.js')
+    // Exercise post-activation behavior only in the preflighted test process.
+    // RBAC, configuration checks, DB transactions and the real release handler remain in place.
+    const hook = options.simulateStage4BusinessApproval ? registerHooks({
+      resolve(specifier, context, nextResolve) {
+        if (specifier !== '../middleware/stage4Operations.js' ||
+            !context.parentURL?.endsWith('/routes/weeklyPlan.ts')) {
+          return nextResolve(specifier, context)
+        }
+        const { url } = nextResolve(specifier, context)
+        const module = `
+          export * from ${JSON.stringify(url)}
+          export const requireStage4Operations = (_req, _res, next) => next()
+          export const guardStage4Calculation = requireStage4Operations
+          export const stage4ReadinessBlockers = (technical = []) => [...technical]
+        `
+        return { url: `data:text/javascript,${encodeURIComponent(module)}`, shortCircuit: true }
+      },
+    }) : undefined
+    const { default: app } = await import('../../src/app.js').finally(() => hook?.deregister())
 
     const server = app.listen(0, '127.0.0.1')
     await new Promise<void>((resolve, reject) => {
@@ -47,6 +56,7 @@ export async function startTestServer(): Promise<TestServer> {
 
     const { port } = server.address() as AddressInfo
     if (!port || port === 4000) {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
       throw new Error(`[test-server] port tidak valid/ephemeral: ${port}. Server tidak boleh memakai 4000.`)
     }
 

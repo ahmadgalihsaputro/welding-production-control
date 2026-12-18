@@ -1,5 +1,58 @@
 export type CollectValues = Record<string, string>
 
+export function applyCollectPaste<T extends { values: CollectValues }>(
+  rows: T[], visibleIndices: number[], dates: string[],
+  cells: { row: number; column: number; value: string }[],
+): T[] {
+  const next = [...rows]
+  const updates = new Map<number, CollectValues>()
+  for (const cell of cells) {
+    const index = visibleIndices[cell.row]
+    if (index === undefined || !dates[cell.column]) throw new Error('Paste range is outside the grid.')
+    const values = updates.get(index) ?? { ...next[index].values }
+    values[dates[cell.column]] = cell.value
+    updates.set(index, values)
+  }
+  for (const [index, values] of updates) next[index] = { ...next[index], values }
+  return next
+}
+
+export function filterCollectRows<T extends { partNumber: string; line: string; values: CollectValues }>(
+  rows: T[],
+  search: string,
+  line: string,
+  state: 'all' | 'filled' | 'missing',
+): T[] {
+  const needle = search.trim().toLowerCase()
+  return rows.filter((row) =>
+    (!needle || row.partNumber.toLowerCase().includes(needle))
+    && (line === 'all' || row.line === line)
+    && (state === 'all' || (state === 'filled'
+      ? Object.values(row.values).length > 0 && Object.values(row.values).every((value) => value !== '')
+      : Object.values(row.values).some((value) => value === '')))
+  )
+}
+
+export function fillBlankCollectCells<T extends { partNumber: string; values: CollectValues }>(
+  rows: T[],
+  selected: Set<string>,
+  dates: string[],
+): T[] {
+  return rows.map((row) => selected.has(row.partNumber)
+    ? { ...row, values: { ...row.values, ...Object.fromEntries(dates.map((date) => [date, row.values[date] || '0'])) } }
+    : row)
+}
+
+export function nextCollectCell(
+  key: string, row: number, column: number, rowCount: number, columnCount: number, shiftKey = false,
+): { row: number; column: number } | null {
+  if (key !== 'Enter' || columnCount < 1) return null
+  const next = row * columnCount + column + (shiftKey ? -1 : 1)
+  return next >= 0 && next < rowCount * columnCount
+    ? { row: Math.floor(next / columnCount), column: next % columnCount }
+    : null
+}
+
 export function normalizeCollectInput(value: string): string {
   const trimmed = value.trim()
   if (trimmed === '') return ''

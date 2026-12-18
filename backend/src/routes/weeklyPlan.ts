@@ -2,12 +2,23 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
+import { weeklyPlanListWhere } from '../lib/weeklyPlanList.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
+import {
+  guardStage4Calculation,
+  requestsStage4Overwrite,
+  requestsStage4Persistence,
+  requireStage4Operations,
+  sendStage4NotReady,
+  stage4ReadinessBlockers,
+} from '../middleware/stage4Operations.js'
 import {
   collectDatesInPeriod,
   distributeDays,
+  hasPersistedAllocationData,
   lineMasterDataStatus,
-  isEligibleAssyPart,
+  isEligibleWeeklyPlanPart,
+  mapDailyCollectQuantities,
   weeklyPlanCreateSchema,
   weeklyPlanCancelSchema,
   type PlanCalendar,
@@ -20,6 +31,9 @@ import {
   type DailyAllocation,
   approveWeeklyPlan,
   releasePlanToQueue,
+  getStage4PlanningConfig,
+  getStage4AllocationBlockers,
+  Stage4ReleaseReadinessError,
 } from '../services/productionPlanning.service.js'
 import { loadProductionCalendar } from '../lib/productionCalendar.js'
 
@@ -45,14 +59,30 @@ function generatePlanNumber(): string {
   return `WPP-${year}${month}${day}-${random}`
 }
 
+function getLineDemand(
+  line: WeeklyPlanCreateInput['lines'][number],
+  dates: string[],
+  qtyPerKanban: number,
+) {
+  return 'days' in line
+    ? mapDailyCollectQuantities(line.days, dates, qtyPerKanban)
+    : {
+        customerCollectQty: line.customerCollectQty,
+        distributedDays: distributeDays(line.customerCollectQty, dates, qtyPerKanban),
+      }
+}
+
 router.get('/', async (req: AuthenticatedRequest, res, next) => {
   try {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined
     const page = Math.max(Number(req.query.page) || 1, 1)
-    const take = Math.min(Number(req.query.take) || 20, 100)
+    const take = Math.max(1, Math.min(Number(req.query.take) || 20, 100))
     const skip = (page - 1) * take
 
-    const where = status ? { status } : {}
+    if (status && !['active', 'draft', 'approved', 'released', 'cancelled'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid weekly plan status.' })
+    }
+    const where = weeklyPlanListWhere(status, typeof req.query.search === 'string' ? req.query.search : '')
     const [plans, total] = await Promise.all([
       prisma.weeklyProductionPlan.findMany({
         where,
@@ -115,15 +145,19 @@ router.post('/', requireRole('admin'), async (req: AuthenticatedRequest, res, ne
       where: { partNumber: { in: partNumbers } },
     })
     const partMap = new Map(parts.map((p) => [p.partNumber, p]))
+    const workAreas = parts.length === 0 ? [] : await prisma.workArea.findMany({
+      where: { OR: parts.map((part) => ({ line: part.line, type: part.type, process: part.process })) },
+      select: { line: true, type: true, process: true },
+    })
 
     for (const line of body.lines) {
       const part = partMap.get(line.partNumber)
       if (!part) {
         return res.status(400).json({ message: `Part ${line.partNumber} not found.` })
       }
-      if (!isEligibleAssyPart({ line: part.line, type: part.type, status: part.status })) {
+      if (!isEligibleWeeklyPlanPart(part, workAreas)) {
         return res.status(400).json({
-          message: `Part ${line.partNumber} is not an active Robot G Assy part.`,
+          message: `Part ${line.partNumber} is not an eligible active Assy part with valid WorkArea and packaging.`,
         })
       }
     }
@@ -156,9 +190,9 @@ router.post('/', requireRole('admin'), async (req: AuthenticatedRequest, res, ne
         const qtyPerKanban = part.packaging ?? 1
         const masterData = lineMasterDataStatus(part.cycleTime)
 
-        const distributed = distributeDays(line.customerCollectQty, dates, qtyPerKanban)
-        const totalKanban = distributed.reduce((sum, day) => sum + day.plannedKanban, 0)
-        const remainderPcs = distributed.reduce((sum, day) => sum + day.partialPcs, 0)
+        const { customerCollectQty, distributedDays } = getLineDemand(line, dates, qtyPerKanban)
+        const totalKanban = distributedDays.reduce((sum, day) => sum + day.plannedKanban, 0)
+        const remainderPcs = distributedDays.reduce((sum, day) => sum + day.partialPcs, 0)
 
         const createdLine = await tx.weeklyProductionPlanLine.create({
           data: {
@@ -166,7 +200,7 @@ router.post('/', requireRole('admin'), async (req: AuthenticatedRequest, res, ne
             partNumber: part.partNumber,
             model: part.models[0] ?? '',
             line: part.line,
-            customerCollectQty: line.customerCollectQty,
+            customerCollectQty,
             qtyPerKanban,
             qtyPerKanbanSource: part.packaging ? 'packaging' : 'default',
             kanbanRequired: totalKanban,
@@ -179,7 +213,7 @@ router.post('/', requireRole('admin'), async (req: AuthenticatedRequest, res, ne
         })
 
         await tx.weeklyProductionPlanDay.createMany({
-          data: distributed.map((day) => ({
+          data: distributedDays.map((day) => ({
             lineId: createdLine.id,
             collectDate: new Date(`${day.collectDate}T00:00:00.000Z`),
             customerCollectQty: day.customerCollectQty,
@@ -227,21 +261,33 @@ router.patch('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res
     if (existingPlan.status !== 'draft') {
       return res.status(400).json({ message: 'Only draft plans can be edited.' })
     }
+    if (hasPersistedAllocationData(existingPlan.lines.flatMap((line) => line.days))) {
+      return res.status(409).json({
+        message: 'Draft plan has persisted allocation or release data and cannot be edited.',
+      })
+    }
 
     const partNumbers = body.lines.map((line) => line.partNumber)
     const parts = await prisma.productionPart.findMany({
       where: { partNumber: { in: partNumbers } },
     })
     const partMap = new Map(parts.map((p) => [p.partNumber, p]))
+    const workAreas = parts.length === 0 ? [] : await prisma.workArea.findMany({
+      where: { OR: parts.map((part) => ({ line: part.line, type: part.type, process: part.process })) },
+      select: { line: true, type: true, process: true },
+    })
 
     for (const line of body.lines) {
       const part = partMap.get(line.partNumber)
       if (!part) {
         return res.status(400).json({ message: `Part ${line.partNumber} not found.` })
       }
-      if (!isEligibleAssyPart({ line: part.line, type: part.type, status: part.status })) {
+      const legacySavedLine = existingPlan.lines.find((savedLine) =>
+        savedLine.partNumber === part.partNumber && savedLine.line === 'Robot G')
+      const unchangedRobotGLegacy = !!legacySavedLine
+      if (!unchangedRobotGLegacy && !isEligibleWeeklyPlanPart(part, workAreas)) {
         return res.status(400).json({
-          message: `Part ${line.partNumber} is not an active Robot G Assy part.`,
+          message: `Part ${line.partNumber} is not an eligible active Assy part with valid WorkArea and packaging.`,
         })
       }
     }
@@ -254,25 +300,32 @@ router.patch('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res
 
       for (const line of body.lines) {
         const part = partMap.get(line.partNumber)!
-        const qtyPerKanban = part.packaging ?? 1
-        const masterData = lineMasterDataStatus(part.cycleTime)
+        const legacySavedLine = existingPlan.lines.find((savedLine) =>
+          savedLine.partNumber === part.partNumber && savedLine.line === 'Robot G')
+        const preserveRobotGSnapshot = legacySavedLine
+        const qtyPerKanban = preserveRobotGSnapshot?.qtyPerKanban ?? part.packaging ?? 1
+        const masterData = preserveRobotGSnapshot
+          ? { status: preserveRobotGSnapshot.masterDataStatus as 'OK' | 'MASTER_DATA_MISSING', issues: Array.isArray(preserveRobotGSnapshot.masterDataIssues) ? preserveRobotGSnapshot.masterDataIssues as string[] : [] }
+          : lineMasterDataStatus(part.cycleTime)
 
-        const distributed = distributeDays(line.customerCollectQty, dates, qtyPerKanban)
-        const totalKanban = distributed.reduce((sum, day) => sum + day.plannedKanban, 0)
-        const remainderPcs = distributed.reduce((sum, day) => sum + day.partialPcs, 0)
+        const { customerCollectQty, distributedDays } = getLineDemand(line, dates, qtyPerKanban)
+        const totalKanban = distributedDays.reduce((sum, day) => sum + day.plannedKanban, 0)
+        const remainderPcs = distributedDays.reduce((sum, day) => sum + day.partialPcs, 0)
 
         const createdLine = await tx.weeklyProductionPlanLine.create({
           data: {
             planId: existingPlan.id,
             partNumber: part.partNumber,
-            model: part.models[0] ?? '',
-            line: part.line,
-            customerCollectQty: line.customerCollectQty,
+            model: preserveRobotGSnapshot ? preserveRobotGSnapshot.model : part.models[0] ?? '',
+            line: preserveRobotGSnapshot ? preserveRobotGSnapshot.line : part.line,
+            customerCollectQty,
             qtyPerKanban,
-            qtyPerKanbanSource: part.packaging ? 'packaging' : 'default',
+            qtyPerKanbanSource: preserveRobotGSnapshot
+              ? preserveRobotGSnapshot.qtyPerKanbanSource
+              : part.packaging ? 'packaging' : 'default',
             kanbanRequired: totalKanban,
             remainderPcs,
-            cycleTimeSeconds: part.cycleTime ?? null,
+            cycleTimeSeconds: preserveRobotGSnapshot ? preserveRobotGSnapshot.cycleTimeSeconds : part.cycleTime ?? null,
             cycleTimeUnit: 'seconds_per_piece',
             masterDataStatus: masterData.status,
             masterDataIssues: masterData.issues.length ? masterData.issues : Prisma.JsonNull,
@@ -280,7 +333,7 @@ router.patch('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res
         })
 
         await tx.weeklyProductionPlanDay.createMany({
-          data: distributed.map((day) => ({
+          data: distributedDays.map((day) => ({
             lineId: createdLine.id,
             collectDate: new Date(`${day.collectDate}T00:00:00.000Z`),
             customerCollectQty: day.customerCollectQty,
@@ -321,22 +374,32 @@ router.patch('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res
   }
 })
 
-router.post('/:id/calculate', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/calculate', requireRole('admin'), guardStage4Calculation, async (req: AuthenticatedRequest, res, next) => {
   try {
     const planId = String(req.params.id)
-    const persist = req.query.persist === '1' || req.query.persist === 'true'
+    const persist = requestsStage4Persistence(req.query)
+    const allowPartialBoxes = req.query.allowPartialBoxes === '1'
 
-    const { plan, dailyAllocations, weeklySummary } = await calculatePlanProduction(
+    const { plan, dailyAllocations, weeklySummary, configWarnings } = await calculatePlanProduction(
       planId,
-      req.user!.id
+      req.user!.id,
+      { allowPartialBoxes },
     )
 
     // Persistence is explicit opt-in; duplicate protection rejects a silent
     // overwrite of an existing allocation (409).
-    const overwrite =
-      req.query.persistOverwrite === '1' || req.query.persistOverwrite === 'true'
+    const overwrite = requestsStage4Overwrite(req.query)
+    const readinessBlockers = stage4ReadinessBlockers([
+      ...getStage4AllocationBlockers(dailyAllocations, configWarnings),
+      ...(process.env.STAGE4_OPERATIONS_ENABLED === 'true'
+        ? []
+        : ['STAGE4_OPERATIONS_DISABLED: Operasi Stage 4 belum diaktifkan.']),
+    ])
     let persisted: { daysUpdated: number; hasOverload: boolean } | null = null
     if (persist) {
+      if (readinessBlockers.length > 0) {
+        return sendStage4NotReady(res, readinessBlockers)
+      }
       try {
         persisted = await persistProductionAllocation(planId, dailyAllocations, { overwrite })
       } catch (error) {
@@ -350,31 +413,9 @@ router.post('/:id/calculate', requireRole('admin'), async (req: AuthenticatedReq
       }
     }
 
-    // Stage 4 result is never operational-ready while documented blockers are
-    // open (A-02 buffer, A-06 offset, A-08 efficiency, actual calendar,
-    // ShiftConfig S1 overtime, actual cycle times) or master data is missing.
-    const hasCycleTimeMissing = dailyAllocations.some((a) => a.masterDataIssues.length > 0)
-    const hasConfigWarnings = dailyAllocations.some((a) => a.warnings.length > 0)
-    const hasShiftConfigMismatch = dailyAllocations.some((a) =>
-      a.warnings.some((w) => w.includes('SHIFT_CONFIG_MISMATCH'))
-    )
-    const usingDefaultCalendar = dailyAllocations.some((a) =>
-      a.warnings.some((w) => w.includes('CALENDAR_SOURCE'))
-    )
-    const hasNoActiveShift = dailyAllocations.some((a) =>
-      a.warnings.some((w) => w.includes('NO_ACTIVE_SHIFT'))
-    )
-
-    const operationalReady =
-      weeklySummary.daysWithMasterDataMissing === 0 &&
-      !hasCycleTimeMissing &&
-      !hasConfigWarnings &&
-      !hasShiftConfigMismatch &&
-      !usingDefaultCalendar &&
-      !hasNoActiveShift
-
     res.json({
-      operationalReady,
+      operationalReady: readinessBlockers.length === 0,
+      readinessBlockers,
       persistResult: persisted,
       plan: {
         id: plan.id,
@@ -387,8 +428,8 @@ router.post('/:id/calculate', requireRole('admin'), async (req: AuthenticatedReq
           model: line.model,
           line: line.line,
           customerCollectQty: line.customerCollectQty,
-          cycleTimeSeconds: line.cycleTimeSeconds,
-          masterDataStatus: line.masterDataStatus,
+          cycleTimeSeconds: line.part.cycleTime ?? null,
+          masterDataStatus: lineMasterDataStatus(line.part.cycleTime).status,
           days: line.days.map(d => ({
             id: d.id,
             collectDate: d.collectDate.toISOString().slice(0, 10),
@@ -474,6 +515,10 @@ router.post('/:id/calculate', requireRole('admin'), async (req: AuthenticatedReq
             s1Pcs: l.s1Pcs,
             s2Pcs: l.s2Pcs,
             backlogPcs: l.backlogPcs,
+            qtyPerKanban: l.qtyPerKanban,
+            fullKanbanCount: l.fullKanbanCount,
+            partialKanbanCount: l.partialKanbanCount,
+            packagingBacklogPcs: l.packagingBacklogPcs,
           })),
         }
       }),
@@ -499,7 +544,7 @@ router.post('/:id/cancel', requireRole('admin'), async (req: AuthenticatedReques
       where: { id: existingPlan.id },
       data: {
         status: 'cancelled',
-        cancelReason: body.reason,
+        cancelReason: body.reason ?? null,
         cancelledAt: new Date(),
         cancelledByName: req.user!.name,
       },
@@ -515,7 +560,7 @@ const approveSchema = z.object({
   reason: z.string().min(10).max(500).optional(),
 })
 
-router.post('/:id/approve', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/approve', requireRole('admin'), requireStage4Operations, async (req: AuthenticatedRequest, res, next) => {
   try {
     const body = approveSchema.parse(req.body)
     const planId = String(req.params.id)
@@ -558,20 +603,28 @@ router.post('/:id/approve', requireRole('admin'), async (req: AuthenticatedReque
 
 const releaseSchema = z.object({
   releaseReason: z.string().min(5).max(200),
+  /// Stable idempotency key. Retries with the same key never create new QueueItems.
+  releaseKey: z.string().min(1).max(120).optional(),
+  /// Legacy alias kept for existing clients. Prefer releaseKey.
   queuePrefix: z.string().optional(),
 })
 
-router.post('/:id/release', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+router.post('/:id/release', requireRole('admin'), requireStage4Operations, async (req: AuthenticatedRequest, res, next) => {
   try {
     const body = releaseSchema.parse(req.body)
     const planId = String(req.params.id)
+    const { warnings, calendar } = await getStage4PlanningConfig()
+    if (warnings.length > 0) {
+      return sendStage4NotReady(res, warnings)
+    }
 
     const result = await releasePlanToQueue(
       planId,
       req.user!.id,
       req.user!.name,
       body.releaseReason,
-      body.queuePrefix
+      body.releaseKey ?? body.queuePrefix,
+      calendar,
     )
 
     res.json({
@@ -579,9 +632,15 @@ router.post('/:id/release', requireRole('admin'), async (req: AuthenticatedReque
       ...result,
     })
   } catch (error) {
+    if (error instanceof Stage4ReleaseReadinessError) {
+      return sendStage4NotReady(res, error.blockers)
+    }
     if (error instanceof Error) {
       if (error.message.includes('Plan must be approved before release')) {
         return res.status(403).json({ message: error.message })
+      }
+      if (error.message.includes('already released')) {
+        return res.status(409).json({ message: error.message })
       }
     }
     next(error)

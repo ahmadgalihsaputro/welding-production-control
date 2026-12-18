@@ -17,6 +17,7 @@ import {
   ShiftCapacity,
   DEFAULT_SHIFT_CAPACITY,
 } from './productionPlanningCore.js'
+import { isWorkingDate, type ProductionCalendar } from './productionCalendar.js'
 
 const MAX_DP_UNITS = 200
 const MAX_DP_SECONDS = 100000 // ~27 hours, safety boundary for laptop plant
@@ -86,14 +87,17 @@ export function buildKanbanUnits({
   qtyPerKanban,
   cycleTimeSeconds,
   deadline,
+  allowPartial = false,
 }: {
   partNumber: string
   customerCollectQty: number
-  qtyPerKanban: number
+  qtyPerKanban: number | null
   cycleTimeSeconds: number | null
   deadline: string | null
+  allowPartial?: boolean
 }): {
   units: KanbanUnit[]
+  unallocatedPcs: number
   masterDataIssues: string[]
   masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
 } {
@@ -107,21 +111,33 @@ export function buildKanbanUnits({
     issues.push('CYCLE_TIME_MISSING')
     return {
       units: [],
+      unallocatedPcs: customerCollectQty,
       masterDataIssues: issues,
       masterDataStatus: 'MASTER_DATA_MISSING',
     }
   }
 
+  if (typeof qtyPerKanban !== 'number' || !Number.isInteger(qtyPerKanban) || qtyPerKanban < 1) {
+    issues.push('PACKAGING_MISSING')
+    return {
+      units: [],
+      unallocatedPcs: customerCollectQty,
+      masterDataIssues: issues,
+      masterDataStatus: 'MASTER_DATA_MISSING',
+    }
+  }
+
+  const boxSize = qtyPerKanban
   const units: KanbanUnit[] = []
-  const fullKanban = Math.floor(customerCollectQty / qtyPerKanban)
-  const remainderPcs = customerCollectQty % qtyPerKanban
+  const fullKanban = Math.floor(customerCollectQty / boxSize)
+  const remainderPcs = allowPartial ? customerCollectQty % boxSize : 0
 
   for (let seq = 0; seq < fullKanban; seq++) {
-    const durationSeconds = qtyPerKanban * cycleTimeSeconds
+    const durationSeconds = boxSize * cycleTimeSeconds
     units.push({
       partNumber,
       sequence: seq,
-      pcs: qtyPerKanban,
+      pcs: boxSize,
       durationSeconds,
       durationMinutes: durationSeconds / 60,
       deadline,
@@ -144,6 +160,7 @@ export function buildKanbanUnits({
 
   return {
     units,
+    unallocatedPcs: customerCollectQty - units.reduce((sum, unit) => sum + unit.pcs, 0),
     masterDataIssues: issues,
     masterDataStatus: 'OK',
   }
@@ -399,7 +416,7 @@ export function allocateDayToShifts({
   const warnings: string[] = []
   const forcedOvertime = false
 
-  // Handle disabled shifts per §11.4
+  // Handle disabled shifts per A11.4
   if (!activeShift.s1Active && !activeShift.s2Active) {
     return {
       s1Units: [],
@@ -634,23 +651,15 @@ export function isDpInputSafe(units: KanbanUnit[]): boolean {
  * Returns { dayAllocations, warnings } where each day allocation
  * has units assigned and total minutes.
  */
-export function loadLevelingDays({
-  unitsByDate,
-  workdays,
-  holidays,
-}: {
+export function loadLevelingDays({ unitsByDate, ...calendar }: {
   unitsByDate: Map<string, KanbanUnit[]>
-  workdays: number[]
-  holidays: string[]
-}): {
+} & ProductionCalendar): {
   dayAllocations: Map<string, { units: KanbanUnit[]; totalMinutes: number }>
   warnings: string[]
 } {
   const warnings: string[] = []
-  const workdaySet = new Set(workdays)
-  const holidaySet = new Set(holidays)
-
   const sortedDates = Array.from(unitsByDate.keys()).sort()
+  const workingDates = sortedDates.filter((date) => isWorkingDate(date, calendar))
 
   // Initialize day allocations
   const dayAllocations = new Map<
@@ -682,7 +691,8 @@ export function loadLevelingDays({
     let maxMinutes = -1
     let minMinutes = Infinity
 
-    for (const [date, alloc] of dayAllocations) {
+    for (const date of workingDates) {
+      const alloc = dayAllocations.get(date)!
       if (alloc.totalMinutes > maxMinutes) {
         maxMinutes = alloc.totalMinutes
         maxDate = date
@@ -699,12 +709,7 @@ export function loadLevelingDays({
     // Try to move one unit from maxDate to minDate
     const maxAlloc = dayAllocations.get(maxDate)!
     const unitToMove = maxAlloc.units.find(
-      (u) =>
-        // Can move: deadline allows minDate
-        (u.deadline === null || u.deadline >= minDate) &&
-        // minDate is a working day
-        workdaySet.has(new Date(minDate).getUTCDay() === 0 ? 7 : new Date(minDate).getUTCDay()) &&
-        !holidaySet.has(minDate)
+      (u) => u.deadline === null || u.deadline >= minDate
     )
 
     if (unitToMove) {
@@ -723,7 +728,7 @@ export function loadLevelingDays({
   }
 
   // Check for LOAD_IMBALANCE warning
-  const minutesValues = Array.from(dayAllocations.values()).map((a) => a.totalMinutes)
+  const minutesValues = workingDates.map((date) => dayAllocations.get(date)!.totalMinutes)
   if (minutesValues.length > 1) {
     const maxM = Math.max(...minutesValues)
     const minM = Math.min(...minutesValues)

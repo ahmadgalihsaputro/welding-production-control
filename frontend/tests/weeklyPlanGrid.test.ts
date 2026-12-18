@@ -6,6 +6,10 @@ import {
   reconcileCollectDates,
   togglePageSelection,
   validateCollectPaste,
+  filterCollectRows,
+  fillBlankCollectCells,
+  nextCollectCell,
+  applyCollectPaste,
 } from '../src/lib/weeklyPlanGrid'
 
 describe('weekly plan grid helpers', () => {
@@ -60,5 +64,55 @@ describe('weekly plan grid helpers', () => {
       [...togglePageSelection(new Set(['part-a', 'part-b', 'part-c']), ['part-a', 'part-b'], false)].sort(),
       ['part-c'],
     )
+  })
+
+  it('filters 330 part numbers in 33 lines without losing hidden quantities', () => {
+    const rows = Array.from({ length: 330 }, (_, index) => ({
+      partNumber: `PN-${String(index).padStart(3, '0')}`,
+      line: `Line ${Math.floor(index / 10) + 1}`,
+      values: { '2026-12-18': index === 320 ? '12' : '' },
+    }))
+    assert.equal(filterCollectRows(rows, '', 'all', 'all').length, 330)
+    assert.deepEqual(filterCollectRows(rows, 'PN-320', 'all', 'filled').map((row) => row.partNumber), ['PN-320'])
+    assert.equal(filterCollectRows(rows, '', 'Line 33', 'all').length, 10)
+    assert.equal(rows[320].values['2026-12-18'], '12')
+  })
+
+  it('bulk zero fills only blanks of selected rows and leaves hidden rows untouched', () => {
+    const rows = [
+      { partNumber: 'A', values: { d1: '', d2: '10' } },
+      { partNumber: 'B', values: { d1: '', d2: '0' } },
+    ]
+    assert.deepEqual(fillBlankCollectCells(rows, new Set(['A']), ['d1', 'd2']), [
+      { partNumber: 'A', values: { d1: '0', d2: '10' } },
+      rows[1],
+    ])
+    assert.equal(rows[0].values.d1, '')
+  })
+
+  it('Enter advances across rows while Tab and Shift+Tab retain native focus order', () => {
+    assert.deepEqual(nextCollectCell('Enter', 0, 1, 330, 4), { row: 0, column: 2 })
+    assert.deepEqual(nextCollectCell('Enter', 0, 3, 330, 4), { row: 1, column: 0 })
+    assert.equal(nextCollectCell('Tab', 0, 1, 330, 4), null)
+    assert.equal(nextCollectCell('Tab', 1, 0, 330, 4, true), null)
+    assert.equal(nextCollectCell('Tab', 0, 0, 330, 4, true), null)
+    assert.equal(nextCollectCell('Enter', 329, 3, 330, 4), null)
+  })
+  it('bulk zero retains out-of-period values on selected rows', () => {
+    const rows = [{ partNumber: 'A', values: { d1: '', d2: '7', future: '8' } }]
+    assert.deepEqual(fillBlankCollectCells(rows, new Set(['A']), ['d1', 'd2']), [
+      { partNumber: 'A', values: { d1: '0', d2: '7', future: '8' } },
+    ])
+  })
+  it('paste across a page boundary edits source rows, not hidden filtered rows', () => {
+    const rows = Array.from({ length: 330 }, (_, index) => ({
+      partNumber: `PN-${index}`, values: { d1: '0', d2: '0' },
+    }))
+    const pasted = validateCollectPaste('10\t0\n20\t30', 39, 0, 41, 2)
+    const updated = applyCollectPaste(rows, [320, ...Array.from({ length: 39 }, (_, i) => i + 1), 329], ['d1', 'd2'], pasted)
+    assert.deepEqual(updated[39].values, { d1: '10', d2: '0' })
+    assert.deepEqual(updated[329].values, { d1: '20', d2: '30' })
+    assert.deepEqual(updated[320].values, { d1: '0', d2: '0' })
+    assert.equal(rows[329].values.d1, '0')
   })
 })

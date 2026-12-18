@@ -1,0 +1,1 @@
+SELECT "partNumber", "cycleTime", "type", "packaging" FROM "ProductionPart" WHERE "partNumber" IN ('5220AU50', '5220BA42', '75110B000P', '75110C000P', '75114W000P');

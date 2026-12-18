@@ -2,11 +2,14 @@
 // Guard DB test. WAJIB di-import paling awal lewat testServer -> testDbGuard.
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { startTestServer, type TestServer } from '../helpers/testServer.js'
+import { TEST_JWT_SECRET as JWT_SECRET } from '../helpers/testDbGuard.js'
+import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
+import { planningFixtures } from '../helpers/planningFixtures.js'
 
+const { PrismaClient } = await import('@prisma/client')
 const prisma = new PrismaClient()
 
 let server: TestServer
@@ -15,8 +18,9 @@ let leaderToken: string
 let adminId: string
 let leaderId: string
 
-const JWT_SECRET = process.env.JWT_SECRET!
-const PREFIX = 'HTTP4-'
+const scope = createFixtureScope('HTTP4')
+const PREFIX = scope.prefix
+const config = planningFixtures(prisma)
 const PERIOD_START = '2026-12-14'
 const PERIOD_END = '2026-12-15'
 
@@ -37,6 +41,19 @@ async function request(method: string, path: string, body?: unknown, token?: str
   return { status: res.status, data }
 }
 
+async function masterRequest(method: string, path: string, body?: unknown): Promise<ApiResult> {
+  const res = await fetch(`${server.baseUrl}/api/master${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { status: res.status, data }
+}
+
 async function createPlan(lines: Array<{ partNumber: string; customerCollectQty: number }>, periodEnd = PERIOD_END) {
   const { status, data } = await request(
     'POST',
@@ -45,6 +62,7 @@ async function createPlan(lines: Array<{ partNumber: string; customerCollectQty:
     adminToken,
   )
   assert.equal(status, 201, `plan create failed: ${JSON.stringify(data)}`)
+  scope.recordPlan(data.id)
   return data
 }
 
@@ -124,21 +142,16 @@ function assertPersistedRows(days: any[], calc: any) {
 
 describe('Stage 4 HTTP end-to-end persistence', () => {
   before(async () => {
-    server = await startTestServer()
+    server = await startTestServer({ simulateStage4BusinessApproval: true })
 
-    await prisma.weeklyProductionPlanDay.deleteMany()
-    await prisma.weeklyProductionPlanLine.deleteMany()
-    await prisma.weeklyProductionPlan.deleteMany()
-    await prisma.productionPart.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
-    await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
 
     const passwordHash = await bcrypt.hash('password123', 10)
     const admin = await prisma.user.create({
       data: {
-        employeeId: 'H4A001',
-        username: 'http4_admin',
+        employeeId: `${PREFIX}A001`,
+        username: `${PREFIX}admin`,
         name: 'HTTP4 Admin',
-        email: 'http4.admin@test.local',
+        email: `${PREFIX}admin@test.local`,
         password: passwordHash,
         role: 'admin',
         roleLabel: 'Administrator',
@@ -152,10 +165,10 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
 
     const leader = await prisma.user.create({
       data: {
-        employeeId: 'H4L001',
-        username: 'http4_leader',
+        employeeId: `${PREFIX}L001`,
+        username: `${PREFIX}leader`,
         name: 'HTTP4 Leader',
-        email: 'http4.leader@test.local',
+        email: `${PREFIX}leader@test.local`,
         password: passwordHash,
         role: 'leader',
         roleLabel: 'Leader',
@@ -182,25 +195,26 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
       ],
     })
 
-    await prisma.appSetting.upsert({
-      where: { key: 'production-calendar' },
-      update: { value: { workdays: [1, 2, 3, 4, 5, 6], holidays: [] } },
-      create: { key: 'production-calendar', value: { workdays: [1, 2, 3, 4, 5, 6], holidays: [] } },
-    })
+    await config.shifts()
+    await config.calendar({ workdays: [1, 2, 3, 4, 5], holidays: [] })
 
     adminToken = jwt.sign({ sub: admin.id }, JWT_SECRET, { expiresIn: '1h' })
     leaderToken = jwt.sign({ sub: leader.id }, JWT_SECRET, { expiresIn: '1h' })
   })
 
   after(async () => {
-    await prisma.weeklyProductionPlanDay.deleteMany()
-    await prisma.weeklyProductionPlanLine.deleteMany()
-    await prisma.weeklyProductionPlan.deleteMany()
-    await prisma.productionPart.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
-    await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
-    await prisma.user.deleteMany({ where: { id: { in: [adminId, leaderId] } } })
-    await prisma.$disconnect()
-    await server.close()
+    try {
+      await cleanupWeeklyPlans(prisma, scope)
+      await prisma.productionPart.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
+      await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
+      const ids = [adminId, leaderId].filter(Boolean)
+      if (ids.length) await prisma.user.deleteMany({ where: { id: { in: ids } } })
+    } finally {
+      try { await config.restore() } finally {
+        await prisma.$disconnect()
+        await server?.close()
+      }
+    }
   })
 
   test('1. calculate preview does not persist allocation', async () => {
@@ -219,6 +233,32 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
       assert.equal(day.plannedQtyPcs, null, 'preview must not write plannedQtyPcs')
       assert.equal(day.backlogPcs, 0)
     }
+  })
+
+  test('Master Data cycle-time updates feed the next calculation, not the old plan snapshot', async () => {
+    const plan = await createPlan([{ partNumber: `${PREFIX}OK`, customerCollectQty: 234 }])
+    assert.equal(plan.lines[0].cycleTimeSeconds, 60)
+
+    const update = await masterRequest('PATCH', `/cycle-time/${PREFIX}OK`, { secondsPerPiece: 62 })
+    assert.equal(update.status, 200, JSON.stringify(update.data))
+    assert.equal(update.data.secondsPerPiece, 62)
+
+    const masterData = await masterRequest('GET', '/cycle-time')
+    assert.equal(
+      masterData.data.find((part: any) => part.partNumber === `${PREFIX}OK`)?.secondsPerPiece,
+      62,
+    )
+    const detail = await request('GET', `/${plan.id}`, undefined, adminToken)
+    assert.equal(detail.status, 200)
+    assert.equal(detail.data.lines[0].cycleTimeSeconds, 62)
+
+    const calculation = await request('POST', `/${plan.id}/calculate`, undefined, adminToken)
+    assert.equal(calculation.status, 200, JSON.stringify(calculation.data))
+    assert.equal(calculation.data.plan.lines[0].cycleTimeSeconds, 62)
+    assert.ok(calculation.data.dailyAllocations.every((day: any) =>
+      day.lines.every((line: any) => line.cycleTimeSeconds === 62),
+    ))
+    assert.equal(calculation.data.weeklySummary.totalMinutes, 241.8)
   })
 
   test('2. calculate with persist=1 saves allocation', async () => {

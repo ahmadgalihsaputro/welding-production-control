@@ -15,11 +15,13 @@ import type {
 
 export async function listWeeklyPlans(params?: {
   status?: string
+  search?: string
   page?: number
   take?: number
 }): Promise<WeeklyPlanListResponse> {
   const search = new URLSearchParams()
   if (params?.status) search.set('status', params.status)
+  if (params?.search) search.set('search', params.search)
   if (params?.page) search.set('page', String(params.page))
   if (params?.take) search.set('take', String(params.take))
   return api.get<WeeklyPlanListResponse>(`/weekly-plan?${search.toString()}`)
@@ -42,6 +44,8 @@ export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput 
 }
 
 export interface WeeklyPlanCalculateOptions {
+  /** Include remainder PCS as partial Kanban units. */
+  allowPartialBoxes?: boolean
   /** Persist allocation after calculating (backend: ?persist=1). */
   persist?: boolean
   /** Allow overwriting an already persisted allocation (backend: ?persistOverwrite=1). */
@@ -57,6 +61,7 @@ export async function calculateWeeklyPlan(
   options: WeeklyPlanCalculateOptions = {},
 ): Promise<WeeklyPlanCalculateResponse> {
   const search = new URLSearchParams()
+  if (options.allowPartialBoxes) search.set('allowPartialBoxes', '1')
   if (options.persist) search.set('persist', '1')
   if (options.persistOverwrite) search.set('persistOverwrite', '1')
   const query = search.toString()

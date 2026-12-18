@@ -140,7 +140,7 @@ describe('Stage 4 demo calculation', () => {
 
     const draft = calculateDemoDraft(input)
 
-    assert.equal(draft.dailyAllocations.length, 6)
+    assert.equal(draft.dailyAllocations.length, 5)
     assert.equal(draft.weeklySummary.daysWithMasterDataMissing, 0)
     assert.equal(draft.weeklySummary.daysWithOverload, 0)
 

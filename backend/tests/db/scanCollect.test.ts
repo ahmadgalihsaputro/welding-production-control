@@ -1,18 +1,20 @@
 import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
+import { planningFixtures } from '../helpers/planningFixtures.js'
 
 
 const { prisma } = await import('../../src/lib/prisma.js')
 const { createProductionScanRequest } = await import('../../src/lib/scan.js')
 const { resolveCollectTargetShift } = await import('../../src/lib/collectShift.js')
 const { loadProductionCalendar } = await import('../../src/lib/productionCalendar.js')
-const { ensureActiveShifts } = await import('../helpers/shiftFixtures.js')
 type ScanActor = import('../../src/lib/scan.js').ScanActor
 type ScanPartType = import('../../src/lib/scanAccess.js').ScanPartType
 
-await ensureActiveShifts()
+const config = planningFixtures(prisma)
+before(() => config.shifts())
+after(() => config.restore())
 
 const QTY_PER_KANBAN = 20
 const SCAN_TIME = new Date('2026-11-30T03:00:00.000Z') // 10:00 Jakarta, Shift 1.

@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { backupConnectionArgs, isBackupDue } from '../../src/lib/backup.js'
+const { backupConnectionArgs, isBackupDue } = await import('../../src/lib/backup.js')
 
 const settings = { automatic: true, schedule: '02:00', retentionDays: 30 }
 

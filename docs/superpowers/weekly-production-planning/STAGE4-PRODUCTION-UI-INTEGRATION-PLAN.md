@@ -1,7 +1,7 @@
 # Stage 4 — Rencana Integrasi Production UI
 
-Tanggal: 2026-12-12 (desain), diperbarui 2026-12-15 (regresi akhir)
-Status: **FASE 1-7 SELESAI** (browser QA mock 181/181, unit frontend 252/252, unit backend 280/280, typecheck + build lulus). Implementasi hanya frontend; backend, schema, migration, `.env`, dan database tidak diubah. Commit lokal terakhir `e0d78c9` untuk Fase 3-5; perubahan Fase 6-7 belum di-commit, tanpa push. Demo tetap di port terpisah dengan guard
+Tanggal: 2026-12-12 (desain), diperbarui 2026-12-16 (integrasi approval/release)
+Status: **FASE 1-7 SELESAI + UI approval/release terintegrasi API backend** (browser QA mock 181/181, unit frontend 268/268, typecheck + build lulus). Implementasi hanya frontend; backend, schema, migration, `.env`, dan database tidak diubah. Perubahan integrasi 2026-12-16 belum di-commit, tanpa push. Demo tetap di port terpisah dengan guard
 `WPC_STAGE4_DEMO=1`.
 
 Dasar desain:
@@ -371,9 +371,11 @@ dengan API mock (diperbarui 2026-12-15), **M** = belum diverifikasi.
 ## 9. Status
 
 - **Fase 1–7 SELESAI** (Fase 1–5 2026-12-14, Fase 6–7 2026-12-15).
+- **UI approval/release terintegrasi API backend (2026-12-16)**: detail di
+  [STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md](./STAGE4-FRONTEND-APPROVAL-RELEASE-INTEGRATION.md).
 - Browser QA headless Edge + API mock: Fase 1–2 46/46, Fase 3 35/35, Fase 4
   31/31, Fase 5 27/27, Fase 6–7 42/42. Total 181/181 check lulus, 0 console error.
-- Frontend test 252/252 lulus; backend test 280/280 dan typecheck lulus;
+- Frontend test 268/268 lulus (termasuk 12 skenario regresi approval/release);
   typecheck + build frontend lulus.
 - Bug QA/audit ditemukan dan diperbaiki: `formatDateIndo()` gagal pada ISO datetime
   Prisma (`RangeError: Invalid time value`) sehingga list/detail crash; kini
@@ -384,7 +386,8 @@ dengan API mock (diperbarui 2026-12-15), **M** = belum diverifikasi.
   tanpa push. Backend/schema/migration/database/`.env` tidak disentuh.
 - Persistence UI disiapkan namun operasional ditahan
   (`STAGE4_PERSIST_ACTIVATED = false`); tidak ada request persist/overwrite/
-  approval/release dari UI.
+  approval/release dari UI. Handler approval/release siap terhubung API backend
+  asli dan aktif hanya saat gate dibuka.
 - Menunggu keputusan A-08, A-02, A-06, MD-01..05, CFG-01, CFG-02 tetap menjadi
   prasyarat GO operasional; implementasi UI boleh lanjut karena bersifat
   tampilan dan tidak mengaktifkan aksi operasional.

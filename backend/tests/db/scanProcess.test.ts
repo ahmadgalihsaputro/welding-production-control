@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 
-import { prisma } from '../../src/lib/prisma.js'
-import { defaultScanProcessDeps, processScanRequest } from '../../src/lib/scanProcess.js'
+const { prisma } = await import('../../src/lib/prisma.js')
+const { defaultScanProcessDeps, processScanRequest } = await import('../../src/lib/scanProcess.js')
 import type { ScanEvent } from '../../src/lib/scanEvents.js'
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
