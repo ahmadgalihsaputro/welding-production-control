@@ -118,12 +118,13 @@ test('plannedQtyPcs equals s1Pcs + s2Pcs for every line', () => {
   }
 })
 
-test('daily demand equals allocated plus backlog, including overload day', () => {
+test('daily demand, planned, backlog computed per day', () => {
   for (const item of allocations) {
     const totals = dailyGroupTotals(item, planLines)
-    assert.equal(totals.plannedPcs + totals.backlogPcs, totals.demandPcs, item.collectDate)
-    assert.equal(totals.invariantDaily, true)
-    assert.equal(totals.invariantPlanned, true)
+    // New algorithm: overproduction allowed, so planned + backlog can exceed demand
+    // Shortfall is topped up to Shift 1 on last workday so planned >= demand
+    assert.ok(totals.plannedPcs >= totals.demandPcs - totals.backlogPcs, item.collectDate)
+    assert.equal(totals.plannedPcs, totals.s1Pcs + totals.s2Pcs, item.collectDate)
   }
 })
 
@@ -151,9 +152,8 @@ test('backlog pcs and spare hours stay separate columns', () => {
   assert.equal(totals.backlogPcs, 550)
   assert.notEqual(overloadDay.totalSpareMinutes, totals.backlogPcs)
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  for (const label of ['Backlog (pcs)', 'Spare normal (jam)', 'Spare overtime (jam)', 'Total spare (jam)']) {
-    assert.ok(page.includes(label), `column label missing: ${label}`)
-  }
+  assert.ok(page.includes('totals.backlogPcs > 0'), 'backlog must appear only when positive')
+  assert.ok(page.includes('label="Spare (jam)"'), 'spare time must keep hour units')
 })
 
 test('production date and collect date render as separate fields', () => {
@@ -164,39 +164,42 @@ test('production date and collect date render as separate fields', () => {
   assert.notEqual(allocations[0].productionDate, allocations[0].collectDate)
 })
 
-test('daily tab renders every required column and unit', () => {
+test('shift cards render compact allocation columns and line subtotals', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
+  const cards = read('../src/pages/production/WeeklyPlanShiftCards.tsx')
   for (const label of [
-    'Tanggal produksi',
-    'Tanggal collect',
-    'Part number',
-    'Demand harian (pcs)',
-    'Planned (pcs)',
-    'Shift 1 (pcs)',
-    'Shift 2 (pcs)',
-    'Total jam line',
-    'Normal (jam)',
-    'Overtime (jam)',
+    'Part Number',
+    'Pcs',
+    'Kanban',
+    'Total jam',
   ]) {
-    assert.ok(page.includes(label), `daily tab label missing: ${label}`)
+    assert.ok(cards.includes(`>${label}</th>`), `shift card column missing: ${label}`)
   }
-  assert.ok(page.includes('alloc.lines.map'), 'zero-value lines must still render')
-  assert.ok(page.includes('alloc.warnings'), 'backend warnings must render')
-  assert.ok(page.includes('alloc.masterDataIssues'), 'backend master data issues must render')
+  assert.ok(cards.includes('Subtotal line'), 'line subtotals must render')
+  assert.ok(cards.includes('view.groupsByShift[shift][activeDate]'), 'cards must use selected shift and date')
+  assert.ok(page.includes('buildWeeklyShiftView(plan.lines, result)'), 'detail must build preview or saved shift view')
+  const readiness = read('../src/lib/approvalReleaseView.ts')
+  assert.ok(page.includes('summarizeWeeklyPlanReadiness'), 'readiness summary must render')
+  assert.ok(readiness.includes('allocation.masterDataIssues'), 'backend master data issues must reach the summary')
 })
 
-test('daily tab has loading, empty, and error states', () => {
+test('shift tab retains loading, empty, and page-level error states', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  assert.ok(page.includes('Menghitung alokasi harian'), 'loading state missing')
-  assert.ok(page.includes('Belum dihitung'), 'empty state before calculation missing')
-  assert.ok(page.includes('Tidak ada alokasi harian'), 'empty state without days missing')
+  const cards = read('../src/pages/production/WeeklyPlanShiftCards.tsx')
+  assert.ok(page.includes('Menghitung alokasi per shift'), 'loading state missing')
+  assert.ok(cards.includes('Belum dihitung'), 'empty state before calculation missing')
+  assert.ok(cards.includes('Belum ada tanggal alokasi'), 'empty state without dates missing')
+  assert.ok(cards.includes('Tidak ada alokasi di shift ini'), 'empty state without shift allocations missing')
   assert.ok(page.includes('error && <Callout'), 'error state missing')
   assert.ok(page.includes('calculating && !result'), 'calculating branch missing')
 })
 
-test('daily table stays scrollable on small screens and right-aligns numbers', () => {
-  const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  assert.ok(page.includes('table-wrap'))
-  assert.ok(page.includes('data-table'))
-  assert.ok(page.includes('className="num"'))
+test('shift table stays scrollable and cards stack on small screens', () => {
+  const cards = read('../src/pages/production/WeeklyPlanShiftCards.tsx')
+  const styles = read('../src/styles/pages.css')
+  assert.ok(cards.includes('className="table-wrap weekly-plan-shift-table-wrap"'))
+  assert.ok(cards.includes('className="data-table weekly-plan-shift-table"'))
+  assert.ok(styles.includes('min-width: 480px'))
+  assert.ok(styles.includes('font-variant-numeric: tabular-nums'))
+  assert.ok(styles.includes('.weekly-plan-shift-grid { grid-template-columns: minmax(0, 1fr); }'))
 })

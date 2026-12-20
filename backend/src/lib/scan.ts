@@ -241,14 +241,45 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
   const { partNumber, model, line, partType, qty, kanbanId, barcodePayload, legacySourcePayload, actor, now } = input
   const duplicateMessage = `Kanban ${partNumber} · ${model} sedang diproses atau sudah selesai dan tidak dapat discan ulang.`
 
-  const replay = async (): Promise<ScanResult<ProductionScanValue> | null> => {
+  const replay = async (
+    client: Pick<typeof prisma, 'kanbanScanEvent' | 'queueItem'> = prisma,
+  ): Promise<ScanResult<ProductionScanValue> | null> => {
     if (!input.idempotencyKey) return null
-    const existing = await prisma.kanbanScanEvent.findUnique({
+    const existing = await client.kanbanScanEvent.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
-      select: { id: true, queueItemId: true },
+      select: {
+        id: true,
+        queueItemId: true,
+        kanbanId: true,
+        partNumber: true,
+        line: true,
+        sourceShift: true,
+        targetShift: true,
+        targetDate: true,
+        outcome: true,
+      },
     })
-    if (!existing?.queueItemId) return null
-    const item = await prisma.queueItem.findUnique({ where: { id: existing.queueItemId } })
+    if (!existing) return null
+    if (!existing.queueItemId) {
+      return {
+        ok: true,
+        value: {
+          id: existing.id,
+          code: existing.kanbanId,
+          requestCode: existing.kanbanId,
+          partNumber: existing.partNumber,
+          type: partType,
+          line: existing.line ?? undefined,
+          planStatus: existing.outcome === 'accepted'
+            ? 'normal'
+            : existing.outcome as CollectPlanStatus,
+          sourceShift: existing.sourceShift,
+          targetShift: existing.targetShift,
+          collectDate: existing.targetDate.toISOString().slice(0, 10),
+        },
+      }
+    }
+    const item = await client.queueItem.findUnique({ where: { id: existing.queueItemId } })
     if (!item) return null
     return {
       ok: true,
@@ -279,11 +310,15 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
   const target = resolveCollectTargetShift(now, shifts, calendar)
   if (!target.ok) return { ok: false, status: target.status, message: target.message }
   const targetDate = new Date(`${target.targetDate}T00:00:00.000Z`)
+  const scheduleOwnsRobotGQueue =
+    process.env.STAGE4_OPERATIONS_ENABLED === 'true' && partType === 'Assy' && line === 'Robot G'
 
   try {
-    const queueItem = await prisma.$transaction(async (tx) => {
+    const scanResult = await prisma.$transaction(async (tx) => {
       // Serialize retries of one transaction id; different scans keep their own lock.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.idempotencyKey ?? kanbanId})::bigint)`
+      const replayedAfterLock = await replay(tx)
+      if (replayedAfterLock) return { replayed: replayedAfterLock }
       if (legacySourcePayload) {
         const [existingQueue, existingRequest, existingEvent, completedBoxes] = await Promise.all([
           tx.queueItem.findFirst({
@@ -399,31 +434,33 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
           idempotencyKey: input.idempotencyKey ?? null,
         },
       })
-      const created = await createCollectQueueItem(tx, {
-        request: {
-          partNumber,
-          model,
-          type: partType,
-          process: null,
-          sourceShift: target.sourceShift,
-          qty,
-          scannedAt: now,
-          code: scanCode,
-          barcodePayload,
-          kanbanId,
-          collectPlanId: activePlan?.id ?? null,
-          collectDate: targetDate,
-          planStatus,
-          scanEventId: event.id,
-        },
-        part: { line, process: '' },
-        targetShift: target.targetShift,
-        sourceBarcodePayload: legacySourcePayload,
-      })
-      await tx.kanbanScanEvent.update({
-        where: { id: event.id },
-        data: { queueItemId: created.id },
-      })
+      const created = scheduleOwnsRobotGQueue ? null : await createCollectQueueItem(tx, {
+          request: {
+            partNumber,
+            model,
+            type: partType,
+            process: null,
+            sourceShift: target.sourceShift,
+            qty,
+            scannedAt: now,
+            code: scanCode,
+            barcodePayload,
+            kanbanId,
+            collectPlanId: activePlan?.id ?? null,
+            collectDate: targetDate,
+            planStatus,
+            scanEventId: event.id,
+          },
+          part: { line, process: '' },
+          targetShift: target.targetShift,
+          sourceBarcodePayload: legacySourcePayload,
+        })
+      if (created) {
+        await tx.kanbanScanEvent.update({
+          where: { id: event.id },
+          data: { queueItemId: created.id },
+        })
+      }
       await tx.auditLog.create({
         data: {
           title: `Scan collect ${partType} · ${partNumber}`,
@@ -433,19 +470,20 @@ async function createCollectScan(input: CollectScanInput): Promise<ScanResult<Pr
           process: null,
         },
       })
-      return { created, scanCode }
+      return { replayed: null, created, scanCode, eventId: event.id, planStatus }
     })
+    if (scanResult.replayed) return scanResult.replayed
     return {
       ok: true,
       value: {
-        id: queueItem.created.id,
-        code: queueItem.scanCode,
-        requestCode: queueItem.scanCode,
+        id: scanResult.created?.id ?? scanResult.eventId,
+        code: scanResult.created ? scanResult.scanCode : kanbanId,
+        requestCode: scanResult.created ? scanResult.scanCode : kanbanId,
         partNumber,
         type: partType,
         line,
-        queueItemId: queueItem.created.id,
-        planStatus: queueItem.created.planStatus as CollectPlanStatus,
+        ...(scanResult.created ? { queueItemId: scanResult.created.id } : {}),
+        planStatus: scanResult.planStatus,
         sourceShift: target.sourceShift,
         targetShift: target.targetShift,
         collectDate: target.targetDate,

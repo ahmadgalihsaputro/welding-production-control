@@ -87,25 +87,37 @@ test('detail route is registered and list page links to it', () => {
   assert.ok(list.includes('/production/weekly-plan/${plan.id}'))
 })
 
-test('detail page has four tabs with calculation summary as a tab', () => {
+test('detail page keeps preview tabs and exposes history-aware navigation', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
+  const view = read('../src/lib/approvalReleaseView.ts')
+  const navigation = page + view
   for (const tab of [
     'Ringkasan Kalkulasi',
-    'Alokasi Harian',
-    'Alokasi Part & Shift',
-    'Data Tersimpan',
+    'Alokasi per Shift',
   ]) {
-    assert.ok(page.includes(tab), `tab missing: ${tab}`)
+    assert.ok(navigation.includes(tab), `tab missing: ${tab}`)
   }
+  assert.ok(!navigation.includes('Alokasi Harian'))
+  assert.ok(!navigation.includes('Alokasi Part & Shift'))
+  assert.ok(!navigation.includes("value: 'backlog'"))
+  assert.ok(page.includes('getWeeklyPlanDetailTabs'))
+  assert.ok(view.includes('Riwayat Alokasi'))
 })
 
-test('summary tab shows invariant checks, overload banner, and operationalReady callout', () => {
+test('summary separates production prerequisites from queue scheduling state', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  assert.ok(page.includes('line.plannedQtyPcs !== line.s1Pcs + line.s2Pcs'))
+  const view = read('../src/lib/approvalReleaseView.ts')
   assert.ok(page.includes('backlogPcs'))
   assert.ok(page.includes('operationalReady'))
   assert.ok(page.includes('daysWithOverload'))
-  assert.ok(page.includes('belum dapat dipakai sebagai rencana produksi resmi'))
+  assert.ok(page.includes('summarizeWeeklyPlanReadiness'))
+  assert.ok(page.includes('Prasyarat produksi perlu ditinjau'))
+  assert.ok(page.includes('getWeeklyPlanScheduleStatus'))
+  assert.ok(view.includes('Draft tersimpan'))
+  assert.ok(view.includes('Hasil hitung belum dikirim ke Antrean Assy'))
+  assert.ok(view.includes('Sudah dijadwalkan'))
+  assert.ok(!page.includes('Operasi Stage 4 masih terkunci'))
+  // Old invariant checks removed: overproduction allowed, planned + backlog can exceed demand
 })
 
 test('summary tab computes totals from dailyAllocations with labeled units', () => {

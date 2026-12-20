@@ -101,7 +101,7 @@ interface GroupedQueueItem {
   model: string
   line: string | null
   process: string | null
-  collectDate: string | null
+  targetDate: string | null
   sourceShift: ShiftNumber | null
   targetShift: ShiftNumber | null
   type: QueueType
@@ -186,12 +186,20 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     return item.line === userLine
   })
 
-  const visibleQueue = queue
+  const scheduledQueue = queue.filter((item) => item.scheduleState === 'scheduled')
+  const heldScheduleQueue = queue.filter((item) =>
+    item.scheduleState === 'past' || item.scheduleState === 'invalid',
+  )
+  const activeQueue = queue.filter((item) =>
+    item.scheduleState === undefined || item.scheduleState === null || item.scheduleState === 'active',
+  )
+  const visibleQueue = activeQueue
 
   const groupedQueue: GroupedQueueItem[] = (() => {
     const groups = new Map<string, GroupedQueueItem>()
     for (const item of visibleQueue) {
-      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.sourceShift ?? ''}|${item.targetShift ?? ''}|${item.collectDate ?? ''}`
+      const targetDate = item.productionDate ?? item.collectDate ?? null
+      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.sourceShift ?? ''}|${item.targetShift ?? ''}|${targetDate ?? ''}`
       if (!groups.has(key)) {
         groups.set(key, {
           key,
@@ -199,7 +207,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           model: item.model,
           line: item.line ?? null,
           process: item.process ?? null,
-          collectDate: item.collectDate ?? null,
+          targetDate,
           sourceShift: item.sourceShift ?? null,
           targetShift: item.targetShift ?? null,
           type: item.type,
@@ -224,7 +232,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     return Array.from(groups.values()).sort((a, b) => a.no - b.no)
   })()
 
-  const totalTaken = queue.reduce((sum, item) => sum + Math.max(item.taken - (item.printedQty ?? 0), 0), 0)
+  const totalTaken = activeQueue.reduce((sum, item) => sum + Math.max(item.taken - (item.printedQty ?? 0), 0), 0)
   const totalAvailableKanbans = groupedQueue.reduce((sum, group) => sum + group.availableKanbans, 0)
   const entries = audit
     .filter((entry) => {
@@ -339,7 +347,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
               <ListOrdered size={12} /> {isAdmin ? t('Akses penuh', 'Full access') : canOperateQueue ? t('Antrean operasional', 'Operational queue') : t('Mode pemantauan', 'Monitoring mode')}
             </span>
             <span className="page-meta__item">
-              <Clock3 size={12} /> {t('Update', 'Update')} {queue[0]?.time ?? '—'}
+              <Clock3 size={12} /> {t('Update', 'Update')} {activeQueue[0]?.time ?? '—'}
             </span>
           </>
         }
@@ -358,10 +366,42 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
 
       <div className="kpi-grid">
         <StatCard label={t('Antrian aktif', 'Active Queue')} value={String(groupedQueue.length)} suffix="group" icon={ListOrdered} tone="orange" note={t('Grup Part Number', 'Part Number groups')} />
-        <StatCard label={t('Total item', 'Total Items')} value={String(queue.length)} suffix="box" icon={PackageSearch} tone="sky" note={t('Total Queue Item', 'Total Queue Items')} />
+        <StatCard label={t('Total item', 'Total Items')} value={String(activeQueue.length)} suffix="box" icon={PackageSearch} tone="sky" note={t('Total Queue Item', 'Total Queue Items')} />
         <StatCard label={t('Kanban tersedia', 'Available Kanbans')} value={String(totalAvailableKanbans)} suffix="kanban" icon={Printer} tone="sky" note={t('Siap dicetak', 'Ready to print')} />
         <StatCard label={t('Total qty', 'Total Qty')} value={formatNumber(totalTaken)} suffix="pcs" icon={PackageSearch} tone="sky" note={t('Siap produksi', 'Ready for production')} />
       </div>
+
+      {(isAdmin || isLeader) && (scheduledQueue.length > 0 || heldScheduleQueue.length > 0) && (
+        <section className="card" aria-label={t('Jadwal antrean', 'Queue schedule')}>
+          <div className="section-head">
+            <div>
+              <h2 className="section-title">{t('Terjadwal', 'Scheduled')}</h2>
+              <p className="section-sub">{t('Belum tersedia untuk dicetak atau dijalankan.', 'Not available to print or run yet.')}</p>
+            </div>
+            <Badge tone="info">{scheduledQueue.length + heldScheduleQueue.length} {t('item', 'items')}</Badge>
+          </div>
+          <div className="stack">
+            {[...scheduledQueue, ...heldScheduleQueue].map((item) => {
+              const status = item.scheduleState === 'scheduled'
+                ? t('Terjadwal', 'Scheduled')
+                : item.scheduleState === 'past'
+                  ? t('Jadwal terlewat', 'Schedule passed')
+                  : t('Jadwal perlu ditinjau', 'Schedule needs review')
+              const tone = item.scheduleState === 'scheduled' ? 'info' : item.scheduleState === 'past' ? 'warning' : 'danger'
+              return (
+                <div className="glass-inset row row--wrap" key={item.id} style={{ justifyContent: 'space-between', padding: 12 }}>
+                  <span>
+                    <strong>{item.partNumber}</strong> · {item.line ?? userLine} · {item.taken} pcs
+                    {item.targetShift && ` · ${t('Shift', 'Shift')} ${item.targetShift}`}
+                    {` · ${item.productionDate ?? item.collectDate ?? '—'}`}
+                  </span>
+                  <Badge tone={tone}>{status}</Badge>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {canPrint && (
         <div className="row row--wrap" style={{ marginBottom: 16 }}>
@@ -429,7 +469,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           ? ` · ${t('Produksi Shift', 'Production Shift')} ${group.targetShift}`
                           : ` · ${t('Belum dialokasikan', 'Not allocated')}`}
                       {group.process && ` · ${group.process}`}
-                      {group.collectDate && ` · ${group.collectDate.slice(0, 10)}`}
+                       {group.targetDate && ` · ${group.targetDate.slice(0, 10)}`}
                     </span>
                   </div>
                 </div>
@@ -556,6 +596,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                 ? type === 'Sub Assy'
                   ? t('Belum ada box yang menunggu. Kanban Sub Assy masuk antrean langsung saat scan.', 'No boxes waiting yet. Sub Assy kanbans enter queue directly on scan.')
                   : t('Belum ada box yang menunggu. Kanban Assy masuk antrean langsung saat scan.', 'No boxes waiting yet. Assy kanbans enter the queue directly on scan.')
+                : activeQueue.length === 0
+                  ? t('Belum ada jadwal aktif. Periksa bagian Terjadwal.', 'No active schedule yet. Check Scheduled items.')
                 : t(`Tidak ada antrian Sub Assy untuk line proses ${processFilter}.`, `No Sub Assy queue for process line ${processFilter}.`)}
             </p>
           </div>

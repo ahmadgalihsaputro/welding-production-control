@@ -8,6 +8,7 @@ import { DataTable, type Column } from '../../components/ui/DataTable'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
+import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { describeApiError } from '../../lib/api'
 import { cancelWeeklyPlan, listWeeklyPlans, type WeeklyPlanListResponse, type WeeklyProductionPlan, type WeeklyPlanStatus } from '../../lib/weeklyPlanApi'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
@@ -24,12 +25,13 @@ const statusOptions = [
   { value: 'draft', label: 'Draft' },
   { value: 'approved', label: 'Disetujui' },
   { value: 'released', label: 'Released' },
-  { value: 'cancelled', label: 'History dibatalkan' },
+  { value: 'cancelled', label: 'Dibatalkan' },
 ]
 
 export function WeeklyPlanListPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { confirm } = useConfirmation()
   const isAdmin = user?.role === 'admin'
 
   const [plans, setPlans] = useState<WeeklyProductionPlan[]>([])
@@ -79,7 +81,14 @@ export function WeeklyPlanListPage() {
       setError('Hanya Admin yang boleh membatalkan rencana.')
       return
     }
-    if (!window.confirm(`Batalkan draft ${plan.planNumber}? Rencana tetap tersimpan di History.`)) return
+    const confirmed = await confirm({
+      title: 'Batalkan rencana',
+      message: `Batalkan draft ${plan.planNumber}? Rencana tetap tersimpan di History.`,
+      confirmLabel: 'Batalkan',
+      cancelLabel: 'Simpan rencana',
+      tone: 'danger',
+    })
+    if (!confirmed) return
 
     setCancelling(plan.id)
     setError('')
@@ -200,10 +209,10 @@ export function WeeklyPlanListPage() {
   ]
 
   return (
-    <div className="page weekly-plan-workspace">
+    <div className="page weekly-plan-workspace weekly-plan-workspace--list">
       <PageHeader
         eyebrow="Production Control"
-        title="Weekly Schedule"
+        title="Rencana Mingguan"
         subtitle="Rencana collect, alokasi, dan status produksi dalam satu daftar."
         meta={
           <>

@@ -7,6 +7,11 @@
   min-inline-size: 0;
 }
 
+.weekly-plan-workspace :focus-visible {
+  /* ponytail: 132px clears current wrapped topbar; measure offset if topbar grows. */
+  scroll-margin-block-start: 132px;
+}
+
 .weekly-plan-workspace .weekly-plan-panel {
   padding: clamp(16px, 2vw, 24px);
 }
@@ -28,6 +33,11 @@
   border-block-end-color: var(--accent-strong);
 }
 
+.weekly-plan-workspace .tab:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+}
+
 @media (forced-colors: active) {
   .weekly-plan-workspace .tab.is-active { border-block-end-color: Highlight; }
 }
@@ -38,20 +48,16 @@
   gap: 12px;
 }
 
+.weekly-plan-detail-panel {
+  min-inline-size: 0;
+}
+
 .weekly-plan-preview-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-}
-
-.weekly-plan-partial-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-soft);
-  font-size: 13px;
 }
 
 .weekly-plan-result-grid,
@@ -61,15 +67,173 @@
   gap: 14px;
 }
 
+.weekly-plan-shift-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.weekly-plan-shift-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-inline-size: 0;
+}
+
+.weekly-plan-shift-card {
+  min-inline-size: 0;
+  padding: 20px;
+}
+
+.weekly-plan-shift-empty {
+  min-block-size: 0;
+}
+
+.weekly-plan-shift-card__header h3 {
+  margin: 0;
+}
+
+.weekly-plan-shift-dates {
+  display: flex;
+  gap: 4px;
+  max-inline-size: 100%;
+  margin-block: 12px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline proximity;
+  border-block-end: 1px solid var(--glass-line);
+}
+
+.weekly-plan-shift-date {
+  position: relative;
+  flex: none;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+
+.weekly-plan-shift-date[aria-selected='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.weekly-plan-shift-date[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  border-block-end: 3px solid var(--accent-strong);
+}
+
+.weekly-plan-shift-search {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px;
+}
+
+.weekly-plan-shift-search label {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.weekly-plan-shift-search .input-wrap {
+  width: 100%;
+}
+
+.weekly-plan-shift-empty {
+  margin: 12px 0 0;
+  color: var(--text-soft);
+}
+
+.weekly-plan-shift-table-wrap {
+  max-inline-size: 100%;
+}
+
+.weekly-plan-shift-table-wrap:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.weekly-plan-shift-table th:first-child,
+.weekly-plan-shift-table td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+.weekly-plan-shift-card .weekly-plan-shift-table {
+  min-width: 480px;
+}
+
+.weekly-plan-shift-table th:not(:first-child),
+.weekly-plan-shift-table td {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-plan-shift-table .weekly-plan-shift-table__group th {
+  color: var(--text);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+}
+
+.weekly-plan-shift-table .weekly-plan-shift-table__group td {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
+.weekly-plan-shift-table .weekly-plan-shift-table__group td:first-of-type {
+  text-align: start;
+}
+
+.weekly-plan-user-skill > summary {
+  min-block-size: 44px;
+  cursor: pointer;
+}
+
 @media (max-width: 900px) {
   .weekly-plan-result-grid,
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weekly-plan-shift-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (forced-colors: active) {
+  .weekly-plan-shift-date[aria-selected='true']::after {
+    border-block-end-color: Highlight;
+  }
 }
 
 @media (max-width: 560px) {
   .weekly-plan-result-grid,
   .stat-grid { grid-template-columns: minmax(0, 1fr); }
   .weekly-plan-preview-actions { justify-content: flex-start; }
+  .weekly-plan-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .weekly-plan-overview .stat-card {
+    min-height: 0;
+    gap: 8px;
+    padding: 10px;
+  }
+  .weekly-plan-overview .stat-icon { display: none; }
+  .weekly-plan-overview .stat-label {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+  .weekly-plan-overview .stat-value {
+    font-size: clamp(16px, 5vw, 20px);
+    overflow-wrap: anywhere;
+  }
+  .weekly-plan-shift-card { padding: 16px; }
 }
 
 .weekly-plan-section-head,
@@ -126,6 +290,47 @@
   outline-offset: 2px;
 }
 
+.weekly-plan-picker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-block-end: 12px;
+}
+
+.weekly-plan-picker-toolbar .weekly-plan-picker-search {
+  flex: 1 1 220px;
+  min-inline-size: 0;
+}
+
+.weekly-plan-picker-toolbar .select-wrap {
+  flex: 1 1 170px;
+  min-inline-size: 0;
+}
+
+.weekly-plan-picker-toolbar .select {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.weekly-plan-picker-results {
+  max-inline-size: 100%;
+  max-block-size: min(55dvh, 32rem);
+  overflow: auto;
+}
+
+.weekly-plan-picker-results:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.weekly-plan-workspace--list .action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
 .weekly-plan-history {
   display: grid;
   gap: 0;
@@ -140,6 +345,62 @@
 }
 .weekly-plan-history dt { color: var(--muted); }
 .weekly-plan-history dd { margin: 0; }
+
+.weekly-plan-history-events {
+  margin-block-start: 24px;
+  border-block-start: 1px solid var(--glass-line);
+  padding-block-start: 16px;
+}
+
+.weekly-plan-history-events h3 {
+  margin: 0 0 12px;
+}
+
+.weekly-plan-history-list {
+  margin: 0;
+  padding-inline-start: 24px;
+}
+
+.weekly-plan-history-event + .weekly-plan-history-event {
+  margin-block-start: 12px;
+}
+
+.weekly-plan-history-event {
+  min-inline-size: 0;
+  padding: 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.weekly-plan-history-event__heading,
+.weekly-plan-history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.weekly-plan-history-event__meta,
+.weekly-plan-history-event__summary {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.weekly-plan-history-event__changes {
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+}
+
+.weekly-plan-history-event__changes li + li {
+  margin-block-start: 4px;
+}
+
+.weekly-plan-history-pagination {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-block-start: 16px;
+}
 
 .weekly-plan-qty-grid {
   max-inline-size: 100%;
@@ -197,6 +458,55 @@
 @media (max-width: 640px) {
   .weekly-plan-toolbar .select { max-inline-size: none; flex: 1 1 180px; }
   .weekly-plan-history > div { grid-template-columns: 1fr; gap: 4px; }
+}
+
+@media (max-width: 560px) {
+  .weekly-plan-workspace--list .data-table {
+    min-width: 0 !important;
+    table-layout: fixed;
+  }
+
+  .weekly-plan-workspace--list .data-table th:nth-child(2),
+  .weekly-plan-workspace--list .data-table td:nth-child(2),
+  .weekly-plan-workspace--list .data-table th:nth-child(3),
+  .weekly-plan-workspace--list .data-table td:nth-child(3),
+  .weekly-plan-workspace--list .data-table th:nth-child(4),
+  .weekly-plan-workspace--list .data-table td:nth-child(4),
+  .weekly-plan-workspace--list .data-table th:nth-child(5),
+  .weekly-plan-workspace--list .data-table td:nth-child(5),
+  .weekly-plan-workspace--list .data-table th:nth-child(6),
+  .weekly-plan-workspace--list .data-table td:nth-child(6) {
+    display: none;
+  }
+
+  .weekly-plan-workspace--list .data-table th:first-child,
+  .weekly-plan-workspace--list .data-table td:first-child {
+    width: 40%;
+  }
+
+  .weekly-plan-workspace--list .data-table th:nth-child(7),
+  .weekly-plan-workspace--list .data-table td:nth-child(7) {
+    width: 20%;
+  }
+
+  .weekly-plan-workspace--list .data-table th:nth-child(8),
+  .weekly-plan-workspace--list .data-table td:nth-child(8) {
+    width: 40%;
+  }
+
+  .weekly-plan-workspace--list .data-table td:first-child {
+    overflow-wrap: anywhere;
+  }
+
+  .weekly-plan-workspace--list .action-buttons {
+    gap: 2px;
+  }
+
+  .weekly-plan-workspace--list .action-buttons .btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 0;
+  }
 }
 
 /* ---------- Dashboard ---------- */

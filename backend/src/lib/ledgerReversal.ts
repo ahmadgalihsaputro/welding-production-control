@@ -30,6 +30,7 @@ interface PrintJobLike {
 export interface ReversalContext {
   queue?: QueueLike | null
   job?: PrintJobLike | null
+  scanEventTrace?: 'matched' | 'missing' | 'mismatch' | 'ambiguous'
 }
 
 export interface LedgerReversalClient {
@@ -47,6 +48,9 @@ export interface LedgerReversalClient {
   }
   queueItem: {
     findFirst(args: any): Promise<QueueLike | null>
+  }
+  kanbanScanEvent: {
+    findMany(args: any): Promise<Array<{ partNumber: string; qtyPcs: number; queueItemId: string | null }>>
   }
   queuePrintJob: {
     findUnique(args: any): Promise<PrintJobLike | null>
@@ -108,8 +112,26 @@ export function planLedgerReversal(
   if (entry.type === 'Collect Pickup') {
     const queue = context.queue
     if (!queue) {
+      if (context.scanEventTrace === 'matched') {
+        throw new LedgerReversalError(
+          'Pickup stok-only tercatat pada KanbanScanEvent, tetapi tanpa antrean. Reversal otomatis diblokir; rekonsiliasi manual wajib diotorisasi Admin.',
+          409,
+        )
+      }
+      if (context.scanEventTrace === 'mismatch') {
+        throw new LedgerReversalError(
+          'KanbanScanEvent tidak cocok dengan SCAN, Part Number, kuantitas, atau antrean. Lakukan rekonsiliasi manual yang diotorisasi Admin.',
+          409,
+        )
+      }
+      if (context.scanEventTrace === 'ambiguous') {
+        throw new LedgerReversalError(
+          'KanbanScanEvent untuk transaksi Collect Pickup ambigu. Lakukan rekonsiliasi manual yang diotorisasi Admin.',
+          409,
+        )
+      }
       throw new LedgerReversalError(
-        'Antrean terkait transaksi Collect Pickup tidak ditemukan. Lakukan rekonsiliasi manual.',
+        'Antrean dan KanbanScanEvent untuk transaksi Collect Pickup tidak ditemukan. Lakukan rekonsiliasi manual yang diotorisasi Admin.',
         409,
       )
     }
@@ -189,6 +211,24 @@ async function performLedgerReversal(
       ? await client.queueItem.findFirst({ where: { kanbanId } })
       : null
     context.queue = queue
+    if (!queue) {
+      const events = kanbanId
+        ? await client.kanbanScanEvent.findMany({
+            where: { kanbanId },
+            select: { partNumber: true, qtyPcs: true, queueItemId: true },
+          })
+        : []
+      context.scanEventTrace = events.length === 0
+        ? 'missing'
+        : events.length > 1
+          ? 'ambiguous'
+          : events[0].partNumber === entry.partNumber &&
+              events[0].qtyPcs === Math.abs(entry.qty) &&
+              entry.qty < 0 &&
+              events[0].queueItemId === null
+            ? 'matched'
+            : 'mismatch'
+    }
   } else if (entry.type === 'Store In') {
     const printJobId = referenceId(entry.reference, 'PRINT')
     const job = printJobId

@@ -1,6 +1,6 @@
 import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -9,15 +9,18 @@ import { StatCard } from '../../components/ui/StatCard'
 import { Tabs } from '../../components/ui/Tabs'
 import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
-import { describeApiError } from '../../lib/api'
-import { dailyGroupTotals, planDayDemand } from '../../lib/dailyAllocationView'
-import { backlogRows, partShiftTotals, shiftRows } from '../../lib/partShiftView'
-import { savedDayRows, savedPlanTotals } from '../../lib/savedPlanView'
+import { ApiError, describeApiError } from '../../lib/api'
+import { planDayDemand } from '../../lib/dailyAllocationView'
+import { backlogRows, buildWeeklyShiftView } from '../../lib/partShiftView'
+import { savedDayRows, savedPlanDayTotals, savedPlanTotals } from '../../lib/savedPlanView'
 import {
+  getWeeklyPlanDetailTabs,
   getOverloadInfo,
   getReleaseInfo,
   getApprovalReleaseDisabledReasons,
   hasOverload,
+  summarizeWeeklyPlanReadiness,
+  getWeeklyPlanScheduleStatus,
 } from '../../lib/approvalReleaseView'
 import {
   approveWeeklyPlan,
@@ -25,30 +28,33 @@ import {
   describeApprovalError,
   describePersistError,
   describeReleaseError,
+  describeScheduleError,
+  getWeeklyPlanEligibleOperators,
   getWeeklyPlan,
+  getWeeklyPlanHistory,
   releaseWeeklyPlanToQueue,
+  scheduleWeeklyPlanToQueue,
   type WeeklyPlanApprovalInput,
   type WeeklyPlanApprovalResponse,
   type WeeklyPlanCalculateResponse,
   type WeeklyPlanReleaseDetail,
   type WeeklyPlanReleaseInput,
   type WeeklyPlanReleaseResponse,
+  type WeeklyPlanScheduleInput,
+  type WeeklyPlanHistoryResponse,
+  type WeeklyPlanEligibleOperatorsResponse,
   type WeeklyProductionPlan,
 } from '../../lib/weeklyPlanApi'
+import {
+  formatWeeklyPlanHistoryChange,
+  formatWeeklyPlanHistorySummary,
+  formatWeeklyPlanHistoryTime,
+} from '../../lib/weeklyPlanHistoryView'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
+import { isWeeklyPlanUatGateEnabled } from '../../lib/weeklyPlanUatGate'
+import { runOneShotPreview } from '../../lib/weeklyPlanLib'
+import { WeeklyPlanShiftCards } from './WeeklyPlanShiftCards'
 import type { AllocationStatus, Tone } from '../../types'
-
-const TAB_ITEMS = [
-  { value: 'collect', label: 'Qty Collect' },
-  { value: 'ringkasan', label: 'Ringkasan Kalkulasi' },
-  { value: 'harian', label: 'Alokasi Harian' },
-  { value: 'part', label: 'Alokasi Part & Shift' },
-  { value: 'backlog', label: 'Backlog' },
-  { value: 'tersimpan', label: 'Data Tersimpan' },
-  { value: 'persetujuan', label: 'Persetujuan Overload' },
-  { value: 'rilis', label: 'Rilis Produksi' },
-  { value: 'history', label: 'History' },
-]
 
 const statusTone: Record<AllocationStatus, Tone> = {
   OK: 'success',
@@ -61,32 +67,30 @@ const statusTone: Record<AllocationStatus, Tone> = {
 const statusLabel: Record<AllocationStatus, string> = {
   OK: 'OK',
   MASTER_DATA_MISSING: 'Master Data Kurang',
-  KANBAN_FORCED_OVERTIME: 'Overtime Paksa Kanban',
+  KANBAN_FORCED_OVERTIME: 'Lembur wajib Kanban',
   OVERLOAD: 'Overload',
   NO_ACTIVE_SHIFT: 'Tanpa Shift Aktif',
 }
 
-// Activation gate for persistence. Stage 4 is NO-GO operasional: persist stays
-// closed until the production migration is applied and decisions A-02/A-06/A-08
-// are made. Never derived from operationalReady or cycle time completeness.
-const STAGE4_PERSIST_ACTIVATED = false
+const historyActionLabels: Record<string, string> = {
+  create: 'Rencana dibuat',
+  edit: 'Rencana diubah',
+  persist: 'Alokasi disimpan',
+  overwrite: 'Alokasi ditimpa',
+  approve: 'Rencana disetujui',
+  release: 'Rencana dirilis',
+  cancel: 'Rencana dibatalkan',
+}
 
-const PERSIST_LOCKED_REASON =
-  'Stage 4 belum diaktifkan untuk penyimpanan operasional (migrasi produksi dan keputusan A-02/A-06/A-08 masih pending).'
+// Keep Stage 4 operations closed until separately approved for activation.
+const STAGE4_PERSIST_ACTIVATED = isWeeklyPlanUatGateEnabled(import.meta.env.MODE, import.meta.env.VITE_WPC_UAT_STAGE4)
 
 function formatMinutesAsHours(minutes: number): string {
   return (minutes / 60).toFixed(2)
 }
 
-function InvariantRow({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <div className="cell-stack" style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-      <span className={ok ? 'mono' : 'mono strong'} style={{ color: ok ? 'var(--ok, #16a34a)' : 'var(--danger, #dc2626)' }}>
-        {ok ? '✓' : '✗'}
-      </span>
-      <span className="cell-sub">{label}</span>
-    </div>
-  )
+function isRobotGPilotPlan(plan: WeeklyProductionPlan | null): boolean {
+  return !!plan?.lines.length && plan.lines.every((line) => line.line === 'Robot G' && line.part?.type === 'Assy')
 }
 
 export function WeeklyPlanDetailPage() {
@@ -98,14 +102,31 @@ export function WeeklyPlanDetailPage() {
   const [plan, setPlan] = useState<WeeklyProductionPlan | null>(null)
   const [result, setResult] = useState<WeeklyPlanCalculateResponse | null>(null)
   const [activeTab, setActiveTab] = useState('ringkasan')
-  const [allowPartialBoxes, setAllowPartialBoxes] = useState(false)
   const [collectSearch, setCollectSearch] = useState('')
   const [collectPage, setCollectPage] = useState(1)
+  const [history, setHistory] = useState<WeeklyPlanHistoryResponse | null>(null)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyRetry, setHistoryRetry] = useState(0)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [eligibleOperators, setEligibleOperators] = useState<WeeklyPlanEligibleOperatorsResponse | null>(null)
+  const [eligibleOperatorsLoading, setEligibleOperatorsLoading] = useState(false)
+  const [eligibleOperatorsError, setEligibleOperatorsError] = useState('')
   const [loading, setLoading] = useState(true)
   const [calculating, setCalculating] = useState(false)
+  const calculationInFlightRef = useRef(false)
+  const eligibleOperatorsLoadedPlanRef = useRef<string | null>(null)
+  const eligibleOperatorsRequestRef = useRef<{
+    planId: string
+    promise: Promise<WeeklyPlanEligibleOperatorsResponse>
+  } | null>(null)
+  const activePlanIdRef = useRef(id)
+  activePlanIdRef.current = id
   const [persisting, setPersisting] = useState(false)
   const [approving, setApproving] = useState(false)
   const [releasing, setReleasing] = useState(false)
+  const [scheduling, setScheduling] = useState(false)
+  const [previewStale, setPreviewStale] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -131,22 +152,59 @@ export function WeeklyPlanDetailPage() {
     }
   }, [id])
 
+  const loadEligibleOperators = useCallback(async () => {
+    if (!id || !isAdmin || eligibleOperatorsLoadedPlanRef.current === id ||
+        eligibleOperatorsRequestRef.current?.planId === id) return
+    const planId = id
+    const promise = getWeeklyPlanEligibleOperators(planId)
+    const request = { planId, promise }
+    eligibleOperatorsRequestRef.current = request
+    setEligibleOperatorsLoading(true)
+    setEligibleOperatorsError('')
+    try {
+      const data = await promise
+      if (eligibleOperatorsRequestRef.current === request && activePlanIdRef.current === planId) {
+        setEligibleOperators(data)
+        eligibleOperatorsLoadedPlanRef.current = planId
+      }
+    } catch (operatorsError) {
+      if (eligibleOperatorsRequestRef.current === request && activePlanIdRef.current === planId) {
+        setEligibleOperatorsError(describeApiError(operatorsError, 'Gagal memuat User Skill.'))
+      }
+    } finally {
+      if (eligibleOperatorsRequestRef.current === request) {
+        eligibleOperatorsRequestRef.current = null
+        if (activePlanIdRef.current === planId) setEligibleOperatorsLoading(false)
+      }
+    }
+  }, [id, isAdmin])
+
   useEffect(() => {
     void loadPlan()
   }, [loadPlan])
+
+  useEffect(() => {
+    eligibleOperatorsLoadedPlanRef.current = null
+    eligibleOperatorsRequestRef.current = null
+    setEligibleOperators(null)
+    setEligibleOperatorsLoading(false)
+    setEligibleOperatorsError('')
+  }, [id])
 
   const handleCalculate = async () => {
     if (!id || !isAdmin) {
       setError('Hanya Admin yang boleh menjalankan kalkulasi.')
       return
     }
+    const request = runOneShotPreview(false, calculationInFlightRef, () => undefined, () => calculateWeeklyPlan(id))
+    if (!request) return
     setCalculating(true)
     setError('')
     setNotice('')
     try {
-      const response = await calculateWeeklyPlan(id, { allowPartialBoxes })
+      const response = await request
       setResult(response)
-      setNotice('Kalkulasi preview selesai. Hasil belum tersimpan ke database.')
+      setPreviewStale(false)
     } catch (calcError) {
       setError(describeApiError(calcError, 'Gagal menghitung alokasi produksi.'))
     } finally {
@@ -206,7 +264,7 @@ export function WeeklyPlanDetailPage() {
       const response = await approveWeeklyPlan(id, input)
       setApprovalResult(response)
       setApprovalReason('')
-      setNotice('Rencana disetujui. Status: approved.')
+      setNotice('Rencana disetujui.')
       await loadPlan()
     } catch (approvalError) {
       setError(describeApprovalError(approvalError))
@@ -244,12 +302,76 @@ export function WeeklyPlanDetailPage() {
       const response = await releaseWeeklyPlanToQueue(id, input)
       setReleaseResult(response)
       setReleaseReason('')
-      setNotice(`Rilis selesai. ${response.createdQueueItems} QueueItem dibuat.`)
+      setNotice('Rilis selesai.')
       await loadPlan()
     } catch (releaseError) {
       setError(describeReleaseError(releaseError))
     } finally {
       setReleasing(false)
+    }
+  }
+
+  const handleSchedule = async () => {
+    if (!id || !isAdmin) {
+      setError('Hanya Admin yang boleh menjadwalkan rencana.')
+      return
+    }
+    if (!STAGE4_PERSIST_ACTIVATED) return
+    if (!plan || plan.status !== 'draft' || !isRobotGPilotPlan(plan)) {
+      setError('Aksi ini hanya tersedia untuk draft Assy Robot G.')
+      return
+    }
+    if (!result?.operationalReady || !result.previewFingerprint || previewStale) {
+      if (previewStale || !result?.previewFingerprint) {
+        setError('Data produksi berubah. Hitung ulang sebelum menjadwalkan.')
+        return
+      }
+      setError('Prasyarat produksi belum terpenuhi untuk penjadwalan.')
+      return
+    }
+    if (releaseReason.trim().length < 5) {
+      setError('Alasan penjadwalan minimal 5 karakter.')
+      return
+    }
+    if (hasOverload(result) && approvalReason.trim().length < 10) {
+      setError('Alasan persetujuan overload minimal 10 karakter.')
+      return
+    }
+    const confirmed = await confirm({
+      title: 'Simpan dan jadwalkan ke Antrean Assy?',
+      message: 'Server akan menghitung ulang revisi preview, menyimpan snapshot, menyetujui, lalu menerbitkan unit teralokasi. Backlog tidak diterbitkan.',
+      confirmLabel: 'Simpan & jadwalkan',
+    })
+    if (!confirmed) return
+
+    setScheduling(true)
+    setError('')
+    setNotice('')
+    try {
+      const input: WeeklyPlanScheduleInput = {
+        expectedRevision: result.plan.revision,
+        previewFingerprint: result.previewFingerprint,
+        releaseReason: releaseReason.trim(),
+        releaseKey: `${id}:${result.plan.revision}`,
+        ...(approvalReason.trim() ? { approvalReason: approvalReason.trim() } : {}),
+      }
+      const response = await scheduleWeeklyPlanToQueue(id, input)
+      setReleaseResult(response)
+      setReleaseReason('')
+      setApprovalReason('')
+      setNotice('Jadwal diterbitkan ke Antrean Assy.')
+      await loadPlan()
+    } catch (scheduleError) {
+      if (scheduleError instanceof ApiError && scheduleError.status === 409 &&
+          scheduleError.details && typeof scheduleError.details === 'object') {
+        const code = Reflect.get(scheduleError.details, 'code')
+        if (code === 'WEEKLY_PLAN_PREVIEW_STALE' || code === 'WEEKLY_PLAN_REVISION_CONFLICT') {
+          setPreviewStale(true)
+        }
+      }
+      setError(describeScheduleError(scheduleError))
+    } finally {
+      setScheduling(false)
     }
   }
 
@@ -263,8 +385,6 @@ export function WeeklyPlanDetailPage() {
     let overtimeMinutes = 0
     let spareMinutes = 0
     let overloadMinutes = 0
-    let invariantPlanned = true
-    let invariantDaily = true
     for (const alloc of result.dailyAllocations) {
       const dayDemand = alloc.lines.reduce(
         (sum, line) => sum + planDayDemand(result.plan.lines, line.lineId, alloc.collectDate),
@@ -277,15 +397,34 @@ export function WeeklyPlanDetailPage() {
       overtimeMinutes += alloc.overtimeMinutes
       spareMinutes += alloc.totalSpareMinutes
       overloadMinutes += alloc.overloadMinutes
-      if (dayPlanned + dayBacklog !== dayDemand) invariantDaily = false
       for (const line of alloc.lines) {
         s1Pcs += line.s1Pcs
         s2Pcs += line.s2Pcs
-        if (line.plannedQtyPcs !== line.s1Pcs + line.s2Pcs) invariantPlanned = false
       }
     }
     for (const line of result.plan.lines) demandPcs += line.customerCollectQty
-    return { demandPcs, allocatedPcs, backlogPcs, s1Pcs, s2Pcs, overtimeMinutes, spareMinutes, overloadMinutes, invariantPlanned, invariantDaily }
+    return { demandPcs, allocatedPcs, backlogPcs, s1Pcs, s2Pcs, overtimeMinutes, spareMinutes, overloadMinutes }
+  }, [result])
+  const unallocatedRows = useMemo(() => {
+    if (!result) return []
+    return result.dailyAllocations.flatMap((allocation) => backlogRows(allocation, result.plan.lines))
+  }, [result])
+  const roundingRows = useMemo(() => {
+    if (!result) return []
+    return result.dailyAllocations.flatMap((allocation) =>
+      allocation.lines.flatMap((line) => {
+        const customerCollectQty = planDayDemand(result.plan.lines, line.lineId, allocation.collectDate)
+        if (customerCollectQty <= 0 || line.roundingPcs === 0) return []
+        return [{
+          key: `${allocation.collectDate}-${line.lineId}`,
+          collectDate: allocation.collectDate,
+          partNumber: line.partNumber,
+          customerCollectQty,
+          roundedTargetPcs: line.roundedTargetPcs,
+          roundingPcs: line.roundingPcs,
+        }]
+      }),
+    )
   }, [result])
 
   const period = plan
@@ -293,6 +432,13 @@ export function WeeklyPlanDetailPage() {
     : ''
   const released = plan?.status === 'approved' && plan.lines.some((line) =>
     line.days.some((day) => day.releaseKey || day.releasedAt))
+  const hasSavedAllocation = plan ? savedDayRows(plan.lines).length > 0 : false
+  const scheduleStatus = plan ? getWeeklyPlanScheduleStatus({
+    planStatus: plan.status,
+    hasPreview: result !== null,
+    hasSavedAllocation,
+    released,
+  }) : null
   const collectDates = plan
     ? [...new Set(plan.lines.flatMap((line) => line.days.map((day) => day.collectDate.slice(0, 10))))].sort()
     : []
@@ -300,6 +446,43 @@ export function WeeklyPlanDetailPage() {
     line.partNumber.toLowerCase().includes(collectSearch.trim().toLowerCase())
     || line.line.toLowerCase().includes(collectSearch.trim().toLowerCase())) ?? []
   const collectPages = Math.max(1, Math.ceil(collectLines.length / 40))
+  const readiness = result ? summarizeWeeklyPlanReadiness(result) : null
+  const isRobotGPilot = isRobotGPilotPlan(plan)
+  const stage4OperationsEnabled = STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true
+  const detailTabs = getWeeklyPlanDetailTabs(
+    stage4OperationsEnabled,
+    plan ? savedDayRows(plan.lines).length > 0 : false,
+  )
+  const visibleTab = detailTabs.some((tab) => tab.value === activeTab)
+    ? activeTab
+    : detailTabs[0]?.value ?? ''
+
+  useEffect(() => {
+    if (visibleTab && visibleTab !== activeTab) setActiveTab(visibleTab)
+  }, [activeTab, visibleTab])
+
+  useEffect(() => {
+    if (!id || !isAdmin || visibleTab !== 'history') return
+    let active = true
+    setHistory(null)
+    setHistoryError('')
+    setHistoryLoading(true)
+    getWeeklyPlanHistory(id, historyPage, 20)
+      .then((data) => {
+        if (active) setHistory(data)
+      })
+      .catch((historyLoadError) => {
+        if (active) setHistoryError(describeApiError(historyLoadError, 'Riwayat gagal dimuat.'))
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false)
+      })
+    return () => { active = false }
+  }, [historyPage, historyRetry, id, isAdmin, visibleTab])
+
+  useEffect(() => {
+    setHistoryPage(1)
+  }, [id])
 
   return (
     <div className="page weekly-plan-workspace">
@@ -327,14 +510,6 @@ export function WeeklyPlanDetailPage() {
         actions={
           isAdmin && plan?.status === 'draft' && (
             <div className="weekly-plan-preview-actions">
-              <label className="weekly-plan-partial-toggle">
-                <input
-                  type="checkbox"
-                  checked={allowPartialBoxes}
-                  onChange={(event) => setAllowPartialBoxes(event.target.checked)}
-                />
-                Izinkan partial box
-              </label>
               <Button
                 variant="primary"
                 leftIcon={<Calculator size={15} />}
@@ -348,42 +523,68 @@ export function WeeklyPlanDetailPage() {
         }
       />
 
+      {scheduleStatus && (
+        <Callout tone={scheduleStatus.tone} role="status" title={scheduleStatus.title}>
+          {scheduleStatus.message}
+        </Callout>
+      )}
       {error && <Callout tone="danger" title="Gagal">{error}</Callout>}
       {notice && <Callout tone="info" title="Info">{notice}</Callout>}
       {loading && !plan && <Callout tone="info">Memuat data rencana…</Callout>}
 
-      {result && !result.operationalReady && (() => {
-        const blockers = result.readinessBlockers ?? []
-        const hasMissingCt = blockers.some((b) => b.startsWith('CYCLE_TIME_MISSING:'))
-        const hasProvisionalCt = blockers.some((b) => b.startsWith('CYCLE_TIMES_PROVISIONAL'))
-        const hasShiftConfig = blockers.some((b) => b.startsWith('SHIFT_CONFIG_') || b.startsWith('NO_ACTIVE_SHIFT'))
-        const hasCalendarFallback = blockers.some((b) => b.startsWith('CALENDAR_SOURCE'))
-        const hasMasterData = hasMissingCt || result.weeklySummary.daysWithMasterDataMissing > 0
-        return (
-          <Callout tone="warning" title="Stage 4 belum siap operasional">
-            Hasil kalkulasi <strong>belum dapat dipakai sebagai rencana produksi resmi</strong>.
-            <div className="cell-stack" style={{ marginTop: 8 }}>
-              {hasMissingCt && <span className="cell-sub">Cycle time belum tersedia untuk sebagian part. Lengkapi di menu <a href="/master/cycle-time">Cycle Time &amp; Capacity</a>.</span>}
-              {hasProvisionalCt && <span className="cell-sub">Cycle time sudah terisi untuk part provisional, tetapi masih menunggu konfirmasi owner. Jangan isi ulang nilai; tunggu keputusan final.</span>}
-              {hasShiftConfig && <span className="cell-sub">Konfigurasi shift belum lengkap/valid (operatorCount/jam kerja/overtime). Lengkapi konfigurasi shift aktif.</span>}
-               {hasCalendarFallback && <span className="cell-sub">Kalender produksi masih fallback (belum tersimpan sebagai AppSetting production-calendar); kalkulasi ini hanya preview dan bukan jadwal operasional.</span>}
-              {hasMasterData && !hasMissingCt && <span className="cell-sub">Master data produksi belum lengkap untuk sebagian hari/part.</span>}
-              {!hasMissingCt && !hasProvisionalCt && !hasShiftConfig && !hasCalendarFallback && !hasMasterData && <span className="cell-sub">Ada blocker readiness lain. Lihat detail blocker pada respons kalkulasi.</span>}
-            </div>
-          </Callout>
-        )
-      })()}
-      {result && result.operationalReady && (
-        <Callout tone="success" title="Master data lengkap">
-          Semua hari memiliki master data lengkap. Keputusan bisnis A-02/A-06/A-08 masih
-          menunggu, jadi hasil tetap preview dan belum tersimpan.
+      {result && readiness && !readiness.productionReady && (
+        <Callout tone="warning" role="status" title="Prasyarat produksi perlu ditinjau">
+          <div className="cell-stack">
+            {readiness.masterDataIssues.map((issue) => <span className="cell-sub" key={issue}>{issue}</span>)}
+            {readiness.masterDataMissing && readiness.masterDataIssues.length === 0
+              && <span className="cell-sub">Master Data produksi belum lengkap untuk sebagian part.</span>}
+            {readiness.masterDataMissing && (
+              <span className="cell-sub">
+                Periksa{' '}
+                {readiness.cycleTimeMissing && <Link to="/master/cycle-time">Cycle Time</Link>}
+                {readiness.cycleTimeMissing && readiness.packagingMissing && ' dan '}
+                {readiness.packagingMissing && <Link to="/master/stock-policy">Packaging &amp; Policy</Link>}
+                {!readiness.cycleTimeMissing && !readiness.packagingMissing && (
+                  <>
+                    <Link to="/master/cycle-time">Cycle Time</Link> dan{' '}
+                    <Link to="/master/stock-policy">Packaging &amp; Policy</Link>
+                  </>
+                )}
+                .
+              </span>
+            )}
+            {readiness.shiftNeedsReview && (
+              <>
+                {readiness.shiftIssues.map((issue) => <span className="cell-sub" key={issue}>{issue}</span>)}
+                <span className="cell-sub">Periksa <Link to="/master/shifts">Master Data Shift</Link>.</span>
+              </>
+            )}
+            {readiness.calendarNeedsReview && (
+              <>
+                {readiness.calendarIssues.map((issue) => <span className="cell-sub" key={issue}>{issue}</span>)}
+                <span className="cell-sub">
+                  Periksa <Link to="/settings/production-calendar">Kalender Produksi</Link>.
+                </span>
+              </>
+            )}
+            {readiness.otherIssues && (
+              <span className="cell-sub">Prasyarat kalkulasi lain perlu ditinjau oleh Admin.</span>
+            )}
+          </div>
+        </Callout>
+      )}
+      {result && readiness?.productionReady && (
+        <Callout tone="success" title="Prasyarat produksi terpenuhi">
+          Cycle Time, packaging, kapasitas shift, dan kalender lolos pemeriksaan kalkulasi.
         </Callout>
       )}
       {result && result.weeklySummary.daysWithOverload > 0 && (
         <Callout tone="danger" title="Overload terdeteksi">
           <AlertTriangle size={13} /> {result.weeklySummary.daysWithOverload} hari melebihi kapasitas
-          ({formatMinutesAsHours(totals?.overloadMinutes ?? 0)} jam kelebihan). Backlog total{' '}
-          {formatNumber(totals?.backlogPcs ?? 0)} pcs.
+          ({formatMinutesAsHours(totals?.overloadMinutes ?? 0)} jam kelebihan).
+          {totals && totals.backlogPcs > 0 && (
+            <> Backlog total {formatNumber(totals.backlogPcs)} pcs.</>
+          )}
         </Callout>
       )}
 
@@ -394,9 +595,23 @@ export function WeeklyPlanDetailPage() {
           <StatCard label="Jumlah PN" value={formatNumber(new Set(plan.lines.map((line) => line.partNumber)).size)} icon={Activity} tone="purple" />
         </div>
       )}
-      <Tabs items={TAB_ITEMS} value={activeTab} onChange={setActiveTab} ariaLabel="Tab detail rencana" />
+      <Tabs
+        items={detailTabs}
+        value={visibleTab}
+        onChange={setActiveTab}
+        ariaLabel="Tab detail rencana"
+        idPrefix="weekly-plan-detail"
+        manualActivation
+      />
 
-      {activeTab === 'collect' && plan && (
+      <div
+        className="weekly-plan-detail-panel"
+        id="weekly-plan-detail-panel"
+        role="tabpanel"
+        aria-labelledby={`weekly-plan-detail-tab-${visibleTab}`}
+        tabIndex={0}
+      >
+      {visibleTab === 'collect' && plan && (
         <section className="card weekly-plan-panel">
           <div className="weekly-plan-section-head">
             <div>
@@ -436,7 +651,7 @@ export function WeeklyPlanDetailPage() {
         </section>
       )}
 
-      {activeTab === 'ringkasan' && (
+      {visibleTab === 'ringkasan' && (
         <section className="card" style={{ display: 'grid', gap: 16 }}>
           {!result && (
             <Callout tone="info" title="Belum dihitung">
@@ -449,367 +664,122 @@ export function WeeklyPlanDetailPage() {
               <div className="stat-grid">
                 <StatCard label="Total Demand (pcs)" value={formatNumber(totals.demandPcs)} icon={ClipboardList} tone="orange" />
                 <StatCard label="Teralokasi (pcs)" value={formatNumber(totals.allocatedPcs)} icon={Activity} tone="sky" />
-                <StatCard label="Backlog (pcs)" value={formatNumber(totals.backlogPcs)} icon={PackageX} tone={totals.backlogPcs > 0 ? 'red' : 'green'} />
+                {totals.backlogPcs > 0 && (
+                  <StatCard label="Backlog (pcs)" value={formatNumber(totals.backlogPcs)} icon={PackageX} tone="red" />
+                )}
                 <StatCard label="Shift 1 (pcs)" value={formatNumber(totals.s1Pcs)} icon={Clock} tone="orange" />
                 <StatCard label="Shift 2 (pcs)" value={formatNumber(totals.s2Pcs)} icon={Clock} tone="purple" />
                 <StatCard label="Full boxes" value={formatNumber(result.dailyAllocations.reduce((sum, day) => sum + day.lines.reduce((lineSum, line) => lineSum + line.fullKanbanCount, 0), 0))} icon={Layers} tone="sky" />
-                <StatCard label="Partial boxes" value={formatNumber(result.dailyAllocations.reduce((sum, day) => sum + day.lines.reduce((lineSum, line) => lineSum + line.partialKanbanCount, 0), 0))} icon={PackageX} tone="orange" />
                 <StatCard label="Overtime (jam)" value={formatMinutesAsHours(totals.overtimeMinutes)} icon={Clock} tone={totals.overtimeMinutes > 0 ? 'red' : 'green'} />
                 <StatCard label="Spare (jam)" value={formatMinutesAsHours(totals.spareMinutes)} icon={Clock} tone="green" />
                 <StatCard label="Overload (jam)" value={formatMinutesAsHours(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
               </div>
-
-              <div>
-                <h3 style={{ margin: '0 0 8px' }}>Validasi Invarian</h3>
-                <InvariantRow
-                  ok={totals.invariantPlanned}
-                  label="plannedQtyPcs = s1Pcs + s2Pcs untuk semua baris"
-                />
-                <InvariantRow
-                  ok={totals.invariantDaily}
-                  label="allocated + backlog = demand untuk semua hari"
-                />
-              </div>
-
-              <div>
-                <h3 style={{ margin: '0 0 8px' }}>Ringkasan Mingguan</h3>
-                <div className="cell-stack">
-                  <span className="cell-sub">
-                    Total durasi terpakai: {formatMinutesAsHours(result.weeklySummary.totalMinutes)} jam
-                  </span>
-                  <span className="cell-sub">
-                    Backlog: {formatNumber(result.weeklySummary.totalBacklogPcs)} pcs ({formatMinutesAsHours(result.weeklySummary.totalBacklogMinutes)} jam)
-                  </span>
-                  <span className="cell-sub">
-                    Hari overload: {result.weeklySummary.daysWithOverload} • hari master data kurang:{' '}
-                    {result.weeklySummary.daysWithMasterDataMissing} • hari overtime paksa kanban:{' '}
-                    {result.weeklySummary.daysWithForcedOvertime}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <h3 style={{ margin: '0 0 8px' }}>Per Line (Agregat Mingguan)</h3>
-                <div className="cell-stack">
-                  {result.plan.lines.map((line) => {
-                    const agg = result.dailyAllocations.reduce(
-                      (acc, alloc) => {
-                        const l = alloc.lines.find((x) => x.lineId === line.id)
-                        if (!l) return acc
-                        acc.planned += l.plannedQtyPcs
-                        acc.s1 += l.s1Pcs
-                        acc.s2 += l.s2Pcs
-                        acc.backlog += l.backlogPcs
-                        acc.totalMinutes += l.totalMinutes
-                        return acc
-                      },
-                      { planned: 0, s1: 0, s2: 0, backlog: 0, totalMinutes: 0 },
-                    )
-                    return (
-                      <div key={line.id} className="cell-stack" style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-                        <span className="cell-main mono strong">{line.partNumber}</span>
-                        <Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>
-                          {line.masterDataStatus === 'OK' ? 'Master data OK' : 'Master data kurang'}
-                        </Badge>
-                        <span className="cell-sub">
-                          durasi {formatMinutesAsHours(agg.totalMinutes)} jam • demand {formatNumber(line.customerCollectQty)} pcs • planned {formatNumber(agg.planned)} pcs
-                          (S1 {formatNumber(agg.s1)} + S2 {formatNumber(agg.s2)}) • backlog {formatNumber(agg.backlog)} pcs
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {activeTab === 'harian' && (
-        <section className="card" style={{ display: 'grid', gap: 16 }}>
-          {!result && !calculating && (
-            <Callout tone="info" title="Belum dihitung">
-              Jalankan kalkulasi preview terlebih dahulu di tab Ringkasan Kalkulasi.
-            </Callout>
-          )}
-          {calculating && !result && (
-            <Callout tone="info" title="Menghitung alokasi harian">
-              Kalkulasi preview sedang berjalan. Hasil belum tersimpan ke database.
-            </Callout>
-          )}
-          {result && result.dailyAllocations.length === 0 && (
-            <Callout tone="info" title="Tidak ada alokasi harian">
-              Tidak ada hari kerja pada periode rencana ini.
-            </Callout>
-          )}
-          {result && result.dailyAllocations.length > 0 && totals && (
-            <>
-              <div className="stat-grid">
-                <StatCard label="Total Demand (pcs)" value={formatNumber(totals.demandPcs)} icon={ClipboardList} tone="orange" />
-                <StatCard label="Teralokasi (pcs)" value={formatNumber(totals.allocatedPcs)} icon={Activity} tone="sky" />
-                <StatCard label="Backlog (pcs)" value={formatNumber(totals.backlogPcs)} icon={PackageX} tone={totals.backlogPcs > 0 ? 'red' : 'green'} />
-                <StatCard label="Overload (jam)" value={formatMinutesAsHours(totals.overloadMinutes)} icon={AlertTriangle} tone={totals.overloadMinutes > 0 ? 'red' : 'green'} />
-                <StatCard label="Spare (jam)" value={formatMinutesAsHours(totals.spareMinutes)} icon={Clock} tone="green" />
-              </div>
-
-              <span className="cell-sub">
-                Backlog adalah pcs yang tidak teralokasi. Spare adalah sisa kapasitas dalam jam.
-                Baris line tanpa alokasi tetap tampil dengan nilai 0.
-              </span>
-
-              {result.dailyAllocations.map((alloc) => {
-                const group = dailyGroupTotals(alloc, result.plan.lines)
-                return (
-                  <div key={`${alloc.productionDate}-${alloc.collectDate}`} style={{ display: 'grid', gap: 8 }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                      <Badge tone={statusTone[alloc.allocationStatus]}>{statusLabel[alloc.allocationStatus]}</Badge>
-                      <span className="cell-main">Tanggal produksi: {formatDateIndo(alloc.productionDate)}</span>
-                      <span className="cell-sub">Tanggal collect: {formatDateIndo(alloc.collectDate)}</span>
-                      <span className="cell-sub">Target shift: {alloc.targetShift ?? '—'}</span>
-                    </div>
-
-                    <div className="cell-sub" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                      <span>Normal (jam) <strong>{formatMinutesAsHours(alloc.normalMinutes)}</strong></span>
-                      <span>Overtime (jam) <strong>{formatMinutesAsHours(alloc.overtimeMinutes)}</strong></span>
-                      <span>Spare normal (jam) <strong>{formatMinutesAsHours(alloc.normalSpareMinutes)}</strong></span>
-                      <span>Spare overtime (jam) <strong>{formatMinutesAsHours(alloc.overtimeSpareMinutes)}</strong></span>
-                      <span>Total spare (jam) <strong>{formatMinutesAsHours(alloc.totalSpareMinutes)}</strong></span>
-                      <span>Overload (jam) <strong>{formatMinutesAsHours(alloc.overloadMinutes)}</strong></span>
-                      <span>Total durasi hari (jam) <strong>{formatMinutesAsHours(alloc.totalMinutes)}</strong></span>
-                    </div>
-
-                    <div className="cell-stack">
-                      <InvariantRow ok={group.invariantPlanned} label="plannedQtyPcs = S1 + S2 untuk semua baris hari ini" />
-                      <InvariantRow ok={group.invariantDaily} label="allocated + backlog = demand untuk hari ini" />
-                    </div>
-
-                    <div className="table-wrap">
-                      <table className="data-table table-compact">
-                        <thead>
-                          <tr>
-                            <th>Part number</th>
-                            <th className="num">Demand harian (pcs)</th>
-                            <th className="num">Planned (pcs)</th>
-                            <th className="num">Shift 1 (pcs)</th>
-                            <th className="num">Shift 2 (pcs)</th>
-                            <th className="num">Backlog (pcs)</th>
-                            <th className="num">Total jam line</th>
+              {roundingRows.length > 0 && (
+                <div className="weekly-plan-rounding" aria-labelledby="weekly-plan-rounding-heading">
+                  <h3 id="weekly-plan-rounding-heading">Selisih pembulatan per PN/tanggal</h3>
+                  <p className="cell-sub">Target box mengikuti Qty Collect dan packaging. Selisih ini hanya penyesuaian target per kemasan.</p>
+                  <div
+                    className="table-wrap"
+                    role="region"
+                    aria-label="Target dan selisih pembulatan per PN dan tanggal"
+                    tabIndex={0}
+                  >
+                    <table className="data-table table-compact">
+                      <caption>Selisih pembulatan Qty Collect</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Tanggal collect</th>
+                          <th scope="col">Part Number</th>
+                          <th scope="col" className="num">Qty Collect (pcs)</th>
+                          <th scope="col" className="num">Target box (pcs)</th>
+                          <th scope="col" className="num">Selisih pembulatan (pcs)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {roundingRows.map((row) => (
+                          <tr key={row.key}>
+                            <td>{formatDateIndo(row.collectDate)}</td>
+                            <th scope="row" className="mono">{row.partNumber}</th>
+                            <td className="num">{formatNumber(row.customerCollectQty)}</td>
+                            <td className="num">{row.roundedTargetPcs === null ? '—' : formatNumber(row.roundedTargetPcs)}</td>
+                            <td className="num">{row.roundingPcs === null ? '—' : `+${formatNumber(row.roundingPcs)}`}</td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {alloc.lines.map((line) => (
-                            <tr key={line.lineId}>
-                              <td>
-                                <span className="cell-main mono strong">{line.partNumber}</span>
-                                <span className="cell-sub mono">Cycle time {line.cycleTimeSeconds ?? '—'} detik</span>
-                              </td>
-                              <td className="num">{formatNumber(planDayDemand(result.plan.lines, line.lineId, alloc.collectDate))}</td>
-                              <td className="num">{formatNumber(line.plannedQtyPcs)}</td>
-                              <td className="num">{formatNumber(line.s1Pcs)}</td>
-                              <td className="num">{formatNumber(line.s2Pcs)}</td>
-                              <td className="num">{formatNumber(line.backlogPcs)}</td>
-                              <td className="num">{formatMinutesAsHours(line.totalMinutes)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr>
-                            <td><strong>Total hari</strong></td>
-                            <td className="num"><strong>{formatNumber(group.demandPcs)}</strong></td>
-                            <td className="num"><strong>{formatNumber(group.plannedPcs)}</strong></td>
-                            <td className="num"><strong>{formatNumber(group.s1Pcs)}</strong></td>
-                            <td className="num"><strong>{formatNumber(group.s2Pcs)}</strong></td>
-                            <td className="num"><strong>{formatNumber(group.backlogPcs)}</strong></td>
-                            <td className="num"><strong>{formatMinutesAsHours(alloc.totalMinutes)}</strong></td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-
-                    {alloc.warnings.length > 0 && (
-                      <Callout tone="warning" title="Peringatan hari">
-                        <ul style={{ margin: 0, paddingLeft: 18 }}>
-                          {alloc.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                        </ul>
-                      </Callout>
-                    )}
-                    {alloc.masterDataIssues.length > 0 && (
-                      <Callout tone="warning" title="Master data kurang">
-                        <ul style={{ margin: 0, paddingLeft: 18 }}>
-                          {alloc.masterDataIssues.map((issue) => <li key={issue}>{issue}</li>)}
-                        </ul>
-                      </Callout>
-                    )}
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )
-              })}
+                </div>
+              )}
             </>
           )}
         </section>
       )}
 
-      {activeTab === 'part' && (
-        <section className="card" style={{ display: 'grid', gap: 16 }}>
-          {!result && !calculating && (
-            <Callout tone="info" title="Belum dihitung">
-              Jalankan kalkulasi preview terlebih dahulu di tab Ringkasan Kalkulasi.
-            </Callout>
-          )}
+      {visibleTab === 'part' && plan && (
+        <div className="weekly-plan-shift-content">
           {calculating && !result && (
-            <Callout tone="info" title="Menghitung alokasi part & shift">
+            <Callout tone="info" title="Menghitung alokasi per shift">
               Kalkulasi preview sedang berjalan. Hasil belum tersimpan ke database.
             </Callout>
           )}
-          {result && result.dailyAllocations.length === 0 && (
-            <Callout tone="info" title="Tidak ada alokasi part & shift">
-              Tidak ada hari kerja pada periode rencana ini.
-            </Callout>
+          {(!calculating || result) && (
+            <WeeklyPlanShiftCards
+              view={buildWeeklyShiftView(plan.lines, result)}
+              showEligibleOperators={isAdmin}
+              eligibleOperators={eligibleOperators}
+              eligibleOperatorsLoading={eligibleOperatorsLoading}
+              eligibleOperatorsError={eligibleOperatorsError}
+              onLoadEligibleOperators={() => { void loadEligibleOperators() }}
+            />
           )}
-          {result && result.dailyAllocations.length > 0 && (() => {
-            const totalsPerShift = partShiftTotals(result.dailyAllocations)
-            const hasRows = result.dailyAllocations.some(
-              (alloc) =>
-                shiftRows(alloc, result.plan.lines).length > 0 ||
-                backlogRows(alloc, result.plan.lines).length > 0,
-            )
-            if (!hasRows) {
-              return (
-                <Callout tone="info" title="Tidak ada alokasi part & shift">
-                  Tidak ada unit yang teralokasi pada periode rencana ini.
-                </Callout>
-              )
-            }
-            return (
-              <>
-                <div className="stat-grid">
-                  <StatCard label="Shift 1 (pcs)" value={formatNumber(totalsPerShift.s1Pcs)} icon={Clock} tone="orange" />
-                  <StatCard label="Shift 2 (pcs)" value={formatNumber(totalsPerShift.s2Pcs)} icon={Clock} tone="purple" />
-                  <StatCard label="Backlog (pcs)" value={formatNumber(totalsPerShift.backlogPcs)} icon={PackageX} tone={totalsPerShift.backlogPcs > 0 ? 'red' : 'green'} />
+          {result && totals && totals.backlogPcs > 0 && (
+            <section className="card weekly-plan-unallocated">
+              <div className="weekly-plan-section-head">
+                <div>
+                  <h2>Belum teralokasi</h2>
                 </div>
-
-                <span className="cell-sub">
-                  <strong>Parsial</strong> = satu kanban berisi pcs lebih sedikit. Kanban tetap satu unit
-                  dan tidak dipecah antarshift (A-04).
-                  {totalsPerShift.partialUnits > 0 && <> Total unit parsial: {totalsPerShift.partialUnits}.</>}
-                </span>
-
-                {result.dailyAllocations.map((alloc) => {
-                  const rows = shiftRows(alloc, result.plan.lines)
-                  const backlog = backlogRows(alloc, result.plan.lines)
-                  const dayS1 = rows.filter((row) => row.shift === 1).reduce((sum, row) => sum + row.pcs, 0)
-                  const dayS2 = rows.filter((row) => row.shift === 2).reduce((sum, row) => sum + row.pcs, 0)
-                  const dayBacklog = backlog.reduce((sum, row) => sum + row.pcs, 0)
-                  return (
-                    <div key={`${alloc.productionDate}-${alloc.collectDate}-part`} style={{ display: 'grid', gap: 8 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                        <Badge tone={statusTone[alloc.allocationStatus]}>{statusLabel[alloc.allocationStatus]}</Badge>
-                        <span className="cell-main">Tanggal produksi: {formatDateIndo(alloc.productionDate)}</span>
-                        <span className="cell-sub">Tanggal collect: {formatDateIndo(alloc.collectDate)}</span>
-                        <span className="cell-sub">Target shift: {alloc.targetShift ?? '—'}</span>
-                        <span className="cell-sub">
-                          S1 {formatNumber(dayS1)} pcs • S2 {formatNumber(dayS2)} pcs • backlog {formatNumber(dayBacklog)} pcs
-                        </span>
-                      </div>
-
-                      {rows.length > 0 && (
-                        <div className="table-wrap" role="region" tabIndex={0} aria-label={`Alokasi part dan shift ${formatDateIndo(alloc.collectDate)}`}>
-                          <table className="data-table table-compact">
-                            <thead>
-                              <tr>
-                                <th>Part number</th>
-                                <th>Cycle time (detik/pcs)</th>
-                                <th>Shift tujuan</th>
-                                <th className="num">Pcs</th>
-                                <th className="num">Kanban</th>
-                                <th className="num">Total jam</th>
-                                <th className="num">Normal (jam)</th>
-                                <th className="num">Overtime (jam)</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {rows.map((row) => (
-                                <tr key={row.key}>
-                                  <td>
-                                    <span className="cell-main mono strong">{row.partNumber}</span>
-                                    <span className="cell-sub mono">Line {row.lineName ?? '—'}</span>
-                                    {row.masterDataStatus && row.masterDataStatus !== 'OK' && (
-                                      <Badge tone="warning">Master data kurang</Badge>
-                                    )}
-                                  </td>
-                                  <td className="num">{row.cycleTimeSeconds === null ? '—' : formatNumber(row.cycleTimeSeconds)}</td>
-                                  <td>
-                                    <Badge tone={row.shift === 1 ? 'orange' : 'sky'}>Shift {row.shift}</Badge>
-                                  </td>
-                                  <td className="num">{formatNumber(row.pcs)}</td>
-                                  <td className="num">
-                                    {formatNumber(row.unitCount)}
-                                    {row.partialCount > 0 && (
-                                      <span className="cell-sub">{formatNumber(row.partialCount)} parsial</span>
-                                    )}
-                                  </td>
-                                  <td className="num">{formatMinutesAsHours(row.totalMinutes)}</td>
-                                  <td className="num">{formatMinutesAsHours(row.normalMinutes)}</td>
-                                  <td className="num">{formatMinutesAsHours(row.overtimeMinutes)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-
-                      {alloc.warnings.length > 0 && (
-                        <Callout tone="warning" title="Peringatan hari">
-                          <ul style={{ margin: 0, paddingLeft: 18 }}>
-                            {alloc.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                          </ul>
-                        </Callout>
-                      )}
-                    </div>
-                  )
-                })}
-              </>
-            )
-          })()}
-        </section>
-      )}
-
-      {activeTab === 'backlog' && (
-        <section className="card weekly-plan-panel">
-          <h2>Backlog</h2>
-          <p className="cell-sub">Unit belum teralokasi tidak masuk antrean produksi. Hasil di bawah hanya preview.</p>
-          {!result && <Callout tone="info">Jalankan Hitung (Preview) untuk melihat backlog per part.</Callout>}
-          {result && (
-            <>
-              <div className="weekly-plan-result-grid">
-                <StatCard label="Backlog (pcs)" value={formatNumber(totals?.backlogPcs ?? 0)} icon={PackageX} tone={totals?.backlogPcs ? 'red' : 'green'} />
-                <StatCard label="Overload (jam)" value={formatMinutesAsHours(totals?.overloadMinutes ?? 0)} icon={AlertTriangle} tone={totals?.overloadMinutes ? 'red' : 'green'} />
+                <strong>{formatNumber(totals.backlogPcs)} pcs</strong>
               </div>
-              <div className="table-wrap" role="region" tabIndex={0} aria-label="Backlog per tanggal dan part">
+              <Callout tone="info" title="Dampak pembulatan packaging">
+                Unit yang tidak muat kapasitas menjadi backlog. Unit belum teralokasi tidak masuk
+                antrean produksi. Hasil di bawah hanya preview.
+              </Callout>
+              <div className="table-wrap" role="region" tabIndex={0} aria-label="Unit belum teralokasi per tanggal dan part">
                 <table className="data-table table-compact">
-                  <thead><tr><th scope="col">Tanggal collect</th><th scope="col">Part Number</th><th scope="col">Production Line</th><th scope="col" className="num">Pcs</th><th scope="col" className="num">Kanban</th><th scope="col" className="num">Total jam</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th scope="col">Tanggal collect</th>
+                      <th scope="col">Part Number</th>
+                      <th scope="col">Production Line</th>
+                      <th scope="col" className="num">Pcs</th>
+                      <th scope="col" className="num">Kanban</th>
+                      <th scope="col" className="num">Total jam</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {result.dailyAllocations.flatMap((alloc) => backlogRows(alloc, result.plan.lines).map((row) => (
-                      <tr key={`${alloc.collectDate}-${row.key}`}>
-                        <td>{formatDateIndo(alloc.collectDate)}</td><th scope="row" className="mono">{row.partNumber}</th>
-                        <td>{row.lineName ?? '—'}</td><td className="num">{formatNumber(row.pcs)}</td>
-                        <td className="num">{formatNumber(row.unitCount)}</td><td className="num">{formatMinutesAsHours(row.totalMinutes)}</td>
+                    {unallocatedRows.map((row) => (
+                      <tr key={`${row.collectDate}-${row.key}`}>
+                        <td>{formatDateIndo(row.collectDate)}</td>
+                        <th scope="row" className="mono">{row.partNumber}</th>
+                        <td>{row.lineName ?? '—'}</td>
+                        <td className="num">{formatNumber(row.pcs)}</td>
+                        <td className="num">{formatNumber(row.unitCount)}</td>
+                        <td className="num">{formatMinutesAsHours(row.totalMinutes)}</td>
                       </tr>
-                    )))}
-                    {!result.dailyAllocations.some((alloc) => backlogRows(alloc, result.plan.lines).length > 0) && (
-                      <tr><td colSpan={6}>Tidak ada backlog dalam preview.</td></tr>
-                    )}
+                    ))}
                   </tbody>
                 </table>
               </div>
-            </>
+            </section>
           )}
-        </section>
+        </div>
       )}
 
-      {activeTab === 'tersimpan' && (() => {
+      {visibleTab === 'tersimpan' && (() => {
         const savedRows = plan ? savedDayRows(plan.lines) : []
+        const savedDays = savedPlanDayTotals(savedRows)
         const savedTotals = savedPlanTotals(savedRows)
-        const persistDisabled = !STAGE4_PERSIST_ACTIVATED || !result || !isAdmin
+        const persistDisabled = !result || !isAdmin
         return (
           <section className="card" style={{ display: 'grid', gap: 16 }}>
             {loading && !plan && <Callout tone="info">Memuat data rencana…</Callout>}
@@ -828,43 +798,49 @@ export function WeeklyPlanDetailPage() {
 
                 {result && (
                   <Callout tone="info" title="Hasil kalkulasi adalah preview">
-                    Angka pada tab Ringkasan, Alokasi Harian, dan Alokasi Part &amp; Shift adalah
-                    preview dan belum tersimpan ke database. Tabel di bawah hanya berisi data yang
+                    Angka pada tab Ringkasan dan Alokasi per Shift adalah preview dan belum tersimpan
+                    ke database. Tabel di bawah hanya berisi data yang
                     benar-benar tersimpan di database.
                   </Callout>
                 )}
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                  <Button
-                    variant="primary"
-                    leftIcon={<Save size={15} />}
-                    loading={persisting}
-                    disabled={persistDisabled}
-                    title={persistDisabled ? PERSIST_LOCKED_REASON : undefined}
-                    onClick={() => void handlePersist(false)}
-                  >
-                    Simpan hasil kalkulasi
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    leftIcon={<RefreshCw size={15} />}
-                    loading={persisting}
-                    disabled={persistDisabled}
-                    title={
-                      persistDisabled
-                        ? PERSIST_LOCKED_REASON
-                        : savedRows.length === 0
-                          ? 'Belum ada alokasi tersimpan untuk ditimpa.'
-                          : undefined
-                    }
-                    onClick={() => void handlePersist(true)}
-                  >
-                    Timpa hasil tersimpan
-                  </Button>
-                  {persistDisabled && (
-                    <span className="cell-sub">{PERSIST_LOCKED_REASON}</span>
-                  )}
-                </div>
+                {stage4OperationsEnabled && !isRobotGPilot && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                    <Button
+                      variant="primary"
+                      leftIcon={<Save size={15} />}
+                      loading={persisting}
+                      disabled={persistDisabled}
+                      title={!result ? 'Hitung preview sebelum menyimpan.' : !isAdmin ? 'Hanya Admin yang boleh menyimpan.' : undefined}
+                      onClick={() => void handlePersist(false)}
+                    >
+                      Simpan hasil kalkulasi
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      leftIcon={<RefreshCw size={15} />}
+                      loading={persisting}
+                      disabled={persistDisabled || savedRows.length === 0}
+                      title={
+                        !result
+                          ? 'Hitung preview sebelum menimpa.'
+                          : !isAdmin
+                            ? 'Hanya Admin yang boleh menimpa.'
+                            : savedRows.length === 0
+                              ? 'Belum ada alokasi tersimpan untuk ditimpa.'
+                              : undefined
+                      }
+                      onClick={() => void handlePersist(true)}
+                    >
+                      Timpa hasil tersimpan
+                    </Button>
+                  </div>
+                )}
+                {isRobotGPilot && plan.status === 'draft' && (
+                  <Callout tone="info" title="Alokasi Robot G belum diterbitkan">
+                    Simpan snapshot, persetujuan, dan item antrean dilakukan bersama melalui aksi penjadwalan final.
+                  </Callout>
+                )}
 
                 {savedRows.length === 0 ? (
                   <Callout tone="info" title="Belum ada data tersimpan">
@@ -879,9 +855,39 @@ export function WeeklyPlanDetailPage() {
                       <StatCard label="Overload tersimpan (jam)" value={formatMinutesAsHours(savedTotals.overloadMinutes)} icon={AlertTriangle} tone={savedTotals.overloadMinutes > 0 ? 'red' : 'green'} />
                     </div>
 
+                    <div
+                      className="table-wrap"
+                      role="region"
+                      aria-labelledby="saved-plan-daily-total-caption"
+                      tabIndex={0}
+                    >
+                      <table className="data-table table-compact">
+                        <caption id="saved-plan-daily-total-caption">Jam total tersimpan per tanggal</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Tanggal produksi</th>
+                            <th scope="col">Tanggal collect</th>
+                            <th scope="col" className="num">S1 (jam/hari)</th>
+                            <th scope="col" className="num">S2 (jam/hari)</th>
+                            <th scope="col" className="num">Overload (jam/hari)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {savedDays.map((day) => (
+                            <tr key={day.collectDate}>
+                              <td>{day.productionDate ? formatDateIndo(day.productionDate) : '—'}</td>
+                              <td>{formatDateIndo(day.collectDate)}</td>
+                              <td className="num">{day.s1TotalMinutes === null ? '—' : formatMinutesAsHours(day.s1TotalMinutes)}</td>
+                              <td className="num">{day.s2TotalMinutes === null ? '—' : formatMinutesAsHours(day.s2TotalMinutes)}</td>
+                              <td className="num">{day.overloadMinutes === null ? '—' : formatMinutesAsHours(day.overloadMinutes)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
                     <span className="cell-sub">
-                      S1 dan S2 tampil sebagai total jam per shift sesuai data yang disimpan
-                      backend. Backlog tetap ditampilkan terpisah dari planned.
+                      Jam per PN berasal dari durasi snapshot. Rencana lama tanpa bukti durasi menampilkan —; backlog tetap terpisah.
                     </span>
 
                     <div className="table-wrap">
@@ -892,8 +898,13 @@ export function WeeklyPlanDetailPage() {
                             <th>Tanggal produksi</th>
                             <th>Tanggal collect</th>
                             <th className="num">Planned (pcs)</th>
-                            <th className="num">S1 (jam)</th>
-                            <th className="num">S2 (jam)</th>
+                            <th className="num">Target box (pcs)</th>
+                            <th className="num">Selisih pembulatan (pcs)</th>
+                            <th className="num">S1 (pcs tersimpan)</th>
+                            <th className="num">S2 (pcs tersimpan)</th>
+                            <th className="num">Unit parsial</th>
+                            <th className="num">S1 (jam/PN)</th>
+                            <th className="num">S2 (jam/PN)</th>
                             <th className="num">Backlog (pcs)</th>
                             <th>Status</th>
                             <th>Waktu simpan</th>
@@ -909,6 +920,15 @@ export function WeeklyPlanDetailPage() {
                               <td>{row.productionDate ? formatDateIndo(row.productionDate) : '—'}</td>
                               <td>{formatDateIndo(row.collectDate)}</td>
                               <td className="num">{formatNumber(row.plannedQtyPcs ?? 0)}</td>
+                              <td className="num">{row.roundedTargetPcs === null ? '—' : formatNumber(row.roundedTargetPcs)}</td>
+                              <td className="num">
+                                {row.roundingPcs === null
+                                  ? '—'
+                                  : `${row.roundingPcs > 0 ? '+' : ''}${formatNumber(row.roundingPcs)}`}
+                              </td>
+                              <td className="num">{row.s1Pcs === null ? '—' : formatNumber(row.s1Pcs)}</td>
+                              <td className="num">{row.s2Pcs === null ? '—' : formatNumber(row.s2Pcs)}</td>
+                              <td className="num">{row.partialUnits === null ? '—' : formatNumber(row.partialUnits)}</td>
                               <td className="num">{row.s1TotalMinutes === null ? '—' : formatMinutesAsHours(row.s1TotalMinutes)}</td>
                               <td className="num">{row.s2TotalMinutes === null ? '—' : formatMinutesAsHours(row.s2TotalMinutes)}</td>
                               <td className="num">{formatNumber(row.backlogPcs ?? 0)}</td>
@@ -934,22 +954,11 @@ export function WeeklyPlanDetailPage() {
         )
       })()}
 
-      {activeTab === 'persetujuan' && (
+      {visibleTab === 'persetujuan' && stage4OperationsEnabled && (
         <section className="card" style={{ display: 'grid', gap: 16 }}>
           {!result && (
             <Callout tone="info" title="Belum dihitung">
               Jalankan kalkulasi preview terlebih dahulu di tab Ringkasan Kalkulasi.
-            </Callout>
-          )}
-          {result && !result.operationalReady && (
-            <Callout tone="warning" title="Stage 4 belum siap operasional">
-              Hasil kalkulasi belum dapat disetujui karena master data atau konfigurasi belum lengkap.
-            </Callout>
-          )}
-          {result && result.operationalReady && (
-            <Callout tone="info" title="Master data lengkap">
-              Semua hari memiliki master data lengkap. Keputusan bisnis A-02/A-06/A-08 masih menunggu,
-              jadi persetujuan overload belum diaktifkan.
             </Callout>
           )}
           {hasOverload(result) && result && (
@@ -1007,7 +1016,7 @@ export function WeeklyPlanDetailPage() {
                       <td className="num">{formatNumber(detail.backlogPcs)}</td>
                       <td className="num">{formatMinutesAsHours(detail.overloadMinutes)}</td>
                       <td>
-                        <Badge tone="danger">{detail.allocationStatus}</Badge>
+                        <Badge tone="danger">{statusLabel[detail.allocationStatus as AllocationStatus] ?? detail.allocationStatus}</Badge>
                       </td>
                     </tr>
                   ))}
@@ -1015,13 +1024,13 @@ export function WeeklyPlanDetailPage() {
               </table>
             </div>
           )}
-          {isAdmin && result && result.operationalReady && (
+          {isAdmin && result && result.operationalReady && !isRobotGPilot && (
             <div style={{ display: 'grid', gap: 12, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
               <h4 style={{ margin: '0 0 8px' }}>Persetujuan Overload</h4>
               <div className="cell-stack">
-                <span className="cell-sub">
+                <label htmlFor="approvalReason" className="cell-sub">
                   Alasan persetujuan {hasOverload(result) ? '(wajib, minimal 10 karakter saat ada overload)' : '(opsional)'}
-                </span>
+                </label>
                 <textarea
                   id="approvalReason"
                   className="input"
@@ -1040,7 +1049,7 @@ export function WeeklyPlanDetailPage() {
                     onClick={handleApprove}
                     disabled={!STAGE4_PERSIST_ACTIVATED || approving || (hasOverload(result) && approvalReason.trim().length < 10)}
                     title={!STAGE4_PERSIST_ACTIVATED
-                      ? 'Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.'
+                      ? 'Operasi produksi belum dibuka oleh Admin sistem.'
                       : getApprovalReleaseDisabledReasons(result).join('\n')}
                   >
                     Setujui Overload
@@ -1053,6 +1062,11 @@ export function WeeklyPlanDetailPage() {
                 </div>
               </div>
             </div>
+          )}
+          {isAdmin && isRobotGPilot && plan?.status === 'draft' && result && (
+            <Callout tone="info" title="Persetujuan digabung dengan penjadwalan">
+              Untuk Assy Robot G, persetujuan dan penerbitan antrean terjadi bersama setelah Admin mengonfirmasi preview.
+            </Callout>
           )}
           {isAdmin && result && approvalResult && (
             <Callout tone="success" title="Persetujuan berhasil">
@@ -1073,7 +1087,7 @@ export function WeeklyPlanDetailPage() {
         </section>
       )}
 
-      {activeTab === 'rilis' && (
+      {visibleTab === 'rilis' && stage4OperationsEnabled && (
         <section className="card" style={{ display: 'grid', gap: 16 }}>
           {!result && (
             <Callout tone="info" title="Belum dihitung">
@@ -1112,20 +1126,13 @@ export function WeeklyPlanDetailPage() {
                 />
               </div>
               {!result.operationalReady && (
-                <Callout tone="warning" title="Belum ready untuk rilis">
-                  Stage 4 belum dinyatakan siap operasional. Lengkapi master data dan konfigurasi
-                  produksi terlebih dahulu.
+                <Callout tone="warning" title="Belum siap untuk rilis">
+                  Prasyarat produksi belum terpenuhi. Lihat ringkasan di atas.
                 </Callout>
               )}
               {result.operationalReady && plan?.status !== 'approved' && (
                 <Callout tone="warning" title="Belum disetujui">
                   Rencana harus berstatus approved sebelum dapat dirilis ke antrean produksi.
-                </Callout>
-              )}
-              {result.operationalReady && plan?.status === 'approved' && (
-                <Callout tone="info" title="Master data siap; rilis tetap terkunci">
-                  Rencana approved, tetapi Stage 4 belum diaktifkan. Rilis kuantitas = plannedQtyPcs per hari.
-                  Backlog tidak dimasukkan ke QueueItem.
                 </Callout>
               )}
               <h4 style={{ margin: '0 0 8px' }}>Pratinjau Rilis per Part & Tanggal</h4>
@@ -1137,10 +1144,10 @@ export function WeeklyPlanDetailPage() {
                         <th>Part Number</th>
                         <th>Collect Date</th>
                         <th>Production Date</th>
-                        <th>Target Shift</th>
-                        <th className="num">Planned Qty (pcs)</th>
+                        <th>Alokasi shift (pcs)</th>
+                        <th className="num">Rencana produksi (pcs)</th>
                         <th className="num">Backlog (pcs)</th>
-                        <th className="num">Kanban (qty/kanban: {plan?.lines[0]?.qtyPerKanban ?? '—'})</th>
+                        <th className="num">Kanban (packaging per PN)</th>
                         <th>Status</th>
                       </tr>
                     </thead>
@@ -1149,18 +1156,20 @@ export function WeeklyPlanDetailPage() {
                         alloc.lines.map((line, idx) => {
                           const dayPlanned = line.plannedQtyPcs
                           const dayBacklog = line.backlogPcs
-                          const qtyPerKanban = plan?.lines.find((pl) => pl.partNumber === line.partNumber)?.qtyPerKanban ?? 1
-                          const numKanbans = dayPlanned > 0 ? Math.ceil(dayPlanned / qtyPerKanban) : 0
+                          const qtyPerKanban = plan?.lines.find((pl) => pl.partNumber === line.partNumber)?.qtyPerKanban
+                          const numKanbans = qtyPerKanban && qtyPerKanban > 0
+                            ? Math.ceil(dayPlanned / qtyPerKanban)
+                            : null
                           return (
                             <tr key={`${alloc.collectDate}-${line.lineId}-${idx}`}>
                               <td>{line.partNumber}</td>
                               <td>{formatDateIndo(alloc.collectDate)}</td>
                               <td>{alloc.productionDate ? formatDateIndo(alloc.productionDate) : '—'}</td>
-                              <td className="num">{alloc.targetShift ?? '—'}</td>
+                              <td>S1 {formatNumber(line.s1Pcs)} • S2 {formatNumber(line.s2Pcs)}</td>
                               <td className="num">{formatNumber(dayPlanned)}</td>
                               <td className="num">{formatNumber(dayBacklog)}</td>
-                              <td className="num">{numKanbans}</td>
-                              <td><Badge tone={alloc.allocationStatus === 'OVERLOAD' ? 'danger' : alloc.allocationStatus === 'OK' ? 'success' : 'warning'}>{alloc.allocationStatus}</Badge></td>
+                              <td className="num">{numKanbans === null ? '—' : formatNumber(numKanbans)}</td>
+                              <td><Badge tone={statusTone[alloc.allocationStatus]}>{statusLabel[alloc.allocationStatus]}</Badge></td>
                             </tr>
                           )
                         })
@@ -1173,20 +1182,67 @@ export function WeeklyPlanDetailPage() {
                 <span className="cell-sub">
                   Total rilis: {formatNumber(releaseInfo.totalAllocated)} pcs ({releaseInfo.allocatedDays} hari)
                 </span>
-                <span className="cell-sub">
-                  Estimasi QueueItem: {result.dailyAllocations.flatMap((a) => a.lines).reduce((s, l) => s + Math.ceil(l.plannedQtyPcs / (plan?.lines.find((pl) => pl.partNumber === l.partNumber)?.qtyPerKanban ?? 1)), 0)}
-                </span>
                 <span className="cell-sub" style={{ color: 'var(--muted)' }}>
                   Backlog {formatNumber(releaseInfo.totalBacklog)} pcs tidak dirilis ke antrean.
                 </span>
               </div>
+              {isAdmin && isRobotGPilot && result.operationalReady && plan?.status === 'draft' && (
+                <div style={{ display: 'grid', gap: 12, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                  <h4 style={{ margin: '0 0 8px' }}>Konfirmasi jadwal Assy Robot G</h4>
+                  {hasOverload(result) && (
+                    <div className="cell-stack">
+                      <label htmlFor="approvalReason">Alasan persetujuan overload (wajib, minimal 10 karakter)</label>
+                      <textarea
+                        id="approvalReason"
+                        className="input"
+                        value={approvalReason}
+                        onChange={(event) => setApprovalReason(event.target.value)}
+                        rows={3}
+                        maxLength={500}
+                        disabled={scheduling || !STAGE4_PERSIST_ACTIVATED}
+                      />
+                    </div>
+                  )}
+                  <div className="cell-stack">
+                    <label htmlFor="releaseReason">Alasan penjadwalan (wajib, minimal 5 karakter)</label>
+                    <textarea
+                      id="releaseReason"
+                      className="input"
+                      value={releaseReason}
+                      onChange={(event) => setReleaseReason(event.target.value)}
+                      rows={3}
+                      maxLength={200}
+                      disabled={scheduling || !STAGE4_PERSIST_ACTIVATED}
+                    />
+                  </div>
+                  <Button
+                    variant="primary"
+                    leftIcon={<PlayCircle size={15} />}
+                    loading={scheduling}
+                    onClick={handleSchedule}
+                    disabled={
+                      !STAGE4_PERSIST_ACTIVATED ||
+                      scheduling ||
+                      !result.previewFingerprint ||
+                      previewStale ||
+                      releaseReason.trim().length < 5 ||
+                      (hasOverload(result) && approvalReason.trim().length < 10)
+                    }
+                    title={!STAGE4_PERSIST_ACTIVATED
+                      ? 'Penjadwalan belum dibuka.'
+                      : undefined}
+                  >
+                    Simpan &amp; Jadwalkan ke Antrean Assy
+                  </Button>
+                </div>
+              )}
               {isAdmin && result && result.operationalReady && plan?.status === 'approved' && (
                 <div style={{ display: 'grid', gap: 12, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
                   <h4 style={{ margin: '0 0 8px' }}>Rilis Produksi ke Antrean</h4>
                   <div className="cell-stack">
-                    <span className="cell-sub">
+                    <label htmlFor="releaseReason" className="cell-sub">
                       Alasan rilis (wajib, minimal 5 karakter)
-                    </span>
+                    </label>
                     <textarea
                       id="releaseReason"
                       className="input"
@@ -1205,7 +1261,7 @@ export function WeeklyPlanDetailPage() {
                         onClick={handleRelease}
                         disabled={!STAGE4_PERSIST_ACTIVATED || releasing || releaseReason.trim().length < 5}
                         title={!STAGE4_PERSIST_ACTIVATED
-                          ? 'Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.'
+                          ? 'Operasi produksi belum dibuka oleh Admin sistem.'
                           : getApprovalReleaseDisabledReasons(result).join('\n')}
                       >
                         Rilis Produksi
@@ -1223,7 +1279,7 @@ export function WeeklyPlanDetailPage() {
                 <Callout tone="success" title="Rilis berhasil">
                   <strong>Batch:</strong> {releaseResult.releaseBatch}{' '}
                   <strong>Hari dirilis:</strong> {releaseResult.releasedDays}{' '}
-                  <strong>QueueItem dibuat:</strong> {releaseResult.createdQueueItems}
+                  <strong>Item antrean dibuat:</strong> {releaseResult.createdQueueItems}
                   <br />
                   {releaseResult.details.length > 0 && (
                     <details style={{ marginTop: 8 }}>
@@ -1257,7 +1313,11 @@ export function WeeklyPlanDetailPage() {
                                       d.status === 'no-release-needed' ? 'neutral' : 'danger'
                                     }
                                   >
-                                    {d.status}
+                                    {d.status === 'success'
+                                      ? 'Berhasil'
+                                      : d.status === 'no-release-needed'
+                                        ? 'Tidak perlu dirilis'
+                                        : 'Tertahan oleh overload'}
                                   </Badge>
                                 </td>
                               </tr>
@@ -1280,7 +1340,7 @@ export function WeeklyPlanDetailPage() {
         </section>
       )}
 
-      {activeTab === 'history' && plan && (
+      {visibleTab === 'history' && plan && (
         <section className="card weekly-plan-panel">
           <h2>Riwayat rencana</h2>
           <dl className="weekly-plan-history">
@@ -1290,8 +1350,71 @@ export function WeeklyPlanDetailPage() {
             {released && <div><dt>Dirilis</dt><dd>{plan.lines.flatMap((line) => line.days).filter((day) => day.releasedAt).length} baris tanggal telah dirilis.</dd></div>}
             {plan.cancelledAt && <div><dt>Dibatalkan</dt><dd>{formatDateIndo(plan.cancelledAt)} oleh {plan.cancelledByName ?? '—'}{plan.cancelReason ? ` • ${plan.cancelReason}` : ''}</dd></div>}
           </dl>
+          {isAdmin && (
+            <div className="weekly-plan-history-events">
+              <h3>Perubahan per revisi</h3>
+              {historyLoading && <p>Memuat riwayat perubahan…</p>}
+              {historyError && (
+                <Callout tone="danger" role="alert" title="Riwayat gagal dimuat">
+                  {historyError}{' '}
+                  <Button size="sm" onClick={() => setHistoryRetry((retry) => retry + 1)}>Coba lagi</Button>
+                </Callout>
+              )}
+              {!historyLoading && !historyError && history && history.items.length === 0 && (
+                <p>Belum ada riwayat perubahan untuk rencana ini.</p>
+              )}
+              {!historyLoading && !historyError && history && history.items.length > 0 && (
+                <ol className="weekly-plan-history-list">
+                  {history.items.map((event) => (
+                    <li key={event.id} className="weekly-plan-history-event">
+                      <div className="weekly-plan-history-event__heading">
+                        <strong>{historyActionLabels[event.action] ?? event.action}</strong>
+                        <span>Revisi {event.revision}</span>
+                      </div>
+                      <p className="weekly-plan-history-event__meta">
+                        <time dateTime={event.occurredAt}>{formatWeeklyPlanHistoryTime(event.occurredAt)}</time>
+                        {' · '}{event.actorName || 'Pelaku tidak diketahui'}
+                      </p>
+                      {Object.keys(event.changes.summary).length > 0 && (
+                        <p className="weekly-plan-history-event__summary">
+                          {formatWeeklyPlanHistorySummary(event.changes.summary)}
+                        </p>
+                      )}
+                      {event.changes.fields.length > 0 && (
+                        <ul className="weekly-plan-history-event__changes">
+                          {event.changes.fields.map((change, index) => (
+                            <li key={`${change.field}-${index}`}>{formatWeeklyPlanHistoryChange(change)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {history && history.total > history.take && (
+                <nav className="weekly-plan-history-pagination" aria-label="Navigasi riwayat rencana">
+                  <Button
+                    size="sm"
+                    disabled={historyPage <= 1 || historyLoading}
+                    onClick={() => setHistoryPage((page) => Math.max(1, page - 1))}
+                  >
+                    Sebelumnya
+                  </Button>
+                  <span aria-live="polite">Halaman {history.page} dari {Math.ceil(history.total / history.take)}</span>
+                  <Button
+                    size="sm"
+                    disabled={historyPage >= Math.ceil(history.total / history.take) || historyLoading}
+                    onClick={() => setHistoryPage((page) => page + 1)}
+                  >
+                    Berikutnya
+                  </Button>
+                </nav>
+              )}
+            </div>
+          )}
         </section>
       )}
+      </div>
 
       {plan?.status === 'cancelled' && (
         <Callout tone="danger" title="Rencana dibatalkan">

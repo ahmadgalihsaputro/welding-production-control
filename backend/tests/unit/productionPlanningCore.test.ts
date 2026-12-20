@@ -4,6 +4,7 @@ import {
   computePlanAllocations,
   type PlanningLineInput,
 } from '../../src/lib/productionPlanningCore.js'
+import { distributeDays } from '../../src/lib/weeklyPlan.js'
 
 function line(
   id: string,
@@ -95,16 +96,113 @@ test('never invents a cycle time and never applies a 0.85 factor', () => {
 })
 
 describe('weekly shift and box rules', () => {
-  test('full boxes are default; partial boxes are produced only when enabled', () => {
-    const input = line('box', 'BOX-PART', 15, 10, 60)
-    const fullBox = computePlanAllocations([input]).dailyAllocations[0]
-    assert.equal(fullBox.lines[0].s1Pcs + fullBox.lines[0].s2Pcs, 10)
-    assert.equal(fullBox.lines[0].backlogPcs, 5)
+  test('mixed packaging 39/25/30 rounds each PN 8:7 target to whole boxes', () => {
+    const result = computePlanAllocations([
+      line('pn39', 'A-39', 39, 39, 60),
+      line('pn25', 'B-25', 50, 25, 60),
+      line('pn30', 'C-30', 30, 30, 60),
+    ]).dailyAllocations[0]
+    const s1 = result.s1Units.reduce((sum, unit) => sum + unit.pcs, 0)
+    const s2 = result.s2Units.reduce((sum, unit) => sum + unit.pcs, 0)
+    assert.equal(s1, 94)
+    assert.equal(s2, 25)
+    assert.equal(s1 + s2, 119)
+    assert.equal(result.lines.reduce((sum, row) => sum + row.backlogPcs, 0), 0)
+    for (const unit of [...result.s1Units, ...result.s2Units]) {
+      assert.equal(unit.pcs, { 'A-39': 39, 'B-25': 25, 'C-30': 30 }[unit.partNumber])
+      assert.equal(unit.isPartial, false)
+    }
+  })
+  test('five working days retain saved Qty Collect dates across the 8:7 shift split', () => {
+    const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
+    const days = distributeDays(117, dates, 39)
+    const part: PlanningLineInput = {
+      id: 'fixture-39', partNumber: 'FIXTURE-39', customerCollectQty: 117,
+      qtyPerKanban: 39, cycleTimeSeconds: 60,
+      days: days.map((day, index) => ({
+        id: `fixture-${index}`, lineId: 'fixture-39',
+        collectDate: day.collectDate, customerCollectQty: day.customerCollectQty,
+      })),
+    }
+    const result = computePlanAllocations([part])
+    assert.deepEqual(result.dailyAllocations.map((day) => day.lines[0].plannedQtyPcs), [39, 39, 39, 0, 0])
+    assert.equal(result.weeklySummary.totalBacklogPcs, 0)
+    const shiftPcs = result.dailyAllocations.reduce((sum, day) => {
+      sum[0] += day.lines[0].s1Pcs
+      sum[1] += day.lines[0].s2Pcs
+      return sum
+    }, [0, 0])
+    assert.deepEqual(shiftPcs, [117, 0])
+  })
+  test('multiple PNs keep independent Qty Collect targets per date', () => {
+    const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
+    const fixtures = [['A-39', 117, 39], ['B-25', 75, 25]] as const
+    const result = computePlanAllocations(fixtures.map(([pn, total, box]): PlanningLineInput => ({
+      id: pn,
+      partNumber: pn,
+      customerCollectQty: total,
+      qtyPerKanban: box,
+      cycleTimeSeconds: 60,
+      days: distributeDays(total, dates, box).map((day, index) => ({
+        id: `${pn}-${index}`,
+        lineId: pn,
+        collectDate: day.collectDate,
+        customerCollectQty: day.customerCollectQty,
+      })),
+    })))
+    assert.equal(result.dailyAllocations.length, 5)
+    const totals = new Map<string, number>()
+    for (const [dayIndex, day] of result.dailyAllocations.entries()) {
+      assert.equal(day.lines.length, 2)
+      for (const row of day.lines) {
+        totals.set(row.partNumber, (totals.get(row.partNumber) ?? 0) + row.plannedQtyPcs)
+        assert.equal(row.s1Pcs + row.s2Pcs + row.backlogPcs, row.plannedQtyPcs)
+        const expected = dayIndex < 3 ? (row.partNumber === 'A-39' ? 39 : 25) : 0
+        assert.equal(row.s1Pcs, expected, `${row.partNumber} on ${day.collectDate}`)
+        assert.equal(row.s2Pcs, 0, `${row.partNumber} on ${day.collectDate}`)
+      }
+    }
+    assert.deepEqual([...totals.entries()], [['A-39', 117], ['B-25', 75]])
+    assert.equal(result.weeklySummary.totalBacklogPcs, 0)
+  })
+  test('idle active S2 retains full spare capacity when 40 minutes fit in S1', () => {
+    const day = computePlanAllocations([line('spare', 'SPARE', 40, 40, 60)]).dailyAllocations[0]
+    assert.equal(day.s1Units.length, 1)
+    assert.equal(day.s2Units.length, 0)
+    assert.equal(day.s1Allocation?.normalSpareMinutes, 440)
+    assert.equal(day.s2Allocation?.normalSpareMinutes, 420)
+    assert.equal((day.s1Allocation?.normalSpareMinutes ?? 0) + (day.s2Allocation?.normalSpareMinutes ?? 0), 860)
+    assert.equal((day.s1Allocation?.totalSpareMinutes ?? 0) + (day.s2Allocation?.totalSpareMinutes ?? 0), 1210)
+  })
+  test('172 pcs with 78-pc boxes rounds 8:7, tops up Shift 1, and keeps capacity excess in backlog', () => {
+    const result = computePlanAllocations([line('exact', 'EXACT', 172, 78, 60)], {
+      shiftCapacity: {
+        s1: { normal: 78, overtime: 0, max: 78 },
+        s2: { normal: 78, overtime: 0, max: 78 },
+      },
+    })
+    const day = result.dailyAllocations[0]
+    const calculated = day.lines[0]
 
-    const partial = computePlanAllocations([input], { allowPartialBoxes: true }).dailyAllocations[0]
-    assert.equal(partial.lines[0].s1Pcs + partial.lines[0].s2Pcs, 15)
-    assert.equal(partial.lines[0].backlogPcs, 0)
-    assert.equal(partial.lines[0].partialKanbanCount, 1)
+    assert.equal(calculated.s1Pcs, 78)
+    assert.equal(calculated.s2Pcs, 78)
+    assert.equal(calculated.backlogPcs, 78)
+    assert.equal(calculated.plannedQtyPcs, calculated.s1Pcs + calculated.s2Pcs)
+    assert.equal(calculated.plannedQtyPcs + calculated.backlogPcs, 234)
+    assert.equal(result.weeklySummary.totalBacklogPcs, 78)
+    assert.equal(day.backlogUnits.length, 1)
+  })
+
+  test('full boxes are default; partial option never splits rounded box targets', () => {
+    const input = line('box', 'BOX-PART', 15, 10, 60)
+    for (const allowPartialBoxes of [false, true]) {
+      const day = computePlanAllocations([input], { allowPartialBoxes }).dailyAllocations[0]
+      assert.equal(day.lines[0].s1Pcs, 10)
+      assert.equal(day.lines[0].s2Pcs, 10)
+      assert.equal(day.lines[0].plannedQtyPcs, 20)
+      assert.equal(day.lines[0].backlogPcs, 0)
+      assert.equal(day.lines[0].partialKanbanCount, 0)
+    }
   })
 
   test('balances weekly PCS across shifts without splitting Kanban or moving demand dates', () => {
@@ -296,6 +394,229 @@ describe('Production Planning Core — regression: backlog (BUG 2)', () => {
   })
 })
 
+describe('Production Planning Core — weekly order / 8:7 shift / packaging boxes', () => {
+  const dates = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24']
+
+  function weeklyLine(
+    id: string,
+    partNumber: string,
+    qty: number,
+    qtyPerKanban: number,
+    dayQty?: number[],
+  ): PlanningLineInput {
+    const dailyQty = dayQty ?? distributeDays(qty, dates, qtyPerKanban).map((day) => day.customerCollectQty)
+    return {
+      id,
+      partNumber,
+      customerCollectQty: qty,
+      qtyPerKanban,
+      cycleTimeSeconds: 60,
+      days: dates.map((collectDate, index) => ({
+        id: `${id}-${index}`,
+        lineId: id,
+        collectDate,
+        customerCollectQty: dailyQty[index] ?? 0,
+      })),
+    }
+  }
+
+  test('75110C000P keeps Qty Collect target on each date and splits boxes 8:7', () => {
+    const result = computePlanAllocations([
+      weeklyLine('daily', '75110C000P', 250, 25, [75, 75, 50, 50]),
+    ])
+
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]),
+      [[50, 25], [50, 25], [25, 25], [25, 25]],
+    )
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => day.lines[0].plannedQtyPcs),
+      [75, 75, 50, 50],
+    )
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].roundedTargetPcs, day.lines[0].roundingPcs]),
+      [[75, 0], [75, 0], [50, 0], [50, 0]],
+    )
+    assert.equal(result.dailyAllocations.flatMap((day) => [...day.s1Units, ...day.s2Units]).length, 10)
+    assert.equal(result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].backlogPcs, 0), 0)
+  })
+
+  test('exposes rounded target separately from Qty Collect and capacity backlog', () => {
+    const full = computePlanAllocations([
+      weeklyLine('round-full', 'PN-ROUND-FULL', 114, 10, [114, 0, 0, 0]),
+    ]).dailyAllocations[0].lines[0]
+    assert.deepEqual(
+      [full.roundedTargetPcs, full.roundingPcs, full.plannedQtyPcs, full.backlogPcs],
+      [120, 6, 120, 0],
+    )
+
+    const limited = computePlanAllocations([
+      weeklyLine('round-limited', 'PN-ROUND-LIMITED', 114, 10, [114, 0, 0, 0]),
+    ], {
+      shiftCapacity: {
+        s1: { normal: 60, overtime: 0, max: 60 },
+        s2: { normal: 50, overtime: 0, max: 50 },
+      },
+    }).dailyAllocations[0].lines[0]
+    assert.deepEqual(
+      [limited.roundedTargetPcs, limited.roundingPcs, limited.plannedQtyPcs, limited.backlogPcs],
+      [120, 6, 110, 10],
+    )
+  })
+
+  test('per-date non-box demand rounds up once and keeps excess on that date', () => {
+    const result = computePlanAllocations([
+      weeklyLine('round', 'PN-ROUND', 30, 25, [30, 0, 0, 0]),
+    ])
+
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs, day.lines[0].backlogPcs]),
+      [[25, 25, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+    )
+  })
+
+  test('capacity shortage stays as backlog on its Qty Collect date', () => {
+    const result = computePlanAllocations([
+      weeklyLine('capacity', 'PN-CAPACITY', 250, 25, [75, 75, 50, 50]),
+    ], {
+      shiftCapacity: {
+        s1: { normal: 25, overtime: 0, max: 25 },
+        s2: { normal: 25, overtime: 0, max: 25 },
+      },
+    })
+
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].plannedQtyPcs, day.lines[0].backlogPcs]),
+      [[50, 25], [50, 25], [50, 0], [50, 0]],
+    )
+  })
+
+  test('non-working date demand stays unallocated instead of moving to a working date', () => {
+    const result = computePlanAllocations([
+      {
+        id: 'weekend',
+        partNumber: 'PN-WEEKEND',
+        customerCollectQty: 125,
+        qtyPerKanban: 25,
+        cycleTimeSeconds: 60,
+        days: [
+          { id: 'friday', lineId: 'weekend', collectDate: '2026-12-18', customerCollectQty: 50 },
+          { id: 'saturday', lineId: 'weekend', collectDate: '2026-12-19', customerCollectQty: 75 },
+        ],
+      },
+    ])
+
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].plannedQtyPcs, day.lines[0].backlogPcs]),
+      [[50, 0], [0, 75]],
+    )
+  })
+
+  test('example A: 1170 pcs / 4 dates follows saved Qty Collect without weekly overproduction', () => {
+    const result = computePlanAllocations([weeklyLine('a', 'PN-A', 1170, 39)])
+    assert.equal(result.dailyAllocations.length, 4)
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]),
+      [[156, 156], [156, 156], [156, 117], [156, 117]],
+    )
+    const planned = result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0)
+    assert.equal(planned, 1170)
+    assert.equal(result.weeklySummary.totalBacklogPcs, 0)
+  })
+
+  test('example B: 1365 pcs / 4 dates follows saved Qty Collect', () => {
+    const result = computePlanAllocations([weeklyLine('b', 'PN-B', 1365, 39)])
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]),
+      [[195, 156], [195, 156], [195, 156], [156, 156]],
+    )
+    const planned = result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0)
+    assert.equal(planned, 1365)
+  })
+
+  test('example C: 500 pcs / 4 dates rounds daily demand independently', () => {
+    const result = computePlanAllocations([weeklyLine('c', 'PN-C', 500, 39)])
+    assert.deepEqual(result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]), [
+      [78, 78], [78, 39], [78, 39], [78, 39],
+    ])
+    const planned = result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0)
+    assert.equal(planned, 507)
+    assert.equal(planned - 500, 7)
+  })
+
+  test('half-up 8:7 box split is applied to each saved date target', () => {
+    const result = computePlanAllocations([weeklyLine('half', 'PN-HALF', 60, 16)])
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]),
+      [[16, 0], [16, 0], [16, 0], [16, 0]],
+    )
+    assert.ok(result.dailyAllocations.flatMap((day) => [...day.s1Units, ...day.s2Units])
+      .every((unit) => !unit.isPartial && unit.pcs === 16))
+    assert.equal(result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0), 64)
+  })
+
+  test('single active shift receives every saved date target', () => {
+    const result = computePlanAllocations([weeklyLine('s1', 'PN-S1', 1170, 39)], {
+      activeShift: { s1Active: true, s2Active: false },
+    })
+    assert.deepEqual(
+      result.dailyAllocations.map((day) => [day.lines[0].s1Pcs, day.lines[0].s2Pcs]),
+      [[312, 0], [312, 0], [273, 0], [273, 0]],
+    )
+    assert.ok(result.dailyAllocations.every((day) => day.s2Allocation === null))
+    assert.equal(result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0), 1170)
+  })
+
+  test('multi-PN targets are calculated per PN, then summed per shift and day', () => {
+    const result = computePlanAllocations([
+      weeklyLine('a', 'PN-A', 1170, 39),
+      weeklyLine('c', 'PN-C', 500, 39),
+    ])
+    for (const [index, day] of result.dailyAllocations.entries()) {
+      const a = day.lines.find((line) => line.partNumber === 'PN-A')!
+      const c = day.lines.find((line) => line.partNumber === 'PN-C')!
+      assert.deepEqual([a.s1Pcs, a.s2Pcs], index < 2 ? [156, 156] : [156, 117])
+      assert.deepEqual([c.s1Pcs, c.s2Pcs], index === 0 ? [78, 78] : [78, 39])
+    }
+  })
+
+  test('no active shift keeps weekly demand in backlog without inventing production', () => {
+    const result = computePlanAllocations([weeklyLine('none', 'PN-NONE', 500, 39)], {
+      activeShift: { s1Active: false, s2Active: false },
+      shiftCapacity: { s1: { normal: 0, overtime: 0, max: 0 }, s2: { normal: 0, overtime: 0, max: 0 } },
+    })
+    assert.ok(result.dailyAllocations.every((day) => day.allocationStatus === 'NO_ACTIVE_SHIFT'))
+    assert.equal(result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0), 0)
+    assert.equal(result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].backlogPcs, 0), 500)
+  })
+
+  test('capacity shortage after target rounding becomes backlog, not lower demand', () => {
+    const result = computePlanAllocations([weeklyLine('cap', 'PN-CAP', 500, 39)], {
+      shiftCapacity: {
+        s1: { normal: 39, overtime: 0, max: 39 },
+        s2: { normal: 39, overtime: 0, max: 39 },
+      },
+    })
+    const planned = result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0)
+    const backlog = result.dailyAllocations.reduce((sum, day) => sum + day.lines[0].backlogPcs, 0)
+    assert.equal(planned + backlog, 507)
+    assert.ok(backlog > 0)
+    assert.ok(result.weeklySummary.daysWithOverload > 0)
+  })
+
+  test('partial-box option never splits saved date targets', () => {
+    const input = weeklyLine('partial', 'PN-PARTIAL', 15, 16)
+    for (const allowPartialBoxes of [false, true]) {
+      const days = computePlanAllocations([input], { allowPartialBoxes }).dailyAllocations
+      assert.equal(days.reduce((sum, day) => sum + day.lines[0].plannedQtyPcs, 0), 16)
+      assert.deepEqual(days.map((day) => day.lines[0].s1Pcs), [16, 0, 0, 0])
+      assert.ok(days.flatMap((day) => [...day.s1Units, ...day.s2Units]).every(
+        (unit) => !unit.isPartial && unit.pcs === 16,
+      ))
+    }
+  })
+})
+
 describe('Production Planning Core — regression: plannedQtyPcs (PQ-01 Opsi C) & line without units (PQ-02 Opsi A)', () => {
   test('PQ-01 C: plannedQtyPcs equals s1Pcs + s2Pcs on normal day (no backlog)', () => {
     const result = computePlanAllocations([line('l1', 'PART-A', 600, 10, 60)])
@@ -321,8 +642,7 @@ describe('Production Planning Core — regression: plannedQtyPcs (PQ-01 Opsi C) 
     assert.equal(day.lines[0].plannedQtyPcs + day.lines[0].backlogPcs, dailyDemand)
   })
 
-  test('PQ-01 C: uneven split — 602 pcs over 6 days (101, 101, 100, 100, 100, 100) conserved', () => {
-    // Manually create 6 working days with uneven split from splitEvenly(602, 6)
+  test('saved daily Qty Collect targets do not get averaged again', () => {
     const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']
     const dailyQty = [101, 101, 100, 100, 100, 100]
     const lineWithDays: PlanningLineInput = {
@@ -340,7 +660,7 @@ describe('Production Planning Core — regression: plannedQtyPcs (PQ-01 Opsi C) 
     }
     const result = computePlanAllocations([lineWithDays], { workdays: [1, 2, 3, 4, 5, 6], holidays: [] })
     const dailyPlanned = result.dailyAllocations.map((d) => d.lines[0].plannedQtyPcs)
-    assert.deepEqual(dailyPlanned.sort((a, b) => a - b), [100, 100, 100, 100, 101, 101])
+    assert.deepEqual(dailyPlanned, dailyQty)
     const sumPlanned = dailyPlanned.reduce((a, b) => a + b, 0)
     assert.equal(sumPlanned, 602)
     assert.equal(result.weeklySummary.totalBacklogPcs, 0)

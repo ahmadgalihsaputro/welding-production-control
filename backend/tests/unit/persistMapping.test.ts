@@ -10,11 +10,13 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildDayAllocationUpdate,
+  dailyAllocationCapacitySummary,
   resolveCapMinutes,
   SHIFT_CAPACITY_S1,
   SHIFT_CAPACITY_S2,
   type DailyAllocation,
 } from '../../src/services/productionPlanning.service.js'
+import { computePlanAllocations } from '../../src/lib/productionPlanningCore.js'
 import type { KanbanUnit } from '../../src/lib/kanbanAllocation.js'
 
 function mkUnit(partNumber: string, pcs: number, seconds: number): KanbanUnit {
@@ -152,6 +154,46 @@ describe('buildDayAllocationUpdate', () => {
       (d1.productionDate as Date).toISOString(),
       (d2.productionDate as Date).toISOString()
     )
+  })
+})
+
+describe('dailyAllocationCapacitySummary', () => {
+  test('unused active shift spare is reported without changing the populated target shift', () => {
+    const alloc = computePlanAllocations([{
+      id: 'spare-line', partNumber: 'SPARE', customerCollectQty: 40,
+      qtyPerKanban: 40, cycleTimeSeconds: 60,
+      days: [{ id: 'spare-day', lineId: 'spare-line', collectDate: '2026-12-14', customerCollectQty: 40 }],
+    }]).dailyAllocations[0]
+    assert.deepEqual(dailyAllocationCapacitySummary(alloc), {
+      targetShift: 1, normalMinutes: 40, overtimeMinutes: 0,
+      normalSpareMinutes: 860, overtimeSpareMinutes: 350, totalSpareMinutes: 1210,
+    })
+    assert.equal(buildDayAllocationUpdate(alloc, alloc.lines[0]).targetShift, 1)
+  })
+  test('dual shift reports combined minutes and spare capacity without a target shift', () => {
+    assert.deepEqual(dailyAllocationCapacitySummary(mkAlloc()), {
+      targetShift: null,
+      normalMinutes: 900,
+      overtimeMinutes: 100,
+      normalSpareMinutes: 0,
+      overtimeSpareMinutes: 250,
+      totalSpareMinutes: 250,
+    })
+  })
+
+  test('single shift keeps its target; no shift reports zero capacity', () => {
+    assert.equal(dailyAllocationCapacitySummary(mkAlloc({ s2Allocation: null })).targetShift, 1)
+    assert.equal(dailyAllocationCapacitySummary(mkAlloc({
+      s1Allocation: null,
+    })).targetShift, 2)
+    assert.equal(dailyAllocationCapacitySummary(mkAlloc({
+      s1Allocation: null,
+      s2Allocation: null,
+    })).targetShift, null)
+    assert.equal(dailyAllocationCapacitySummary(mkAlloc({
+      s1Allocation: null,
+      s2Allocation: null,
+    })).totalSpareMinutes, 0)
   })
 })
 

@@ -20,7 +20,11 @@ export function createFixtureScope(label: string) {
   }
 }
 
-type PlanDelegate = 'weeklyProductionPlanDay' | 'weeklyProductionPlanLine' | 'weeklyProductionPlan'
+type PlanDelegate =
+  | 'weeklyProductionPlanDay'
+  | 'weeklyProductionPlanLine'
+  | 'weeklyProductionPlan'
+  | 'weeklyPlanReleaseSlot'
 type Planner = {
   [Model in PlanDelegate]: {
     deleteMany(args: NonNullable<Parameters<PrismaClient[Model]['deleteMany']>[0]>): PromiseLike<unknown>
@@ -30,6 +34,9 @@ type Planner = {
 export async function cleanupWeeklyPlans(prisma: Planner, scope: ReturnType<typeof createFixtureScope>) {
   const ids = scope.planIds()
   if (!ids.length) return
+  await prisma.weeklyPlanReleaseSlot.deleteMany({
+    where: { planDay: { line: { planId: { in: ids } } } },
+  })
   await prisma.weeklyProductionPlanDay.deleteMany({ where: { line: { planId: { in: ids } } } })
   await prisma.weeklyProductionPlanLine.deleteMany({ where: { planId: { in: ids } } })
   // Successor revisions have an FK to the revision they replaced.

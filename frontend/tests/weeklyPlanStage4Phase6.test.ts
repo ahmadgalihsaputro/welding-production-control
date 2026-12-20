@@ -5,7 +5,11 @@ import {
   getOverloadInfo,
   getReleaseInfo,
   getApprovalReleaseDisabledReasons,
+  getWeeklyPlanDetailTabs,
+  describeAllocationWarning,
   hasOverload,
+  isReadinessWarning,
+  summarizeWeeklyPlanReadiness,
 } from '../src/lib/approvalReleaseView'
 import type { WeeklyPlanCalculateResponse } from '../src/types'
 
@@ -247,12 +251,15 @@ test('getReleaseInfo ignores plan lines without a matching collect date', () => 
   assert.strictEqual(info.allocatedDays, 0)
 })
 
-test('getApprovalReleaseDisabledReasons returns reasons when not operationally ready', () => {
-  const response = minimalResponse({ operationalReady: false })
+test('getApprovalReleaseDisabledReasons returns reasons when production prerequisites are missing', () => {
+  const response = minimalResponse({
+    operationalReady: false,
+    readinessBlockers: ['CYCLE_TIME_MISSING:PN-1'],
+  })
   const reasons = getApprovalReleaseDisabledReasons(response)
 
   assert.ok(reasons.length > 0)
-  assert.ok(reasons.some((r) => r.includes('siap operasional')))
+  assert.ok(reasons.some((r) => r.includes('Prasyarat produksi belum terpenuhi')))
 })
 
 test('getApprovalReleaseDisabledReasons includes overload reason when overload exists', () => {
@@ -263,24 +270,128 @@ test('getApprovalReleaseDisabledReasons includes overload reason when overload e
   assert.ok(reasons.some((r) => r.includes('overload')))
 })
 
-test('getApprovalReleaseDisabledReasons includes Stage 4 gate reason regardless of state', () => {
-  const response = minimalResponse()
+test('getApprovalReleaseDisabledReasons identifies the disabled Stage 4 system gate', () => {
+  const response = minimalResponse({
+    operationalReady: false,
+    readinessBlockers: ['STAGE4_OPERATIONS_DISABLED: operations are disabled'],
+  })
   const reasons = getApprovalReleaseDisabledReasons(response)
 
-  assert.ok(reasons.some((r) => r.includes('Stage 4 belum diaktifkan')))
+  assert.ok(reasons.some((r) => r.includes('Operasi produksi belum dibuka')))
 })
 
-test('getApprovalReleaseDisabledReasons returns at least 2 reasons for null response', () => {
+test('weekly plan readiness translates blockers and separates production data from system gate', () => {
+  const summary = summarizeWeeklyPlanReadiness(minimalResponse({
+    operationalReady: false,
+    readinessBlockers: [
+      'CYCLE_TIME_MISSING:PN-1',
+      'PACKAGING_MISSING:PN-2',
+      'SHIFT_CONFIG_INCOMPLETE: S1 operatorCount=0',
+      'CALENDAR_SOURCE: production-calendar fallback',
+      'STAGE4_OPERATIONS_DISABLED: operations are disabled',
+    ],
+  }))
+
+  assert.deepEqual(summary.masterDataIssues, [
+    'Cycle Time belum tersedia untuk PN-1.',
+    'Qty packaging belum valid untuk PN-2.',
+  ])
+  assert.equal(summary.shiftNeedsReview, true)
+  assert.equal(summary.calendarNeedsReview, true)
+  assert.equal(summary.stage4Disabled, true)
+  assert.equal(summary.productionReady, false)
+  assert.doesNotMatch(JSON.stringify(summary), /operatorCount|production-calendar|STAGE4_OPERATIONS_DISABLED/)
+})
+
+test('closed Stage 4 gate does not mislabel complete production data as missing', () => {
+  const summary = summarizeWeeklyPlanReadiness(minimalResponse({
+    operationalReady: false,
+    readinessBlockers: ['STAGE4_OPERATIONS_DISABLED: operations are disabled'],
+  }))
+
+  assert.equal(summary.productionReady, true)
+  assert.equal(summary.stage4Disabled, true)
+})
+
+test('typed readiness details preserve shift values and group each issue once', () => {
+  const summary = summarizeWeeklyPlanReadiness(minimalResponse({
+    operationalReady: false,
+    readinessBlockers: ['unstructured backend wording'],
+    readinessDetails: [
+      { code: 'SHIFT_OVERTIME_LIMIT', shift: 1, actualOvertimeMinutes: 201, expectedOvertimeMinutes: 200 },
+      { code: 'CALENDAR_SOURCE', source: 'default' },
+      { code: 'CYCLE_TIME_MISSING', partNumber: 'PN-1' },
+      { code: 'CYCLE_TIME_MISSING', partNumber: 'PN-1' },
+      { code: 'PACKAGING_MISSING', partNumber: 'PN-2' },
+      { code: 'STAGE4_OPERATIONS_DISABLED' },
+    ],
+  } as any))
+
+  assert.deepEqual(summary.masterDataIssues, [
+    'Cycle Time belum tersedia untuk PN-1.',
+    'Qty packaging belum valid untuk PN-2.',
+  ])
+  assert.deepEqual((summary as any).shiftIssues, [
+    'Shift 1: lembur 201 menit melebihi batas 200 menit.',
+  ])
+  assert.deepEqual((summary as any).calendarIssues, [
+    'Kalender produksi masih memakai kalender default.',
+  ])
+  assert.equal(summary.stage4Disabled, true)
+  assert.equal(summary.productionReady, false)
+})
+
+test('draft and preview status distinguish saved Qty Collect from queued work', async () => {
+  const view = await import('../src/lib/approvalReleaseView')
+  const getStatus = (view as any).getWeeklyPlanScheduleStatus
+  assert.equal(typeof getStatus, 'function')
+
+  assert.equal(getStatus({ planStatus: 'draft', hasPreview: false, hasSavedAllocation: false, released: false }).title, 'Draft tersimpan')
+  assert.equal(getStatus({ planStatus: 'draft', hasPreview: true, hasSavedAllocation: false, released: false }).title, 'Hasil hitung belum dikirim ke Antrean Assy')
+  assert.equal(getStatus({ planStatus: 'approved', hasPreview: false, hasSavedAllocation: true, released: false }).title, 'Hasil hitung belum dikirim ke Antrean Assy')
+  assert.equal(getStatus({ planStatus: 'approved', hasPreview: false, hasSavedAllocation: true, released: true }).title, 'Sudah dijadwalkan')
+})
+
+test('warning display filters repeated configuration warnings and translates day warnings', () => {
+  assert.equal(isReadinessWarning('SHIFT_CONFIG_INCOMPLETE: operatorCount=0'), true)
+  assert.equal(isReadinessWarning('CALENDAR_SOURCE: default'), true)
+  assert.equal(isReadinessWarning('OVERLOAD: raw message'), false)
+  assert.equal(
+    describeAllocationWarning('OVERLOAD: Kanban tidak muat pada kapasitas shift tanggal ini.'),
+    'Kapasitas shift tidak cukup; unit yang tidak tertampung menjadi backlog.',
+  )
+  assert.doesNotMatch(
+    describeAllocationWarning('NO_ACTIVE_SHIFT: neither S1 nor S2 are active'),
+    /NO_ACTIVE_SHIFT|S1|S2/,
+  )
+})
+
+test('locked Stage 4 tabs stay hidden while saved allocations remain readable as history', () => {
+  const lockedTabs = getWeeklyPlanDetailTabs(false, true)
+  const labels = lockedTabs.map((tab) => tab.label)
+
+  assert.ok(labels.includes('Riwayat Alokasi'))
+  assert.ok(!labels.includes('Data Tersimpan'))
+  assert.ok(!labels.includes('Persetujuan Overload'))
+  assert.ok(!labels.includes('Rilis Produksi'))
+  assert.ok(!getWeeklyPlanDetailTabs(false, false).some((tab) => tab.value === 'tersimpan'))
+
+  const activeTabs = getWeeklyPlanDetailTabs(true, false)
+  assert.ok(activeTabs.some((tab) => tab.label === 'Persetujuan Overload'))
+  assert.ok(activeTabs.some((tab) => tab.label === 'Rilis Produksi'))
+})
+
+test('getApprovalReleaseDisabledReasons asks for a preview when no result exists', () => {
   const reasons = getApprovalReleaseDisabledReasons(null)
 
-  assert.ok(reasons.length >= 2)
+  assert.deepEqual(reasons, ['Hitung preview sebelum melanjutkan.'])
 })
 
 test('weekly plan active list excludes cancelled; history filter includes only cancelled', () => {
   const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
   assert.match(list, /useState\('active'\)/)
   assert.match(list, /statusFilter === 'active' \? undefined : statusFilter/)
-  assert.match(list, /History dibatalkan/)
+  assert.match(list, /Dibatalkan/)
 })
 
 test('released day rows show Released without changing approved plan status', () => {
@@ -293,7 +404,9 @@ test('released day rows show Released without changing approved plan status', ()
 test('draft cancellation confirms and sends optional reason only when provided', () => {
   const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
   const types = readFileSync(new URL('../src/types/index.ts', import.meta.url), 'utf8')
-  assert.match(list, /window\.confirm/)
+  assert.match(list, /useConfirmation/)
+  assert.match(list, /confirm\(\{/)
+  assert.doesNotMatch(list, /window\.confirm/)
   assert.doesNotMatch(list, /prompt\(/)
   assert.match(types, /export interface WeeklyPlanCancelInput \{\s*reason\?: string/s)
 })

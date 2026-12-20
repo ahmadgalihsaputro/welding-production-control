@@ -1,3 +1,5 @@
+import type { Prisma, PrismaClient } from '@prisma/client'
+
 export interface ProductionCalendar {
   /** ISO weekdays that run production: 1 = Monday ... 7 = Sunday. */
   workdays: number[]
@@ -74,9 +76,11 @@ export function parseProductionCalendar(
   }
 }
 
-export async function loadProductionCalendar(): Promise<ProductionCalendarSource> {
-  const { prisma } = await import('./prisma.js')
-  const row = await prisma.appSetting.findUnique({ where: { key: PRODUCTION_CALENDAR_KEY } })
+export async function loadProductionCalendar(
+  client?: Pick<PrismaClient, 'appSetting'> | Prisma.TransactionClient,
+): Promise<ProductionCalendarSource> {
+  const source = client ?? (await import('./prisma.js')).prisma
+  const row = await source.appSetting.findUnique({ where: { key: PRODUCTION_CALENDAR_KEY } })
   return parseProductionCalendar(row?.value, { includeSource: true })
 }
 

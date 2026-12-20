@@ -9,6 +9,7 @@ import { startTestServer, type TestServer } from '../helpers/testServer.js'
 import { TEST_JWT_SECRET as JWT_SECRET } from '../helpers/testDbGuard.js'
 import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
 import { planningFixtures } from '../helpers/planningFixtures.js'
+import { currentUserShift } from '../../src/lib/userShift.js'
 
 const { PrismaClient } = await import('@prisma/client')
 const prisma = new PrismaClient()
@@ -18,6 +19,7 @@ const PART_42 = `${scope.prefix}42`
 const PART_43 = `${scope.prefix}43`
 const PART_44 = `${scope.prefix}44`
 const workAreaIds: string[] = []
+const extraUserIds: string[] = []
 
 let server: TestServer
 let adminToken: string
@@ -108,7 +110,7 @@ async function cleanup() {
   const where = { partNumber: { startsWith: scope.prefix } }
   await prisma.productionPart.deleteMany({ where })
   await prisma.stockItem.deleteMany({ where })
-  const ids = [adminId, operatorId].filter(Boolean)
+  const ids = [adminId, operatorId, ...extraUserIds].filter(Boolean)
   if (ids.length) await prisma.user.deleteMany({ where: { id: { in: ids } } })
 }
 
@@ -150,6 +152,86 @@ describe('Weekly Plan API — Admin CRUD', () => {
     const { status, data } = await request('GET', '', undefined, operatorToken)
     assert.equal(status, 200)
     assert.ok(Array.isArray(data.data))
+  })
+
+  test('GET eligible operators returns only active Assy operators with exact in-plan PN skills', async () => {
+    const { data: plan } = await request('POST', '', {
+      periodStart: '2026-12-15',
+      periodEnd: '2026-12-19',
+      lines: [
+        { partNumber: PART_42, customerCollectQty: 100 },
+        { partNumber: PART_43, customerCollectQty: 100 },
+      ],
+    }, adminToken)
+    const createUser = async (
+      suffix: string,
+      role: 'operator_assy' | 'leader',
+      status: string,
+      shiftBase = 1,
+    ) => {
+      const user = await prisma.user.create({
+        data: {
+          employeeId: `${scope.prefix}${suffix}`,
+          username: `${scope.prefix}${suffix.toLowerCase()}`,
+          name: `${suffix} Name`,
+          password: 'test-only',
+          role,
+          roleLabel: role,
+          area: 'Welding',
+          line: 'Robot G',
+          status,
+          initials: suffix.slice(0, 2),
+          shiftMode: shiftBase === 2 ? 'rotating' : 'non_shift',
+          shiftBase,
+          shiftAnchorDate: shiftBase === 2 ? new Date('2026-12-14T00:00:00.000Z') : null,
+        },
+      })
+      extraUserIds.push(user.id)
+      return user
+    }
+    const qualified = await createUser('SKILL-QUAL', 'operator_assy', 'active', 2)
+    assert.equal(currentUserShift(qualified, new Date('2026-12-15T04:00:00.000Z')), 2)
+    const inactive = await createUser('SKILL-INACTIVE', 'operator_assy', 'inactive')
+    const wrongRole = await createUser('SKILL-LEADER', 'leader', 'active')
+    const areaOnly = await createUser('SKILL-AREA', 'operator_assy', 'active')
+    const outsidePlan = await createUser('SKILL-OUTSIDE', 'operator_assy', 'active')
+    await prisma.userPartSkill.createMany({
+      data: [
+        { userId: qualified.id, partNumber: PART_42 },
+        { userId: inactive.id, partNumber: PART_42 },
+        { userId: wrongRole.id, partNumber: PART_42 },
+        { userId: outsidePlan.id, partNumber: PART_44 },
+      ],
+    })
+    const workArea = await prisma.workArea.findUniqueOrThrow({
+      where: { line_type_process: { line: 'Robot G', type: 'Assy', process: 'Welding' } },
+      select: { id: true },
+    })
+    await prisma.userWorkArea.create({
+      data: { userId: areaOnly.id, workAreaId: workArea.id },
+    })
+
+    const { status, data } = await request(
+      'GET',
+      `/${plan.id}/eligible-operators`,
+      undefined,
+      adminToken,
+    )
+
+    assert.equal(status, 200)
+    assert.deepEqual(data, {
+      items: [
+        { partNumber: PART_42, operators: [{ id: qualified.id, name: qualified.name }] },
+        { partNumber: PART_43, operators: [] },
+      ],
+    })
+    assert.deepEqual(Object.keys(data.items[0].operators[0]).sort(), ['id', 'name'])
+    assert.equal((await request(
+      'GET',
+      `/${plan.id}/eligible-operators`,
+      undefined,
+      operatorToken,
+    )).status, 403)
   })
 
   test('GET /api/weekly-plan — default excludes cancelled and retains released plans', async () => {
@@ -312,6 +394,7 @@ describe('Weekly Plan API — Admin CRUD', () => {
       )
 
       const edited = await request('PATCH', `/${created.data.id}`, {
+        revision: created.data.revision,
         periodStart: '2026-12-15',
         periodEnd: '2026-12-19',
         lines: [{
@@ -441,6 +524,7 @@ describe('Weekly Plan API — Admin CRUD', () => {
     const { data: created } = await request('POST', '', createBody, adminToken)
 
     const updateBody = {
+      revision: created.revision,
       periodStart: '2026-12-15',
       periodEnd: '2026-12-19',
       lines: [
@@ -452,6 +536,85 @@ describe('Weekly Plan API — Admin CRUD', () => {
     assert.equal(status, 200)
     assert.equal(data.lines.length, 2)
     assert.equal(data.revision, 2)
+  })
+
+  test('PATCH rejects stale revisions atomically and serializes concurrent edits', async () => {
+    const created = await request('POST', '', {
+      periodStart: '2026-12-15',
+      periodEnd: '2026-12-16',
+      notes: 'initial notes',
+      lines: [{
+        partNumber: PART_42,
+        days: [
+          { collectDate: '2026-12-15', customerCollectQty: 50 },
+          { collectDate: '2026-12-16', customerCollectQty: 50 },
+        ],
+      }],
+    }, adminToken)
+    assert.equal(created.status, 201)
+
+    const body = (revision: number, notes: string, firstDay: number, secondDay: number) => ({
+      revision,
+      periodStart: '2026-12-15',
+      periodEnd: '2026-12-16',
+      notes,
+      lines: [{
+        partNumber: PART_42,
+        days: [
+          { collectDate: '2026-12-15', customerCollectQty: firstDay },
+          { collectDate: '2026-12-16', customerCollectQty: secondDay },
+        ],
+      }],
+    })
+
+    const savedByUserB = await request(
+      'PATCH',
+      `/${created.data.id}`,
+      body(created.data.revision, 'User B notes', 120, 80),
+      adminToken,
+    )
+    assert.equal(savedByUserB.status, 200)
+    assert.equal(savedByUserB.data.revision, 2)
+
+    const staleUserA = await request(
+      'PATCH',
+      `/${created.data.id}`,
+      body(created.data.revision, 'stale User A notes', 50, 50),
+      adminToken,
+    )
+    assert.equal(staleUserA.status, 409)
+    assert.equal(staleUserA.data.code, 'WEEKLY_PLAN_REVISION_CONFLICT')
+
+    let latest = await request('GET', `/${created.data.id}`, undefined, adminToken)
+    assert.equal(latest.status, 200)
+    assert.equal(latest.data.revision, 2)
+    assert.equal(latest.data.notes, 'User B notes')
+    assert.deepEqual(latest.data.lines[0].days.map((day: any) => day.customerCollectQty), [120, 80])
+
+    const savedAtLatestRevision = await request(
+      'PATCH',
+      `/${created.data.id}`,
+      body(latest.data.revision, 'latest revision notes', 110, 90),
+      adminToken,
+    )
+    assert.equal(savedAtLatestRevision.status, 200)
+    assert.equal(savedAtLatestRevision.data.revision, 3)
+
+    const concurrent = await Promise.all([
+      request('PATCH', `/${created.data.id}`, body(3, 'concurrent A', 111, 89), adminToken),
+      request('PATCH', `/${created.data.id}`, body(3, 'concurrent B', 112, 88), adminToken),
+    ])
+    const committed = concurrent.find((response) => response.status === 200)
+    const rejected = concurrent.find((response) => response.status === 409)
+    assert.ok(committed)
+    assert.ok(rejected)
+    assert.equal(committed.data.revision, 4)
+    assert.equal(rejected.data.code, 'WEEKLY_PLAN_REVISION_CONFLICT')
+
+    latest = await request('GET', `/${created.data.id}`, undefined, adminToken)
+    assert.equal(latest.data.revision, 4)
+    assert.equal(latest.data.notes, committed.data.notes)
+    assert.deepEqual(latest.data.lines[0].days.map((day: any) => day.customerCollectQty), committed.data.lines[0].days.map((day: any) => day.customerCollectQty))
   })
 
   test('PATCH /api/weekly-plan/:id — refuses to replace persisted allocation day rows', async () => {
@@ -469,6 +632,7 @@ describe('Weekly Plan API — Admin CRUD', () => {
     })
 
     const { status, data } = await request('PATCH', `/${created.id}`, {
+      revision: created.revision,
       periodStart: '2026-12-15',
       periodEnd: '2026-12-19',
       lines: [{ partNumber: PART_42, customerCollectQty: 1200 }],
@@ -488,9 +652,10 @@ describe('Weekly Plan API — Admin CRUD', () => {
     const { data: created } = await request('POST', '', createBody, adminToken)
 
     // Cancel the plan first
-    await request('POST', `/${created.id}/cancel`, { reason: 'Test cancel ok' }, adminToken)
+    const { data: cancelled } = await request('POST', `/${created.id}/cancel`, { reason: 'Test cancel ok' }, adminToken)
 
     const updateBody = {
+      revision: cancelled.revision,
       periodStart: '2026-12-15',
       periodEnd: '2026-12-19',
       lines: [{ partNumber: PART_42, customerCollectQty: 1200 }],
@@ -514,6 +679,7 @@ describe('Weekly Plan API — Admin CRUD', () => {
     assert.equal(data.cancelReason, 'Salah input data')
     assert.ok(data.cancelledAt)
     assert.equal(data.cancelledByName, 'Admin Test')
+    assert.equal(data.revision, created.revision + 1)
   })
 
   test('POST /api/weekly-plan/:id/cancel — reason may be omitted and audit fields persist', async () => {

@@ -19,8 +19,10 @@ export interface DailyGroupTotals {
   s1Pcs: number
   s2Pcs: number
   backlogPcs: number
-  invariantPlanned: boolean
-  invariantDaily: boolean
+  // Overproduction explanation:
+  // plannedPcs + backlogPcs may exceed demandPcs due to packaging rounding.
+  // Excess = overproduction (finished stock), not backlog.
+  // Shortfall is topped up to Shift 1 on last workday so planned >= demand.
 }
 
 export function dailyGroupTotals(allocation: DailyAllocation, planLines: PlanLines): DailyGroupTotals {
@@ -29,14 +31,12 @@ export function dailyGroupTotals(allocation: DailyAllocation, planLines: PlanLin
   let s1Pcs = 0
   let s2Pcs = 0
   let backlogPcs = 0
-  let invariantPlanned = true
   for (const line of allocation.lines) {
     demandPcs += planDayDemand(planLines, line.lineId, allocation.collectDate)
     plannedPcs += line.plannedQtyPcs
     s1Pcs += line.s1Pcs
     s2Pcs += line.s2Pcs
     backlogPcs += line.backlogPcs
-    if (line.plannedQtyPcs !== line.s1Pcs + line.s2Pcs) invariantPlanned = false
   }
   return {
     demandPcs,
@@ -44,7 +44,5 @@ export function dailyGroupTotals(allocation: DailyAllocation, planLines: PlanLin
     s1Pcs,
     s2Pcs,
     backlogPcs,
-    invariantPlanned,
-    invariantDaily: plannedPcs + backlogPcs === demandPcs,
   }
 }

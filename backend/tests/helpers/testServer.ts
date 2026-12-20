@@ -41,7 +41,8 @@ export async function startTestServer(options: { simulateStage4BusinessApproval?
           export * from ${JSON.stringify(url)}
           export const requireStage4Operations = (_req, _res, next) => next()
           export const guardStage4Calculation = requireStage4Operations
-          export const stage4ReadinessBlockers = (technical = []) => [...technical]
+          export const stage4ReadinessBlockers = (technical = []) =>
+            [...technical].filter((blocker) => !blocker.startsWith('STAGE4_OPERATIONS_DISABLED:'))
         `
         return { url: `data:text/javascript,${encodeURIComponent(module)}`, shortCircuit: true }
       },

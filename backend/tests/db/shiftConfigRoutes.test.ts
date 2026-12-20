@@ -5,10 +5,12 @@ import { after, before, describe, test } from 'node:test'
 import jwt from 'jsonwebtoken'
 import { PrismaClient } from '@prisma/client'
 import { startTestServer, type TestServer } from '../helpers/testServer.js'
+import { planningFixtures } from '../helpers/planningFixtures.js'
 import { TEST_JWT_SECRET } from '../helpers/testDbGuard.js'
 import { evaluateShiftConfig } from '../../src/services/productionPlanning.service.js'
 
 const prisma = new PrismaClient()
+const config = planningFixtures(prisma)
 const scope = `SHIFT-HTTP-${cryptoRandom()}-`
 
 function cryptoRandom() {
@@ -50,6 +52,7 @@ async function request(method: string, path: string, body?: unknown, token = adm
 describe('ShiftConfig admin routes — PostgreSQL HTTP integration', () => {
   before(async () => {
     server = await startTestServer()
+    await config.shifts()
     const shifts = await prisma.shiftConfig.findMany({ orderBy: { start: 'asc' } })
     shiftSnapshots = shifts.map((s) => ({
       id: s.id, name: s.name, start: s.start, end: s.end,
@@ -99,7 +102,9 @@ describe('ShiftConfig admin routes — PostgreSQL HTTP integration', () => {
           }
         }
       } finally {
-        try { await server?.close() } finally { await prisma.$disconnect() }
+        try { await config.restore() } finally {
+          try { await server?.close() } finally { await prisma.$disconnect() }
+        }
       }
     }
   })

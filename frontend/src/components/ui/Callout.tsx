@@ -6,6 +6,7 @@ interface CalloutProps {
   children: ReactNode
   tone?: 'info' | 'warning' | 'success' | 'danger'
   title?: string
+  role?: 'status' | 'alert'
   className?: string
   style?: CSSProperties
 }
@@ -17,10 +18,10 @@ const icons = {
   danger: ShieldAlert,
 }
 
-export function Callout({ children, tone = 'info', title, className, style }: CalloutProps) {
+export function Callout({ children, tone = 'info', title, role, className, style }: CalloutProps) {
   const Icon = icons[tone]
   return (
-    <div className={cn('callout', `callout--${tone}`, className)} style={style} role={tone === 'danger' ? 'alert' : undefined}>
+    <div className={cn('callout', `callout--${tone}`, className)} style={style} role={role ?? (tone === 'danger' ? 'alert' : undefined)}>
       <div className="callout__icon">
         <Icon size={15} />
       </div>

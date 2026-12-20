@@ -34,6 +34,8 @@ export interface ApiQueueItem {
   printedKanbans: number
   printStatus: 'pending' | 'printing' | 'printed' | 'unknown'
   collectDate: string | null
+  productionDate?: string | null
+  scheduleState?: 'scheduled' | 'active' | 'past' | 'invalid' | null
   stock: number
   time: string
   priority: string
@@ -171,6 +173,8 @@ export function mapQueueItem(item: ApiQueueItem): QueueItem {
     printedKanbans: item.printedKanbans,
     printStatus: item.printStatus,
     collectDate: item.collectDate,
+    productionDate: item.productionDate,
+    scheduleState: item.scheduleState,
     stock: item.stock,
     time: timeOf(item.time),
     priority: (['urgent', 'normal', 'low'] as string[]).includes(item.priority)

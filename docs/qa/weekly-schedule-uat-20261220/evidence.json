@@ -1,0 +1,423 @@
+{
+  "database": {
+    "name": "wpc_test_20261220_remediation",
+    "host": "127.0.0.1",
+    "port": 5433,
+    "schema": "public",
+    "identity": {
+      "database": "wpc_test_20261220_remediation",
+      "schema": "public",
+      "address": "127.0.0.1",
+      "port": 5433
+    }
+  },
+  "viewport": "1440x1000",
+  "fixture": {
+    "partNumber": "75110C000P",
+    "planNumber": "WPP-UAT-20261220-75110C000P",
+    "calendarPlanNumber": "WPP-UAT-20261220-CALENDAR-75110C000P",
+    "packaging": 25,
+    "cycleTimeSeconds": 60
+  },
+  "roles": [
+    "admin",
+    "uat.operator",
+    "uat.leader",
+    "uat.noskill",
+    "uat.operator",
+    "Admin",
+    "Leader",
+    "Operator without skill",
+    "Qualified operator"
+  ],
+  "checks": [
+    {
+      "name": "backend fixed clock is before Shift 1",
+      "ok": true
+    },
+    {
+      "name": "fixture namespace is unused",
+      "ok": true
+    },
+    {
+      "name": "guarded UAT Admin creation",
+      "ok": true,
+      "detail": "UAT_DATABASE_IDENTITY={\"database\":\"wpc_test_20261220_remediation\",\"schema\":\"public\",\"address\":\"127.0.0.1\",\"port\":5433}\nUAT_ADMIN_CREATED: id=cmxvy7e3n0000zepjzbha4v95, employeeId=AD001, username=admin, role=admin, status=active"
+    },
+    {
+      "name": "set #identifier",
+      "ok": true
+    },
+    {
+      "name": "set #password",
+      "ok": true
+    },
+    {
+      "name": "set #planNumber",
+      "ok": true
+    },
+    {
+      "name": "set #periodEnd",
+      "ok": true
+    },
+    {
+      "name": "set #periodStart",
+      "ok": true
+    },
+    {
+      "name": "click Tambah Part",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "select calendar scenario fixture part",
+      "ok": true
+    },
+    {
+      "name": "click Tambahkan 1 part",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "focus [aria-label=\"Total Order Mingguan 75110C000P\"]",
+      "ok": true
+    },
+    {
+      "name": "calendar UI includes working override and skips holiday",
+      "ok": true,
+      "detail": "UA\nRENCANA MINGGUAN\nRencana Mingguan\n⌘K\nFilter line Robot G\nUA\nUAT Administrator\nAdministrator\nBuat Rencana Mingguan\n\nIsi Qty Collect mingguan per PN. Pratinjau menunjukkan pembagian Qty Collect per hari; hasil produksi per shift tampil setelah kalkulasi.\n\n3 hari kerja\nPeriode & Identitas\nNomor Rencana (opsional)Format: WPP-YYMMDD-XXXX. Otomatis jika kosong.\nPeriode Mulai *\nPeriode Selesai *\nCatatan\nTotal Order Mingguan per PN\n1 PN • 1 line • 3 hari kerja. Pratinjau di bawah hanya pembagian Qty Collect.\nTambah Part\nPART NUMBER\tPRODUCTION LINE\tPACK\tCYCLE TIME\tTOTAL ORDER MINGGUAN (PCS)\tQTY COLLECT/HARI (PCS)\tMASTER DATA\tAKSI\nROBOT G\n75110C000P\tRobot G\t25\t60s\t\t5.000 / 5.000 / 5.000\tMaster data OK\t\n\n\nPembagian Qty Collect per Hari (3 hari kerja):\nSen, 21 Des: 5.000 pcs\nSel, 22 Des: 5.000 pcs\nKam, 24 Des: 5.000 pcs\nTotal Order Mingguan semua part: 15.000 pcs\nBatal\nBuat Rencana"
+    },
+    {
+      "name": "click Buat Rencana",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "click Hitung (Preview)",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "separate high-demand browser scenario exposes backlog",
+      "ok": true,
+      "detail": "UA\nRENCANA MINGGUAN\nRencana Mingguan\n⌘K\nFilter line Robot G\nUA\nUAT Administrator\nAdministrator\nPRODUCTION CONTROL\nWPP-UAT-20261220-CALENDAR-75110C000P\n\nPeriode Sen, 21 Des 2026 – Kam, 24 Des 2026 • Rev 1 • 3 hari kerja\n\nSen, 21 Des 2026 – Kam, 24 Des 2026\n1 part number • 1 line\nDraft\nHitung (Preview)\nHasil hitung belum dikirim ke Antrean Assy\nHasil preview tidak membuat pekerjaan antrean. Penjadwalan belum dibuka.\nPrasyarat produksi terpenuhi\nCycle Time, packaging, kapasitas shift, dan kalender lolos pemeriksaan kalkulasi.\nOverload terdeteksi\n3 hari melebihi kapasitas (188.75 jam kelebihan). Backlog total 11.325 pcs.\nTotal Demand (pcs)\n15.000\nJumlah Line\n1\nJumlah PN\n1\nQty Collect\nRingkasan Kalkulasi\nAlokasi per Shift\nData Tersimpan\nPersetujuan Overload\nRilis Produksi\nHistory\nTotal Demand (pcs)\n15.000\nTeralokasi (pcs)\n3.675\nBacklog (pcs)\n11.325\nShift 1 (pcs)\n2.025\nShift 2 (pcs)\n1.650\nFull boxes\n147\nOvertime (jam)\n16.25\nSpare (jam)\n1.25\nOverload (jam)\n188.75"
+    },
+    {
+      "name": "set #planNumber",
+      "ok": true
+    },
+    {
+      "name": "set #periodEnd",
+      "ok": true
+    },
+    {
+      "name": "set #periodStart",
+      "ok": true
+    },
+    {
+      "name": "click Tambah Part",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "select canonical fixture part",
+      "ok": true
+    },
+    {
+      "name": "click Tambahkan 1 part",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "focus [aria-label=\"Total Order Mingguan 75110C000P\"]",
+      "ok": true
+    },
+    {
+      "name": "click Buat Rencana",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "saved Task 0 daily demand",
+      "ok": true,
+      "detail": "[75,75,50,50]"
+    },
+    {
+      "name": "set #notes",
+      "ok": true
+    },
+    {
+      "name": "click Simpan Perubahan",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "click History",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "Admin sees create and edit History",
+      "ok": true
+    },
+    {
+      "name": "click Hitung (Preview)",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "preview matches 250 pcs / 10 boxes",
+      "ok": true
+    },
+    {
+      "name": "preview has no backlog",
+      "ok": true
+    },
+    {
+      "name": "click Rilis Produksi",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "set #releaseReason",
+      "ok": true
+    },
+    {
+      "name": "click Simpan & Jadwalkan ke Antrean Assy",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "click Simpan & jadwalkan",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "release created ten 25-piece queue items",
+      "ok": true
+    },
+    {
+      "name": "release matches Task 0 date/shift allocation",
+      "ok": true
+    },
+    {
+      "name": "release left stock and ledger unchanged",
+      "ok": true
+    },
+    {
+      "name": "released plan keeps four version 2 snapshots totaling 250 pcs",
+      "ok": true
+    },
+    {
+      "name": "click Data Tersimpan",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "Admin sees released allocation in historical data",
+      "ok": true
+    },
+    {
+      "name": "first Shift 1 queue item exists",
+      "ok": true
+    },
+    {
+      "name": "set #identifier",
+      "ok": true
+    },
+    {
+      "name": "set #password",
+      "ok": true
+    },
+    {
+      "name": "find Robot G work area for uat.operator",
+      "ok": true
+    },
+    {
+      "name": "operator session token available",
+      "ok": true
+    },
+    {
+      "name": "operator token resolves to active fixture user",
+      "ok": true,
+      "detail": "{\"status\":200,\"id\":\"cmxvy7ede0005fcrs5d49fx8v\",\"role\":\"operator_assy\"}"
+    },
+    {
+      "name": "pre-shift label, spool, and status mutation are denied",
+      "ok": true,
+      "detail": "{\"label\":403,\"spool\":403,\"mutation\":403}"
+    },
+    {
+      "name": "pre-shift denial wrote no print job",
+      "ok": true
+    },
+    {
+      "name": "pre-shift denial left queue waiting",
+      "ok": true
+    },
+    {
+      "name": "set #identifier",
+      "ok": true
+    },
+    {
+      "name": "set #password",
+      "ok": true
+    },
+    {
+      "name": "click Production Control",
+      "ok": true,
+      "detail": "{\"found\":true,\"disabled\":false}"
+    },
+    {
+      "name": "open Leader Assy queue",
+      "ok": true
+    },
+    {
+      "name": "Leader sees future Robot G items as scheduled",
+      "ok": true
+    },
+    {
+      "name": "UAT fixture state saved for at-shift phase",
+      "ok": true
+    },
+    {
+      "name": "backend fixed clock is at Shift 1 start",
+      "ok": true
+    },
+    {
+      "name": "active fixture queue item is still waiting",
+      "ok": true
+    },
+    {
+      "name": "set #identifier",
+      "ok": true
+    },
+    {
+      "name": "set #password",
+      "ok": true
+    },
+    {
+      "name": "find Robot G work area for uat.noskill",
+      "ok": true
+    },
+    {
+      "name": "operator without PN skill cannot see fixture queue",
+      "ok": true
+    },
+    {
+      "name": "set #identifier",
+      "ok": true
+    },
+    {
+      "name": "set #password",
+      "ok": true
+    },
+    {
+      "name": "find Robot G work area for uat.operator",
+      "ok": true
+    },
+    {
+      "name": "qualified operator can print one fixture Kanban",
+      "ok": true
+    },
+    {
+      "name": "browser scan and same-key replay share one scan ID",
+      "ok": true,
+      "detail": "[{\"status\":201,\"id\":\"cmxvyaj5j0009su6sjn4wpvw9\"},{\"status\":201,\"id\":\"cmxvyaj5j0009su6sjn4wpvw9\"}]"
+    },
+    {
+      "name": "one print job and one scan event persisted",
+      "ok": true
+    },
+    {
+      "name": "ledger has distinct +25 Store In and −25 pickup references",
+      "ok": true
+    },
+    {
+      "name": "release changed no stock; print and pickup net to zero",
+      "ok": true
+    },
+    {
+      "name": "scan replay wrote only one event and two total ledger entries",
+      "ok": true
+    }
+  ],
+  "screenshots": [
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/00-admin-login.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/07-admin-calendar-backlog-preview.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/01-admin-history.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/02-admin-preview.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/03-admin-schedule-confirm.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/04-admin-saved-snapshot.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/03-admin-scheduled.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/03-admin-scheduled.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/04-leader-scheduled.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/05-noskill-queue.png",
+    "/home/galih/welding-production-control/docs/qa/weekly-schedule-uat-20261220/screenshots/06-operator-print.png"
+  ],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "clockBeforeShift": "2026-12-21T00:29:59.000Z",
+  "clockAtShift": "2026-12-21T00:30:00.000Z",
+  "browserRuns": {
+    "beforeShift": {
+      "passed": 57,
+      "failed": 0
+    },
+    "atShift": {
+      "passed": 15,
+      "failed": 0
+    },
+    "totalChecks": 72
+  },
+  "finalGates": {
+    "backend": {
+      "npm test": "381/381 passed",
+      "npm run typecheck": "passed",
+      "npm run build": "passed"
+    },
+    "frontend": {
+      "npm test": "372/372 passed",
+      "npm run typecheck": "passed",
+      "npm run build": "passed"
+    },
+    "database": {
+      "target": "wpc_test_20261220_remediation / public / 127.0.0.1:5433",
+      "preflightImmediatelyBeforeSuite": "passed",
+      "npm run test:db": "315/315 passed; 0 skipped"
+    },
+    "uatDriver": {
+      "node --check": "passed",
+      "driverSupport.test.mjs": "1/1 passed"
+    },
+    "git diff --check": "passed"
+  },
+  "finalReview": {
+    "importantFinding": "Fixed: schedule replay remains valid after current Master Data process/type changes.",
+    "regression": "stage4ApprovalReleaseHttp.test.ts failed before fix and passed 47/47 after fix.",
+    "deferredMinors": [
+      "Create History event omits per-PN/date initial quantities.",
+      "Ledger task-status summary still labels Tasks 1-5 todo."
+    ],
+    "scope": "Reviewer covered relevant scheduling/UAT files; not all 73 tracked changes line by line."
+  },
+  "reconciliation": {
+    "scheduledQueueItems": 10,
+    "printedItemId": "cmxvy85pk001woo80ngxhe5y1",
+    "printJobId": "cmxvyaglf0001su6sj99dyhuh",
+    "scanEventId": "cmxvyaj5j0009su6sjn4wpvw9",
+    "ledger": [
+      {
+        "type": "Store In",
+        "qty": 25,
+        "reference": "PRINT:cmxvyaglf0001su6sj99dyhuh"
+      },
+      {
+        "type": "Collect Pickup",
+        "qty": -25,
+        "reference": "SCAN:d14d58ea-7c44-4d01-89e6-03f7ff38bca3"
+      }
+    ],
+    "endingStore": 0
+  }
+}

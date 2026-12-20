@@ -3,6 +3,7 @@ import type {
   WeeklyProductionPlan,
   WeeklyPlanListResponse,
   WeeklyPlanCreateInput,
+  WeeklyPlanUpdateInput,
   WeeklyPlanCancelInput,
   WeeklyPlanStatus,
   WeeklyPlanCalculateResponse,
@@ -11,6 +12,7 @@ import type {
   WeeklyPlanReleaseDetail,
   WeeklyPlanReleaseInput,
   WeeklyPlanReleaseResponse,
+  WeeklyPlanScheduleInput,
 } from '../types'
 
 export async function listWeeklyPlans(params?: {
@@ -31,12 +33,76 @@ export async function getWeeklyPlan(id: string): Promise<WeeklyProductionPlan> {
   return api.get<WeeklyProductionPlan>(`/weekly-plan/${id}`)
 }
 
+export type WeeklyPlanHistoryScalar = string | number | boolean | null
+
+export interface WeeklyPlanHistoryEvent {
+  id: string
+  planId: string
+  revision: number
+  action: string
+  occurredAt: string
+  actorId: string | null
+  actorName: string
+  changes: {
+    summary: Record<string, WeeklyPlanHistoryScalar>
+    fields: Array<{
+      field: string
+      before: WeeklyPlanHistoryScalar
+      after: WeeklyPlanHistoryScalar
+    }>
+  }
+}
+
+export interface WeeklyPlanHistoryResponse {
+  items: WeeklyPlanHistoryEvent[]
+  page: number
+  take: number
+  total: number
+}
+
+export interface WeeklyPlanEligibleOperator {
+  id: string
+  name: string
+}
+
+export interface WeeklyPlanEligibleOperatorsResponse {
+  items: Array<{
+    partNumber: string
+    operators: WeeklyPlanEligibleOperator[]
+  }>
+}
+
+export async function getWeeklyPlanHistory(
+  id: string,
+  page = 1,
+  take = 20,
+): Promise<WeeklyPlanHistoryResponse> {
+  return api.get<WeeklyPlanHistoryResponse>(
+    `/weekly-plan/${encodeURIComponent(id)}/history?page=${page}&take=${take}`,
+  )
+}
+
+export async function getWeeklyPlanEligibleOperators(
+  id: string,
+): Promise<WeeklyPlanEligibleOperatorsResponse> {
+  return api.get<WeeklyPlanEligibleOperatorsResponse>(
+    `/weekly-plan/${encodeURIComponent(id)}/eligible-operators`,
+  )
+}
+
 export async function createWeeklyPlan(input: WeeklyPlanCreateInput): Promise<WeeklyProductionPlan> {
   return api.post<WeeklyProductionPlan>('/weekly-plan', input)
 }
 
-export async function updateWeeklyPlan(id: string, input: WeeklyPlanCreateInput): Promise<WeeklyProductionPlan> {
+export async function updateWeeklyPlan(id: string, input: WeeklyPlanUpdateInput): Promise<WeeklyProductionPlan> {
   return api.patch<WeeklyProductionPlan>(`/weekly-plan/${id}`, input)
+}
+
+export function isWeeklyPlanRevisionConflict(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409 || !error.details || typeof error.details !== 'object') {
+    return false
+  }
+  return Reflect.get(error.details, 'code') === 'WEEKLY_PLAN_REVISION_CONFLICT'
 }
 
 export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput = {}): Promise<WeeklyProductionPlan> {
@@ -98,6 +164,13 @@ export async function releaseWeeklyPlanToQueue(
   return api.post<WeeklyPlanReleaseResponse>(`/weekly-plan/${id}/release`, input)
 }
 
+export async function scheduleWeeklyPlanToQueue(
+  id: string,
+  input: WeeklyPlanScheduleInput,
+): Promise<WeeklyPlanReleaseResponse> {
+  return api.post<WeeklyPlanReleaseResponse>(`/weekly-plan/${id}/schedule`, input)
+}
+
 // 400 = blockers/invalid input, 403 = non-admin, 409 = duplicate in the future.
 // 500 / network (0) → fallback message (not raw backend text).
 export function describeApprovalError(error: unknown): string {
@@ -127,11 +200,31 @@ export function describeReleaseError(error: unknown): string {
   return 'Gagal merilis rencana produksi.'
 }
 
+export function describeScheduleError(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409 && error.details && typeof error.details === 'object') {
+    const code = Reflect.get(error.details, 'code')
+    if (code === 'WEEKLY_PLAN_PREVIEW_STALE') {
+      return 'Data produksi berubah. Hitung ulang sebelum menjadwalkan.'
+    }
+    if (code === 'WEEKLY_PLAN_REVISION_CONFLICT') {
+      return 'Rencana berubah sejak preview. Muat ulang lalu hitung ulang sebelum menjadwalkan.'
+    }
+    if (code === 'WEEKLY_PLAN_SCHEDULE_CONFLICT') {
+      return 'Jadwal bentrok dengan pekerjaan PN, tanggal, dan shift yang sudah terbit.'
+    }
+    if (code === 'STAGE4_NOT_READY') {
+      return 'Prasyarat produksi berubah. Hitung ulang dan periksa ringkasan kesiapan.'
+    }
+  }
+  return describeApiError(error, 'Gagal menyimpan dan menjadwalkan rencana.')
+}
+
 export { ApiError, describeApiError }
 export type {
   WeeklyProductionPlan,
   WeeklyPlanListResponse,
   WeeklyPlanCreateInput,
+  WeeklyPlanUpdateInput,
   WeeklyPlanCancelInput,
   WeeklyPlanStatus,
   WeeklyPlanCalculateResponse,
@@ -140,4 +233,5 @@ export type {
   WeeklyPlanReleaseDetail,
   WeeklyPlanReleaseInput,
   WeeklyPlanReleaseResponse,
+  WeeklyPlanScheduleInput,
 }

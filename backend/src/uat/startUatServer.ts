@@ -1,3 +1,5 @@
+import type { UatDatabaseTarget } from './testDatabaseTarget.js'
+
 interface UatPrisma {
   $queryRaw<T>(query: TemplateStringsArray): Promise<T>
   $disconnect(): Promise<void>
@@ -24,6 +26,7 @@ function isUatLoopbackServerAddress(address: string | null): boolean {
 export async function startUatServer<T>(
   prisma: UatPrisma,
   listen: () => T,
+  target: Pick<UatDatabaseTarget, 'name' | 'schema' | 'port'>,
   diagnostic: (line: string) => void = console.error,
 ): Promise<T> {
   diagnostic('UAT_STARTUP_STAGE=prisma_identity_check')
@@ -49,13 +52,13 @@ export async function startUatServer<T>(
   diagnostic(`UAT_DATABASE_IDENTITY=${JSON.stringify(verifiedIdentity ?? null)}`)
   const failure = !verifiedIdentity
     ? 'DATABASE_IDENTITY_EMPTY'
-    : verifiedIdentity.database !== 'wpc_test_20261212'
+    : verifiedIdentity.database !== target.name
       ? 'DATABASE_NAME_MISMATCH'
-      : verifiedIdentity.schema !== 'public'
+      : verifiedIdentity.schema !== target.schema
         ? 'SCHEMA_MISMATCH'
         : !isUatLoopbackServerAddress(verifiedIdentity.address)
           ? 'SERVER_ADDRESS_NOT_LOOPBACK'
-          : Number(verifiedIdentity.port) !== 5432
+          : Number(verifiedIdentity.port) !== target.port
             ? 'SERVER_PORT_MISMATCH'
             : undefined
 
@@ -65,5 +68,6 @@ export async function startUatServer<T>(
     throw new UatStartupError(failure)
   }
 
+  process.env.STAGE4_OPERATIONS_ENABLED = 'true'
   return listen()
 }

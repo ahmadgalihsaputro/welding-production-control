@@ -1,6 +1,5 @@
-// Display join for the Approval & Release tabs. Visual-only; buttons stay disabled
-// until backend endpoints exist and Stage 4 is operational.
-import type { WeeklyPlanCalculateResponse } from '../types'
+// Display helpers for Weekly Plan preview and Stage 4 status.
+import type { WeeklyPlanCalculateResponse, WeeklyPlanStatus } from '../types'
 import { planDayDemand } from './dailyAllocationView'
 import { formatNumber } from './utils'
 
@@ -27,6 +26,199 @@ export interface ReleaseInfo {
   totalOverload: number
   allocatedDays: number
   overloadedDays: number
+}
+
+export interface WeeklyPlanReadinessSummary {
+  masterDataIssues: string[]
+  masterDataMissing: boolean
+  cycleTimeMissing: boolean
+  packagingMissing: boolean
+  shiftNeedsReview: boolean
+  shiftIssues: string[]
+  calendarNeedsReview: boolean
+  calendarIssues: string[]
+  stage4Disabled: boolean
+  otherIssues: boolean
+  productionReady: boolean
+}
+
+const PLAN_TABS = [
+  { value: 'collect', label: 'Qty Collect' },
+  { value: 'ringkasan', label: 'Ringkasan Kalkulasi' },
+  { value: 'part', label: 'Alokasi per Shift' },
+]
+
+const STAGE4_TABS = [
+  { value: 'persetujuan', label: 'Persetujuan Overload' },
+  { value: 'rilis', label: 'Rilis Produksi' },
+]
+
+export function getWeeklyPlanDetailTabs(stage4Enabled: boolean, hasSavedAllocation: boolean) {
+  return [
+    ...PLAN_TABS,
+    ...((stage4Enabled || hasSavedAllocation)
+      ? [{ value: 'tersimpan', label: stage4Enabled ? 'Data Tersimpan' : 'Riwayat Alokasi' }]
+      : []),
+    ...(stage4Enabled ? STAGE4_TABS : []),
+    { value: 'history', label: 'History' },
+  ]
+}
+
+export function summarizeWeeklyPlanReadiness(
+  response: WeeklyPlanCalculateResponse | null | undefined,
+): WeeklyPlanReadinessSummary {
+  const masterDataIssues = new Set<string>()
+  const shiftIssues = new Set<string>()
+  const calendarIssues = new Set<string>()
+  let cycleTimeMissing = false
+  let packagingMissing = false
+  let stage4Disabled = false
+  let otherIssues = false
+
+  const summarizeDetail = (detail: NonNullable<WeeklyPlanCalculateResponse['readinessDetails']>[number]) => {
+    switch (detail.code) {
+      case 'CYCLE_TIME_MISSING':
+        cycleTimeMissing = true
+        masterDataIssues.add(`Cycle Time belum tersedia untuk ${detail.partNumber}.`)
+        break
+      case 'PACKAGING_MISSING':
+        packagingMissing = true
+        masterDataIssues.add(`Qty packaging belum valid untuk ${detail.partNumber}.`)
+        break
+      case 'SHIFT_CONFIG_AMBIGUOUS':
+        shiftIssues.add(`Shift ${detail.shift}: ada ${detail.activeRows} konfigurasi aktif.`)
+        break
+      case 'SHIFT_CONFIG_INCOMPLETE':
+        shiftIssues.add(`Shift ${detail.shift}: konfigurasi belum lengkap.`)
+        break
+      case 'SHIFT_OVERTIME_LIMIT':
+        shiftIssues.add(
+          `Shift ${detail.shift}: lembur ${detail.actualOvertimeMinutes} menit melebihi batas ${detail.expectedOvertimeMinutes} menit.`,
+        )
+        break
+      case 'NO_ACTIVE_SHIFT':
+        shiftIssues.add('Kapasitas shift aktif tidak tersedia.')
+        break
+      case 'CALENDAR_SOURCE':
+        calendarIssues.add('Kalender produksi masih memakai kalender default.')
+        break
+      case 'NON_WORKING_DAY':
+        calendarIssues.add(`Tanggal ${detail.date} bukan hari kerja dalam kalender produksi.`)
+        break
+      case 'STAGE4_OPERATIONS_DISABLED':
+        stage4Disabled = true
+        break
+      case 'NO_DAILY_ALLOCATIONS':
+        otherIssues = true
+        break
+    }
+  }
+
+  if (response?.readinessDetails) {
+    for (const detail of response.readinessDetails) summarizeDetail(detail)
+  } else {
+    const blockers = [
+      ...(response?.readinessBlockers ?? []),
+      ...(response?.dailyAllocations.flatMap((allocation) => [
+        ...allocation.masterDataIssues,
+        ...allocation.warnings.filter((warning) => warning.startsWith('NON_WORKING_DAY:')),
+      ]) ?? []),
+    ]
+
+    for (const blocker of blockers) {
+      const separator = blocker.indexOf(':')
+      const code = separator < 0 ? blocker : blocker.slice(0, separator)
+      const detail = separator < 0 ? '' : blocker.slice(separator + 1).trim()
+
+      if (code === 'CYCLE_TIME_MISSING') {
+        cycleTimeMissing = true
+        masterDataIssues.add(detail
+          ? `Cycle Time belum tersedia untuk ${detail}.`
+          : 'Cycle Time belum lengkap untuk sebagian part.')
+      } else if (code === 'CYCLE_TIMES_PROVISIONAL') {
+        cycleTimeMissing = true
+        masterDataIssues.add(detail
+          ? `Cycle Time perlu ditinjau untuk ${detail}.`
+          : 'Cycle Time perlu ditinjau untuk sebagian part.')
+      } else if (code === 'PACKAGING_MISSING') {
+        packagingMissing = true
+        masterDataIssues.add(detail
+          ? `Qty packaging belum valid untuk ${detail}.`
+          : 'Qty packaging belum valid untuk sebagian part.')
+      } else if (code.startsWith('SHIFT_CONFIG_') || code === 'NO_ACTIVE_SHIFT' || code === 'SHIFT_OVERTIME_LIMIT') {
+        shiftIssues.add('Periksa kapasitas dan konfigurasi Master Shift.')
+      } else if (code === 'CALENDAR_SOURCE' || code === 'NON_WORKING_DAY') {
+        calendarIssues.add('Periksa kalender produksi dan tanggal collect.')
+      } else if (code === 'STAGE4_OPERATIONS_DISABLED') {
+        stage4Disabled = true
+      } else {
+        otherIssues = true
+      }
+    }
+  }
+
+  const masterDataMissing = masterDataIssues.size > 0
+    || (response?.weeklySummary.daysWithMasterDataMissing ?? 0) > 0
+
+  return {
+    masterDataIssues: [...masterDataIssues],
+    masterDataMissing,
+    cycleTimeMissing,
+    packagingMissing,
+    shiftNeedsReview: shiftIssues.size > 0,
+    shiftIssues: [...shiftIssues],
+    calendarNeedsReview: calendarIssues.size > 0,
+    calendarIssues: [...calendarIssues],
+    stage4Disabled,
+    otherIssues,
+    productionReady: !masterDataMissing && shiftIssues.size === 0 && calendarIssues.size === 0 && !otherIssues,
+  }
+}
+
+export function getWeeklyPlanScheduleStatus(input: {
+  planStatus: WeeklyPlanStatus
+  hasPreview: boolean
+  hasSavedAllocation: boolean
+  released: boolean
+}): { title: string; message: string; tone: 'info' | 'success' } | null {
+  if (input.released) {
+    return {
+      title: 'Sudah dijadwalkan',
+      message: 'Jadwal sudah diterbitkan ke Antrean Assy.',
+      tone: 'success',
+    }
+  }
+  if (input.planStatus === 'cancelled') return null
+  if (input.hasPreview || input.hasSavedAllocation || input.planStatus === 'approved') {
+    return {
+      title: 'Hasil hitung belum dikirim ke Antrean Assy',
+      message: 'Hasil preview tidak membuat pekerjaan antrean. Penjadwalan belum dibuka.',
+      tone: 'info',
+    }
+  }
+  return {
+    title: 'Draft tersimpan',
+    message: 'Qty Collect tersimpan. Hitung preview untuk melihat alokasi; Antrean Assy belum berubah.',
+    tone: 'info',
+  }
+}
+
+export function isReadinessWarning(warning: string): boolean {
+  return /^(SHIFT_CONFIG_|SHIFT_OVERTIME_LIMIT:|NO_ACTIVE_SHIFT:|CALENDAR_SOURCE:)/.test(warning)
+}
+
+export function describeAllocationWarning(warning: string): string {
+  const code = warning.split(':', 1)[0]
+  switch (code) {
+    case 'NON_WORKING_DAY':
+      return 'Tanggal ini bukan hari kerja dalam kalender produksi.'
+    case 'NO_ACTIVE_SHIFT':
+      return 'Kapasitas shift aktif tidak tersedia.'
+    case 'OVERLOAD':
+      return 'Kapasitas shift tidak cukup; unit yang tidak tertampung menjadi backlog.'
+    default:
+      return 'Peringatan alokasi perlu ditinjau oleh Admin.'
+  }
 }
 
 // Extract overload summary from calculate response.
@@ -102,28 +294,32 @@ export function hasOverload(response: WeeklyPlanCalculateResponse | null | undef
   return (response?.weeklySummary?.daysWithOverload ?? 0) > 0
 }
 
-// Check if the plan is operationally ready (all master data complete, no issues).
+// Check readiness reported by the backend for Stage 4 operations.
 export function isOperationallyReady(response: WeeklyPlanCalculateResponse | null | undefined): boolean {
   return response?.operationalReady === true
 }
 
 // Get the reason why approval/release buttons should be disabled.
 // Returns an array of reasons that will be shown in the tooltip.
-// Cites business/config blockers (not missing endpoints) per requirements.
 export function getApprovalReleaseDisabledReasons(
   response: WeeklyPlanCalculateResponse | null | undefined,
 ): string[] {
   const reasons: string[] = []
+  const readiness = summarizeWeeklyPlanReadiness(response)
 
-  if (!isOperationallyReady(response)) {
-    reasons.push('Stage 4 belum siap operasional (master data atau konfigurasi belum lengkap).')
+  if (!response) {
+    reasons.push('Hitung preview sebelum melanjutkan.')
+  } else if (!readiness.productionReady) {
+    reasons.push('Prasyarat produksi belum terpenuhi.')
   }
 
   if (hasOverload(response)) {
     reasons.push('Ada overload yang perlu disetujui secara eksplisit.')
   }
 
-  reasons.push('Stage 4 belum diaktifkan: migrasi produksi dan keputusan A-02/A-06/A-08 pending.')
+  if (readiness.stage4Disabled) {
+    reasons.push('Operasi produksi belum dibuka oleh Admin sistem.')
+  }
 
   return reasons
 }

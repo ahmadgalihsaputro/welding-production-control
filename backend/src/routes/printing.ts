@@ -98,6 +98,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         queueItem,
         req.user!.areas,
         req.user!.effectiveShift,
+        { partSkills: req.user!.partSkills },
       )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
@@ -109,7 +110,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         return res.status(400).json({ message: 'Antrean harus dialokasikan ke shift sebelum cetak.' })
       }
 
-      const quantity = await getKanbanQuantity(queueItem.partNumber, queueItem.model)
+      const quantity = queueItem.productionDate ? queueItem.taken : await getKanbanQuantity(queueItem.partNumber, queueItem.model)
       if (!quantity) {
         return res.status(400).json({ message: `Jumlah Kanban untuk ${queueItem.partNumber} belum dikonfigurasi.` })
       }
@@ -193,7 +194,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         partNumber: queueItem.partNumber,
         line: queueItem.line,
         targetShift: queueItem.targetShift,
-        targetDate: queueItem.collectDate?.toISOString().slice(0, 10) ?? null,
+        targetDate: (queueItem.productionDate ?? queueItem.collectDate)?.toISOString().slice(0, 10) ?? null,
         at: completed.createdAt.toISOString(),
       })
       return res.json({ ok: true, job: completed })
@@ -289,7 +290,7 @@ router.post('/print/recover', requireRole('admin'), async (req: AuthenticatedReq
       partNumber: item.partNumber,
       line: item.line,
       targetShift: item.targetShift,
-      targetDate: item.collectDate?.toISOString().slice(0, 10) ?? null,
+      targetDate: (item.productionDate ?? item.collectDate)?.toISOString().slice(0, 10) ?? null,
       at: new Date().toISOString(),
     })
     res.json({ ok: true, item: recovered })

@@ -31,10 +31,10 @@ async function createUatAdmin() {
     console.error(`UAT_DATABASE_IDENTITY=${JSON.stringify(verified)}`)
 
     const isValid =
-      verified.database === 'wpc_test_20261212' &&
-      verified.schema === 'public' &&
+      verified.database === target.name &&
+      verified.schema === target.schema &&
       (verified.address === '127.0.0.1' || verified.address === '::1' || verified.address === '::ffff:127.0.0.1') &&
-      verified.port === 5432
+      verified.port === target.port
 
     if (!isValid) {
       console.error('UAT_FAILURE=DATABASE_IDENTITY_MISMATCH')

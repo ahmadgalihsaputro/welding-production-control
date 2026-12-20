@@ -29,6 +29,7 @@ function makeClient(options: {
   stockMoveCount?: number
   queue?: typeof archivedQueue | null
   job?: { spoolStatus: string } | null
+  scanEvents?: Array<{ partNumber: string; qtyPcs: number; queueItemId: string | null }>
 } = {}) {
   const calls: Array<{ name: string; args: unknown }> = []
   const tx = {
@@ -59,6 +60,12 @@ function makeClient(options: {
     },
     queueItem: {
       findFirst: async () => options.queue ?? null,
+    },
+    kanbanScanEvent: {
+      findMany: async (args: unknown) => {
+        calls.push({ name: 'scan-event-findMany', args })
+        return options.scanEvents ?? []
+      },
     },
     queuePrintJob: {
       findUnique: async () => options.job ?? null,
@@ -125,6 +132,70 @@ test('collect pickup reversal requires the linked queue to be archived and unpri
     status: 'safe',
     delta: 25,
   })
+})
+
+test('stock-only pickup matches one scan event but remains blocked for manual reconciliation', async () => {
+  const entry = { ...baseEntry, type: 'Collect Pickup', reference: 'SCAN:K-1', qty: -25 }
+  const { calls, runner } = makeClient({
+    entry,
+    scanEvents: [{ partNumber: 'P-1', qtyPcs: 25, queueItemId: null }],
+  })
+
+  await assert.rejects(
+    () => reverseLedgerTransaction(runner as never, entry.id, 'Admin', 'Salah input'),
+    /Pickup stok-only tercatat.*rekonsiliasi manual/i,
+  )
+
+  const lookup = calls.find((call) => call.name === 'scan-event-findMany')?.args
+  assert.deepEqual(lookup, {
+    where: { kanbanId: 'K-1' },
+    select: { partNumber: true, qtyPcs: true, queueItemId: true },
+  })
+  assert.equal(calls.some((call) => call.name === 'stock-move'), false)
+  assert.equal(calls.some((call) => call.name === 'ledger-create'), false)
+  assert.equal(calls.some((call) => call.name === 'audit'), false)
+})
+
+test('missing, mismatched, or ambiguous scan events stay manual and never infer by part number', async () => {
+  const entry = { ...baseEntry, type: 'Collect Pickup', reference: 'SCAN:K-1', qty: -25 }
+  const cases = [
+    { scanEvents: [], message: /KanbanScanEvent.*tidak ditemukan/i },
+    {
+      scanEvents: [{ partNumber: 'P-2', qtyPcs: 25, queueItemId: null }],
+      message: /tidak cocok/i,
+    },
+    {
+      scanEvents: [{ partNumber: 'P-1', qtyPcs: 20, queueItemId: null }],
+      message: /tidak cocok/i,
+    },
+    {
+      scanEvents: [{ partNumber: 'P-1', qtyPcs: 25, queueItemId: 'QUEUE-1' }],
+      message: /tidak cocok/i,
+    },
+    {
+      scanEvents: [
+        { partNumber: 'P-1', qtyPcs: 25, queueItemId: null },
+        { partNumber: 'P-1', qtyPcs: 25, queueItemId: null },
+      ],
+      message: /ambigu/i,
+    },
+  ]
+
+  for (const scenario of cases) {
+    const { calls, runner } = makeClient({ entry, scanEvents: scenario.scanEvents })
+    await assert.rejects(
+      () => reverseLedgerTransaction(runner as never, entry.id, 'Admin', 'Salah input'),
+      scenario.message,
+    )
+    assert.deepEqual(
+      calls.find((call) => call.name === 'scan-event-findMany')?.args,
+      {
+        where: { kanbanId: 'K-1' },
+        select: { partNumber: true, qtyPcs: true, queueItemId: true },
+      },
+    )
+    assert.equal(calls.some((call) => call.name === 'stock-move'), false)
+  }
 })
 
 test('store in reversal requires a confirmed spooled print job', () => {

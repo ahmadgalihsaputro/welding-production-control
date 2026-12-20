@@ -6,9 +6,10 @@ import { planningFixtures } from '../helpers/planningFixtures.js'
 
 
 const { prisma } = await import('../../src/lib/prisma.js')
-const { createProductionScanRequest } = await import('../../src/lib/scan.js')
+const { createProductionScanFromPartNumber, createProductionScanRequest } = await import('../../src/lib/scan.js')
 const { resolveCollectTargetShift } = await import('../../src/lib/collectShift.js')
 const { loadProductionCalendar } = await import('../../src/lib/productionCalendar.js')
+const { reverseLedgerTransaction } = await import('../../src/lib/ledgerReversal.js')
 type ScanActor = import('../../src/lib/scan.js').ScanActor
 type ScanPartType = import('../../src/lib/scanAccess.js').ScanPartType
 
@@ -42,10 +43,10 @@ function dateKey(date: string): Date {
   return new Date(`${date}T00:00:00.000Z`)
 }
 
-async function createFixture(planPcs?: number, partType: ScanPartType = 'Assy'): Promise<Fixture> {
+async function createFixture(planPcs?: number, partType: ScanPartType = 'Assy', lineName?: string): Promise<Fixture> {
   const suffix = randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
   const partNumber = `T5${suffix}`
-  const line = `T5-LINE-${suffix}`
+  const line = lineName ?? `T5-LINE-${suffix}`
   const model = `T5-M-${suffix}`
   const storeLocation = `T5-STORE-${suffix}`
 
@@ -157,8 +158,9 @@ async function withFixture<T>(
   planPcs: number | undefined,
   run: (fixture: Fixture) => Promise<T>,
   partType: ScanPartType = 'Assy',
+  lineName?: string,
 ): Promise<T> {
-  const fixture = await createFixture(planPcs, partType)
+  const fixture = await createFixture(planPcs, partType, lineName)
   try {
     return await run(fixture)
   } finally {
@@ -204,6 +206,269 @@ test('valid assy collect scan creates QueueItem directly and no pending Producti
     const audits = await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } })
     assert.equal(audits, 1)
   })
+})
+
+test('concurrent Robot G retries with one box and one key record one stock pickup', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    const idempotencyKey = randomUUID()
+    try {
+      await prisma.stockItem.update({
+        where: { partNumber: fixture.partNumber },
+        data: { store: QTY_PER_KANBAN },
+      })
+      const results = await Promise.all([
+        createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, idempotencyKey),
+        createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, idempotencyKey),
+      ])
+      assert.ok(results.every((result) => result.ok), results.map((result) => result.ok ? '' : result.message).join('; '))
+      if (!results[0].ok || !results[1].ok) return
+      assert.equal(results[0].value.queueItemId, undefined)
+      assert.equal(results[1].value.queueItemId, undefined)
+      assert.equal(results[1].value.id, results[0].value.id)
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 0)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.productionRequest.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } }), 1)
+      const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+      assert.equal(plan.scannedKanban, 1)
+      assert.equal(plan.scannedPcs, QTY_PER_KANBAN)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('a new Robot G key takes the next box when stock remains', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      await prisma.stockItem.update({
+        where: { partNumber: fixture.partNumber },
+        data: { store: 2 * QTY_PER_KANBAN },
+      })
+      const first = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      const second = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.ok(first.ok, first.ok ? '' : first.message)
+      assert.ok(second.ok, second.ok ? '' : second.message)
+      assert.notEqual(first.ok && first.value.id, second.ok && second.value.id)
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 0)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 2)
+      assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 2)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+      const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+      assert.equal(plan.scannedKanban, 2)
+      assert.equal(plan.scannedPcs, 2 * QTY_PER_KANBAN)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('Robot G replay stays stock-only when pilot gate changes', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    const key = randomUUID()
+    try {
+      await prisma.stockItem.update({
+        where: { partNumber: fixture.partNumber },
+        data: { store: QTY_PER_KANBAN },
+      })
+      process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+      const first = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, key)
+      process.env.STAGE4_OPERATIONS_ENABLED = 'false'
+      const replay = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, key)
+
+      assert.ok(first.ok, first.ok ? '' : first.message)
+      assert.ok(replay.ok, replay.ok ? '' : replay.message)
+      if (!first.ok || !replay.ok) return
+      assert.equal(replay.value.id, first.value.id)
+      assert.equal(replay.value.queueItemId, undefined)
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 0)
+      assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('Robot G legacy Kanban payload keeps duplicate protection in stock-only mode', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      const payload = fixture.payload(`${fixture.partNumber}-LEGACY`)
+      const first = await createProductionScanRequest(payload, actor, SCAN_TIME)
+      const duplicate = await createProductionScanRequest(payload, actor, SCAN_TIME)
+
+      assert.ok(first.ok, first.ok ? '' : first.message)
+      assert.equal(duplicate.ok, false)
+      if (duplicate.ok) return
+      assert.equal(duplicate.status, 409)
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 1000 - QTY_PER_KANBAN)
+      assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('enabled pilot gate preserves queue behavior for a nonpilot line', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      const result = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.ok(result.ok, result.ok ? '' : result.message)
+      if (!result.ok) return
+      assert.ok(result.value.queueItemId)
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 1000 - QTY_PER_KANBAN)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 1)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot H')
+})
+
+test('enabled pilot gate preserves Sub Assy queue behavior on Robot G', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      const result = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.ok(result.ok, result.ok ? '' : result.message)
+      if (!result.ok) return
+      assert.equal(result.value.type, 'Sub_Assy')
+      assert.ok(result.value.queueItemId)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 1)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Sub_Assy', 'Robot G')
+})
+
+test('Robot G without a published plan remains stock-only with no fallback queue', async () => {
+  await withFixture(undefined, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      const result = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.ok(result.ok, result.ok ? '' : result.message)
+      if (!result.ok) return
+      assert.equal(result.value.planStatus, 'unplanned')
+      assert.equal(result.value.queueItemId, undefined)
+      const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: result.value.id } })
+      assert.equal(event.outcome, 'unplanned')
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.collectPlan.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('new stock-only scan with insufficient stock is rejected without side effects', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      await prisma.stockItem.update({
+        where: { partNumber: fixture.partNumber },
+        data: { store: 0 },
+      })
+      const result = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.equal(result.ok, false)
+      if (result.ok) return
+      assert.equal(result.status, 409)
+      assert.match(result.message, /tidak mencukupi/i)
+      assert.equal(await prisma.kanbanScanEvent.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.queueItem.count({ where: { partNumber: fixture.partNumber } }), 0)
+      assert.equal(await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } }), 0)
+      const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+      assert.equal(plan.scannedKanban, 0)
+      assert.equal(plan.scannedPcs, 0)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
+})
+
+test('manual reconciliation verifies stock-only scan trace and leaves correction to Admin', async () => {
+  await withFixture(40, async (fixture) => {
+    const previousGate = process.env.STAGE4_OPERATIONS_ENABLED
+    process.env.STAGE4_OPERATIONS_ENABLED = 'true'
+    try {
+      await prisma.stockItem.update({
+        where: { partNumber: fixture.partNumber },
+        data: { store: QTY_PER_KANBAN },
+      })
+      const scan = await createProductionScanFromPartNumber(fixture.partNumber, actor, SCAN_TIME, randomUUID())
+      assert.ok(scan.ok, scan.ok ? '' : scan.message)
+      if (!scan.ok) return
+      const event = await prisma.kanbanScanEvent.findUniqueOrThrow({ where: { id: scan.value.id } })
+      const pickup = await prisma.ledgerEntry.findFirstOrThrow({
+        where: { type: 'Collect Pickup', reference: `SCAN:${event.kanbanId}` },
+      })
+      assert.equal(event.partNumber, pickup.partNumber)
+      assert.equal(event.qtyPcs, Math.abs(pickup.qty))
+      assert.equal(event.queueItemId, null)
+
+      await assert.rejects(
+        () => reverseLedgerTransaction(prisma, pickup.id, 'Admin Reconciliation Test', 'manual review only'),
+        /Pickup stok-only tercatat.*diotorisasi Admin/i,
+      )
+
+      assert.equal(await prisma.stockItem.findUniqueOrThrow({
+        where: { partNumber: fixture.partNumber },
+        select: { store: true },
+      }).then((stock) => stock.store), 0)
+      assert.equal(await prisma.ledgerEntry.count({
+        where: { partNumber: fixture.partNumber, type: 'Reversal' },
+      }), 0)
+      assert.equal(await prisma.ledgerEntry.count({ where: { partNumber: fixture.partNumber } }), 1)
+      assert.equal(await prisma.auditLog.count({ where: { title: { contains: fixture.partNumber } } }), 1)
+      const plan = await prisma.collectPlan.findFirstOrThrow({ where: { partNumber: fixture.partNumber } })
+      assert.equal(plan.scannedKanban, 1)
+      assert.equal(plan.scannedPcs, QTY_PER_KANBAN)
+    } finally {
+      if (previousGate === undefined) delete process.env.STAGE4_OPERATIONS_ENABLED
+      else process.env.STAGE4_OPERATIONS_ENABLED = previousGate
+    }
+  }, 'Assy', 'Robot G')
 })
 
 const scanPartTypes: ScanPartType[] = ['Assy', 'Sub_Assy', 'Press_Part', 'Child_Part', 'Bolt', 'Nut']

@@ -42,6 +42,23 @@ export function collectDatesInPeriod(calendar: PlanCalendar, periodStart: string
   return dates
 }
 
+export function editCollectDates(
+  calendar: PlanCalendar,
+  periodStart: string,
+  periodEnd: string,
+  savedStart: string,
+  savedEnd: string,
+  savedDates: string[],
+): string[] {
+  const currentDates = collectDatesInPeriod(calendar, periodStart, periodEnd)
+  if (periodStart !== savedStart || periodEnd !== savedEnd || savedDates.length === 0) return currentDates
+  const historicalDates = [...new Set(savedDates)].sort()
+  if (historicalDates.some((date) => !toDateOnly(date) || date < periodStart || date > periodEnd)) {
+    throw new Error('Saved collect dates are outside the plan period.')
+  }
+  return historicalDates
+}
+
 /**
  * Split an integer total across days. The remainder goes to the earliest dates,
  * one piece per day, so the sum always equals the total.
@@ -67,7 +84,13 @@ export function distributeDays(total: number, dates: string[], qtyPerKanban: num
   if (!Number.isInteger(qtyPerKanban) || qtyPerKanban < 1) {
     throw new Error('Quantity per kanban must be a positive integer.')
   }
-  const quantities = splitEvenly(total, dates.length)
+  const boxes = splitEvenly(Math.floor(total / qtyPerKanban), dates.length)
+  const quantities = boxes.map((count) => count * qtyPerKanban)
+  const remainder = total % qtyPerKanban
+  if (remainder > 0) {
+    const leastLoaded = boxes.indexOf(Math.min(...boxes))
+    quantities[leastLoaded] += remainder
+  }
   let cumulative = 0
   return dates.map((date, index) => {
     const customerCollectQty = quantities[index]
@@ -217,7 +240,13 @@ export const weeklyPlanCreateSchema = z
     }
   })
 
+export const weeklyPlanPatchSchema = z.intersection(
+  weeklyPlanCreateSchema,
+  z.object({ revision: z.number().int().positive() }),
+)
+
 export type WeeklyPlanCreateInput = z.infer<typeof weeklyPlanCreateSchema>
+export type WeeklyPlanPatchInput = z.infer<typeof weeklyPlanPatchSchema>
 
 export const weeklyPlanCancelSchema = z.object({
   reason: z.string().trim().min(10).max(500).optional(),

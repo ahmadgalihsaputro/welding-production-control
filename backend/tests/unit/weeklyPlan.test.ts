@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import {
   collectDatesInPeriod,
+  editCollectDates,
   distributeDays,
   distributionTotal,
   isEligibleAssyPart,
@@ -10,6 +11,7 @@ import {
   splitEvenly,
   weeklyPlanCancelSchema,
   weeklyPlanCreateSchema,
+  weeklyPlanPatchSchema,
   mapDailyCollectQuantities,
   hasPersistedAllocationData,
   type PlanCalendar,
@@ -21,6 +23,14 @@ const calendar: PlanCalendar = {
 }
 
 describe('Weekly plan — periode dan working days', () => {
+  test('notes-only edit retains saved dates after calendar changes; new period uses current calendar', () => {
+    const changed: PlanCalendar = { workdays: [2, 3, 4, 5], holidays: [] }
+    const saved = ['2026-12-14', '2026-12-15']
+    assert.deepEqual(editCollectDates(changed, '2026-12-14', '2026-12-15',
+      '2026-12-14', '2026-12-15', saved), saved)
+    assert.deepEqual(editCollectDates(changed, '2026-12-14', '2026-12-16',
+      '2026-12-14', '2026-12-15', saved), ['2026-12-15', '2026-12-16'])
+  })
   test('override menang atas holiday, sementara cuti bersama tetap kandidat', () => {
     const setting = {
       workdays: [1, 2, 3, 4, 5],
@@ -58,6 +68,21 @@ describe('Weekly plan — periode dan working days', () => {
 })
 
 describe('Weekly plan — distribusi quantity', () => {
+  test('weekly totals distribute full Master Data boxes before leftover PCS across workdays', () => {
+    const dates = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']
+    for (const [total, packaging, expected] of [
+      [117, 39, [39, 39, 39, 0, 0]],
+      [75, 25, [25, 25, 25, 0, 0]],
+      [100, 30, [30, 30, 30, 10, 0]],
+      [12, 30, [12, 0, 0, 0, 0]],
+      [156, 78, [78, 78, 0, 0, 0]],
+    ] as const) {
+      const days = distributeDays(total, dates, packaging)
+      assert.deepEqual(days.map((day) => day.customerCollectQty), expected)
+      assert.equal(days.reduce((sum, day) => sum + day.customerCollectQty, 0), total)
+      assert.deepEqual(days.map((day) => day.plannedKanban), expected.map((qty) => Math.floor(qty / packaging)))
+    }
+  })
   test('distribusi rata', () => {
     assert.deepEqual(splitEvenly(1170, 5), [234, 234, 234, 234, 234])
   })
@@ -88,12 +113,12 @@ describe('Weekly plan — distribusi quantity', () => {
     const dates = collectDatesInPeriod(calendar, '2026-12-14', '2026-12-18')
     const days = distributeDays(1171, dates, 39)
     assert.equal(days.length, 4)
-    assert.equal(days[0].customerCollectQty, 293)
-    assert.equal(days[0].plannedKanban, 7)
-    assert.equal(days[0].partialPcs, 20)
+    assert.equal(days[0].customerCollectQty, 312)
+    assert.equal(days[0].plannedKanban, 8)
+    assert.equal(days[0].partialPcs, 0)
     assert.deepEqual(
       days.map((day) => day.cumulativeQty),
-      [293, 586, 879, 1171],
+      [312, 624, 898, 1171],
     )
     assert.equal(distributionTotal(days.map((day) => day.customerCollectQty)), 1171)
   })
@@ -168,6 +193,12 @@ describe('Weekly plan — validasi input', () => {
 
   test('legacy weekly totals remain valid', () => {
     assert.equal(weeklyPlanCreateSchema.safeParse(base).success, true)
+  })
+
+  test('PATCH requires a positive client-loaded revision', () => {
+    assert.equal(weeklyPlanPatchSchema.safeParse({ ...base, revision: 1 }).success, true)
+    assert.equal(weeklyPlanPatchSchema.safeParse(base).success, false)
+    assert.equal(weeklyPlanPatchSchema.safeParse({ ...base, revision: 0 }).success, false)
   })
 
   test('daily input preserves explicit zero alongside positive demand', () => {

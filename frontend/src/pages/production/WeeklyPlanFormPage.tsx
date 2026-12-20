@@ -1,5 +1,5 @@
 import { CalendarDays, PackageSearch, Save, ShieldCheck, X, AlertCircle, Info } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -8,28 +8,40 @@ import { FormDialog } from '../../components/ui/FormDialog'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useConfirmation } from '../../contexts/ConfirmationContext'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, describeApiError } from '../../lib/api'
 import { listParts, listWorkAreas, type ProductionPartRecord, type PartType } from '../../lib/masterApi'
-import { createWeeklyPlan, updateWeeklyPlan, type WeeklyPlanCreateInput, type WeeklyProductionPlan } from '../../lib/weeklyPlanApi'
-import type { WeeklyPlanLine, WeeklyPlanDay } from '../../types'
-import { collectDatesInPeriod, distributeDays, lineMasterDataStatus, type DistributedDay } from '../../lib/weeklyPlanLib'
+import {
+  createWeeklyPlan,
+  getWeeklyPlan,
+  isWeeklyPlanRevisionConflict,
+  updateWeeklyPlan,
+  type WeeklyPlanCreateInput,
+  type WeeklyPlanUpdateInput,
+  type WeeklyProductionPlan,
+} from '../../lib/weeklyPlanApi'
+import type { WeeklyPlanDay } from '../../types'
+import {
+  collectDatesInPeriod,
+  distributeDays,
+  hasCompleteWeeklyTotals,
+  hasWeeklyQuantityChanged,
+  lineMasterDataStatus,
+  reconcileWeeklyPlanLines,
+  restoreLinesForPeriodRollback,
+  runOnce,
+  runRemoveLineAfterQtyLossConfirmation,
+  runSaveAfterQtyLossConfirmation,
+  toDailyPlanLines,
+  type DistributedDay,
+} from '../../lib/weeklyPlanLib'
 import { formatNumber, formatDateIndo, parseDateOnly } from '../../lib/utils'
 import { getProductionCalendar, type ProductionCalendarSource } from '../../lib/settingsApi'
 import { togglePageSelection } from '../../lib/weeklyPlanGrid'
+import { loadWeeklyPlanFormSnapshot, weeklyPlanFormReducer, type WeeklyPlanFormLine } from '../../lib/weeklyPlanFormState'
 
 const categories: PartType[] = ['Assy']
-
-interface FormLine {
-  partNumber: string
-  part?: ProductionPartRecord
-  productionLine: string
-  packaging: number | null
-  masterDataStatus: 'OK' | 'MASTER_DATA_MISSING'
-  masterDataIssues: string[]
-  weeklyTotalQty: string
-  distributedDays: DistributedDay[]
-}
 
 function newOperationKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -40,28 +52,34 @@ function newOperationKey() {
 
 export function WeeklyPlanFormPage() {
   const { user } = useAuth()
+  const { confirm } = useConfirmation()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const isEdit = !!id
   const isAdmin = user?.role === 'admin'
 
   const [allParts, setAllParts] = useState<ProductionPartRecord[]>([])
-  const [lines, setLines] = useState<FormLine[]>([])
-  const [periodStart, setPeriodStart] = useState('')
-  const [periodEnd, setPeriodEnd] = useState('')
+  const [formState, dispatchForm] = useReducer(weeklyPlanFormReducer, {
+    period: { start: '', end: '', valid: false, collectDates: [], workingDays: 0 },
+    lines: [],
+    removedCollectQty: [],
+  })
+  const { lines, removedCollectQty } = formState
+  const { start: periodStart, end: periodEnd, valid: periodValid, collectDates, workingDays } = formState.period
   const [planNumber, setPlanNumber] = useState('')
   const [notes, setNotes] = useState('')
-  const [workingDays, setWorkingDays] = useState(0)
-  const [collectDates, setCollectDates] = useState<string[]>([])
   const [productionCalendar, setProductionCalendar] = useState<ProductionCalendarSource>({
     workdays: [1, 2, 3, 4, 5],
     holidays: [],
     source: 'default',
   })
-  const [distributionErrors, setDistributionErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
+  const [partsReady, setPartsReady] = useState(false)
+  const [calendarReady, setCalendarReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [revisionConflict, setRevisionConflict] = useState(false)
+  const [reloadFailed, setReloadFailed] = useState(false)
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'all' | PartType>('all')
@@ -70,13 +88,21 @@ export function WeeklyPlanFormPage() {
   const [pickerPage, setPickerPage] = useState(1)
   const [selectedPartNumbers, setSelectedPartNumbers] = useState<Set<string>>(new Set())
   const [showPartPicker, setShowPartPicker] = useState(false)
-  const [existingPlan, setExistingPlan] = useState<WeeklyProductionPlan | null>(null)
+  const [loadedSnapshot, setLoadedSnapshot] = useState<Awaited<ReturnType<typeof loadWeeklyPlanFormSnapshot>> | null>(null)
+  const periodRollbackRef = useRef<typeof formState.period | null>(null)
+  const operationInFlightRef = useRef(false)
+  const routeIdRef = useRef(id)
+  routeIdRef.current = id
+  const loadRequestRef = useRef(0)
+  const partsRef = useRef(allParts)
+  partsRef.current = allParts
 
   useEffect(() => {
+    if (isEdit) return
     void getProductionCalendar()
-      .then(setProductionCalendar)
-      .catch((loadError) => setError(describeApiError(loadError, 'Gagal memuat kalender produksi.')))
-  }, [])
+      .then((calendar) => { setProductionCalendar(calendar); setCalendarReady(true) })
+      .catch((loadError) => { setCalendarReady(false); setError(describeApiError(loadError, 'Gagal memuat kalender produksi. Muat ulang halaman.')) })
+  }, [isEdit])
 
   const loadParts = useCallback(async () => {
     try {
@@ -93,48 +119,45 @@ export function WeeklyPlanFormPage() {
         && part.packaging > 0
         && workAreas.some((area) =>
           area.line === part.line && area.type === part.type && area.process === part.process)))
+      setPartsReady(true)
     } catch (loadError) {
+      setPartsReady(false)
       setError(describeApiError(loadError, 'Gagal memuat daftar part.'))
+      if (isEdit) setLoading(false)
     } finally {
-      setLoading(false)
+      if (!isEdit) setLoading(false)
     }
-  }, [])
+  }, [isEdit])
 
   const loadExistingPlan = useCallback(async () => {
     if (!isEdit || !id) return
+    const requestedId = id
+    const request = ++loadRequestRef.current
     try {
       setLoading(true)
-      const { getWeeklyPlan } = await import('../../lib/weeklyPlanApi')
-      const plan = await getWeeklyPlan(id)
-      setExistingPlan(plan)
-      setPlanNumber(plan.planNumber)
-      setPeriodStart(plan.periodStart.slice(0, 10))
-      setPeriodEnd(plan.periodEnd.slice(0, 10))
-      setNotes(plan.notes ?? '')
-      const savedDates = [...new Set(plan.lines.flatMap((line) => line.days.map((day) => day.collectDate.slice(0, 10))))].sort()
-      setCollectDates(savedDates)
-      setWorkingDays(savedDates.length)
-
-      const loadedLines: FormLine[] = plan.lines.map((line: WeeklyPlanLine) => {
-        const part = allParts.find((p) => p.partNumber === line.partNumber)
-        const totalQty = line.days.reduce((sum, day) => sum + day.customerCollectQty, 0)
-        const distributed = distributeDays(totalQty, savedDates, line.qtyPerKanban)
-        return {
-          partNumber: line.partNumber,
-          part,
-          productionLine: line.line,
-          packaging: line.qtyPerKanban,
-          masterDataStatus: line.masterDataStatus,
-          masterDataIssues: line.masterDataIssues ?? [],
-          weeklyTotalQty: String(totalQty),
-          distributedDays: distributed,
-        }
+      const snapshot = await loadWeeklyPlanFormSnapshot(id, getWeeklyPlan, getProductionCalendar, partsRef.current)
+      if (request !== loadRequestRef.current || requestedId !== routeIdRef.current) return
+      setLoadedSnapshot(snapshot)
+      setProductionCalendar(snapshot.calendar)
+      setCalendarReady(true)
+      setRevisionConflict(false)
+      setReloadFailed(false)
+      setError('')
+      setPlanNumber(snapshot.plan.planNumber)
+      setNotes(snapshot.plan.notes ?? '')
+      periodRollbackRef.current = null
+      dispatchForm({
+        type: 'load',
+        period: snapshot.form.period,
+        lines: snapshot.form.lines,
       })
-      setLines(loadedLines)
     } catch (loadError) {
-      setError(describeApiError(loadError, 'Gagal memuat rencana yang akan diedit.'))
+      if (request === loadRequestRef.current && requestedId === routeIdRef.current) {
+        setReloadFailed(true)
+        setError(describeApiError(loadError, 'Gagal memuat rencana dan kalender. Coba muat ulang data terbaru.'))
+      }
     } finally {
-      setLoading(false)
+      if (request === loadRequestRef.current && requestedId === routeIdRef.current) setLoading(false)
     }
   }, [isEdit, id])
 
@@ -143,35 +166,43 @@ export function WeeklyPlanFormPage() {
   }, [loadParts])
 
   useEffect(() => {
-    if (isEdit) {
+    if (isEdit && partsReady) {
       void loadExistingPlan()
     }
-  }, [isEdit, loadExistingPlan])
+    return () => { loadRequestRef.current++ }
+  }, [isEdit, partsReady, loadExistingPlan])
 
   const handlePeriodChange = (field: 'periodStart' | 'periodEnd', value: string) => {
     const nextStart = field === 'periodStart' ? value : periodStart
     const nextEnd = field === 'periodEnd' ? value : periodEnd
+    if (periodRollbackRef.current === null && periodValid) {
+      periodRollbackRef.current = formState.period
+    }
     let nextDates: string[]
     try {
       nextDates = collectDatesInPeriod(productionCalendar, nextStart, nextEnd)
     } catch {
       nextDates = []
     }
-    if (field === 'periodStart') setPeriodStart(value)
-    else setPeriodEnd(value)
-    setCollectDates(nextDates)
-    setWorkingDays(nextDates.length)
-    setLines((prev) => prev.map((line) => {
-      const total = Number(line.weeklyTotalQty) || 0
-      const distributed = total > 0 && nextDates.length > 0 && line.packaging
-        ? distributeDays(total, nextDates, line.packaging)
-        : []
-      return {
+    if (nextDates.length === 0) {
+      dispatchForm({ type: 'draftPeriod', field: field === 'periodStart' ? 'start' : 'end', value })
+      return
+    }
+
+    const reconciliation = reconcileWeeklyPlanLines(lines, removedCollectQty, nextDates)
+    if (reconciliation.removedByPart.length === 0) periodRollbackRef.current = null
+    dispatchForm({
+      type: 'reconcile',
+      period: { start: nextStart, end: nextEnd },
+      dates: nextDates,
+      lines: reconciliation.lines.map((line, index) => ({
         ...line,
-        distributedDays: distributed,
-      }
-    }))
-    validateDistribution()
+        weeklyTotalQty: lines[index].weeklyTotalQty === ''
+          ? ''
+          : String(line.distributedDays.reduce((sum, day) => sum + day.customerCollectQty, 0)),
+      })),
+      removedCollectQty: reconciliation.removedByPart,
+    })
   }
 
   const handleAddLine = () => {
@@ -185,7 +216,7 @@ export function WeeklyPlanFormPage() {
     const distributed = collectDates.length > 0 && part.packaging
       ? distributeDays(0, collectDates, part.packaging)
       : []
-    setLines((prev) => [...prev, {
+    dispatchForm({ type: 'add', line: {
       partNumber: part.partNumber,
       part,
       productionLine: part.line,
@@ -194,7 +225,7 @@ export function WeeklyPlanFormPage() {
       masterDataIssues: masterData.issues,
       weeklyTotalQty: '',
       distributedDays: distributed,
-    }])
+    } })
   }
 
   const handleAddSelectedParts = () => {
@@ -207,34 +238,47 @@ export function WeeklyPlanFormPage() {
 
   const handleWeeklyQtyChange = (index: number, value: string) => {
     if (value !== '' && !/^\d*$/.test(value)) return
-    setLines((prev) => prev.map((line, lineIndex) => lineIndex === index
-      ? {
-          ...line,
-          weeklyTotalQty: value,
-          distributedDays: collectDates.length > 0 && line.packaging && value !== ''
-            ? distributeDays(Number(value), collectDates, line.packaging)
-            : [],
-        }
-      : line))
-    validateDistribution()
+    dispatchForm({ type: 'quantity', index, value, dates: collectDates })
   }
 
-  const validateDistribution = useCallback(() => {
-    const errors: Record<string, string> = {}
-    lines.forEach((line) => {
-      const total = Number(line.weeklyTotalQty) || 0
-      if (total > 0 && collectDates.length > 0 && line.packaging) {
-        const remainder = total % collectDates.length
-        if (remainder !== 0) {
-          errors[line.partNumber] = `Total ${total} tidak habis dibagi ${collectDates.length} hari kerja (sisa ${remainder}). Sesuaikan total atau hari kerja.`
-        }
+  const handleWeeklyQtyDraftChange = (index: number, value: string) => {
+    if (value !== '' && !/^\d*$/.test(value)) return
+    dispatchForm({ type: 'editQuantity', index, value })
+  }
+
+  const handleRemoveLine = (partNumber: string) => {
+    const line = lines.find((item) => item.partNumber === partNumber)
+    if (!line) return
+    void runOnce(operationInFlightRef, async () => {
+      setSaving(true)
+      if (!revisionConflict) setError('')
+      try {
+        await runRemoveLineAfterQtyLossConfirmation(
+          line,
+          removedCollectQty,
+          (message) => confirm({
+            title: 'Konfirmasi penghapusan PN',
+            message,
+            confirmLabel: 'Hapus PN',
+            cancelLabel: 'Pertahankan PN',
+            tone: 'danger',
+          }),
+          () => {
+            dispatchForm({ type: 'remove', partNumber })
+          },
+          loadedSnapshot && loadedSnapshot.id === id
+            ? loadedSnapshot.plan.lines.find((saved) => saved.partNumber === partNumber)?.days.map((day) => ({
+                collectDate: day.collectDate.slice(0, 10),
+                customerCollectQty: day.customerCollectQty,
+              })) ?? []
+            : [],
+        )
+      } catch (removeError) {
+        setError(describeApiError(removeError, 'Gagal menghapus PN.'))
+      } finally {
+        setSaving(false)
       }
     })
-    setDistributionErrors(errors)
-  }, [lines, collectDates])
-
-  const handleRemoveLine = (index: number) => {
-    setLines((prev) => prev.filter((_, i) => i !== index))
   }
 
   const availableParts = useMemo(() => {
@@ -255,27 +299,28 @@ export function WeeklyPlanFormPage() {
   const lineOptions = useMemo(() => [...new Set(lines.map((line) => line.productionLine))].sort(), [lines])
 
   const hasMissingMasterData = lines.some((l) => l.masterDataStatus === 'MASTER_DATA_MISSING')
-  const hasInvalidDates = !periodStart || !periodEnd || collectDates.length === 0
+  const hasInvalidDates = !periodValid || !periodStart || !periodEnd || collectDates.length === 0
   const hasLines = lines.length > 0
-  const allWeeklyQtyComplete = lines.every((line) => line.weeklyTotalQty !== '' && /^\d+$/.test(line.weeklyTotalQty))
+  const allWeeklyQtyComplete = hasCompleteWeeklyTotals(lines)
   const hasPositiveDemand = lines.some((line) => Number(line.weeklyTotalQty) > 0)
   const planTotalQty = allWeeklyQtyComplete
     ? lines.reduce((sum, line) => sum + Number(line.weeklyTotalQty), 0)
     : null
-  const hasDistributionErrors = Object.keys(distributionErrors).length > 0
-  const canSave = hasLines && !hasInvalidDates && allWeeklyQtyComplete && hasPositiveDemand && !hasDistributionErrors && !saving
+  const hasMatchingTotals = lines.every((line) =>
+    Number(line.weeklyTotalQty) === line.distributedDays.reduce((sum, day) => sum + day.customerCollectQty, 0))
+  const canSave = hasLines && !hasInvalidDates && allWeeklyQtyComplete && hasMatchingTotals && hasPositiveDemand && !saving && !loading && partsReady && calendarReady && !revisionConflict && !reloadFailed && (!isEdit || loadedSnapshot?.id === id)
 
-  const handleSave = async () => {
+  const handleSave = () => runOnce(operationInFlightRef, async () => {
     if (!isAdmin) {
       setError('Hanya Admin yang boleh menyimpan rencana.')
       return
     }
+    if (revisionConflict) {
+      setError('Data telah diubah oleh pengguna lain. Muat ulang data terbaru sebelum menyimpan.')
+      return
+    }
     if (!canSave) {
-      if (hasDistributionErrors) {
-        setError('Ada error distribusi: ' + Object.values(distributionErrors).join('; '))
-      } else {
-        setError('Isi Total Order Mingguan untuk setiap PN dan pastikan total rencana lebih dari 0.')
-      }
+      setError('Isi Total Order Mingguan untuk setiap PN dan pastikan total rencana lebih dari 0.')
       return
     }
 
@@ -283,38 +328,80 @@ export function WeeklyPlanFormPage() {
     setError('')
     setNotice('')
 
-    const input: WeeklyPlanCreateInput = {
-      planNumber: planNumber.trim() || undefined,
-      periodStart,
-      periodEnd,
-      notes: notes.trim() || null,
-      lines: lines.map((l) => ({
-        partNumber: l.partNumber,
-        days: collectDates.map((date, index) => ({
-          collectDate: date,
-          customerCollectQty: l.distributedDays[index]?.customerCollectQty ?? 0,
-        })),
-      })),
-    }
-
     try {
-      let result: WeeklyProductionPlan
-      if (isEdit && id) {
-        result = await updateWeeklyPlan(id, input)
-        setNotice(`Rencana ${result.planNumber} berhasil diperbarui (rev ${result.revision}).`)
-      } else {
-        result = await createWeeklyPlan(input)
-        setNotice(`Rencana ${result.planNumber} berhasil dibuat.`)
+      const input: WeeklyPlanCreateInput = {
+        planNumber: planNumber.trim() || undefined,
+        periodStart,
+        periodEnd,
+        notes: notes.trim() || null,
+        lines: toDailyPlanLines(lines, collectDates),
       }
-      navigate(`/production/weekly-plan/${result.id}`)
+      const saved = await runSaveAfterQtyLossConfirmation(
+        removedCollectQty,
+        (message) => confirm({
+          title: 'Konfirmasi kehilangan Qty Collect',
+          message: `Kuantitas berikut berada di luar periode baru dan akan dihapus dari rencana:\n${message}`,
+          confirmLabel: 'Hapus dan simpan',
+          cancelLabel: 'Batalkan perubahan periode',
+          tone: 'danger',
+        }),
+        async () => {
+          let result: WeeklyProductionPlan
+          if (isEdit && id) {
+            if (!loadedSnapshot || loadedSnapshot.id !== id) throw new Error('Rencana belum dimuat. Muat ulang data terbaru.')
+            const updateInput: WeeklyPlanUpdateInput = { ...input, revision: loadedSnapshot.plan.revision }
+            result = await updateWeeklyPlan(id, updateInput)
+            setNotice(`Rencana ${result.planNumber} berhasil diperbarui (rev ${result.revision}).`)
+          } else {
+            result = await createWeeklyPlan(input)
+            setNotice(`Rencana ${result.planNumber} berhasil dibuat.`)
+          }
+          periodRollbackRef.current = null
+          navigate(`/production/weekly-plan/${result.id}`)
+        },
+      )
+      if (!saved && periodRollbackRef.current) {
+        const { start, end, collectDates: dates } = periodRollbackRef.current
+        const restored = restoreLinesForPeriodRollback(lines, removedCollectQty, dates)
+        dispatchForm({
+          type: 'reconcile', period: { start, end }, dates,
+          lines: restored.lines, removedCollectQty: restored.removedByPart,
+        })
+        periodRollbackRef.current = null
+      }
     } catch (saveError) {
-      if (saveError instanceof ApiError && saveError.status === 409) {
+      if (isWeeklyPlanRevisionConflict(saveError)) {
+        setRevisionConflict(true)
+        setError('Data Weekly Plan telah diubah oleh pengguna lain. Muat ulang data terbaru sebelum melanjutkan; perubahan lokal tidak dikirim ulang.')
+      } else if (saveError instanceof ApiError && saveError.status === 409) {
         setError('Nomor rencana sudah ada. Isi nomor custom atau kosongkan untuk generate otomatis.')
       } else {
         setError(describeApiError(saveError, 'Gagal menyimpan rencana.'))
       }
     } finally {
       setSaving(false)
+    }
+  })
+
+  const handleReloadLatest = async () => {
+    try {
+      await runOnce(operationInFlightRef, async () => {
+        if (!await confirm({
+          title: 'Muat ulang data Weekly Plan?',
+          message: 'Perubahan lokal yang belum disimpan akan diganti dengan data terbaru.',
+          confirmLabel: 'Muat ulang',
+          cancelLabel: 'Kembali ke form',
+          tone: 'danger',
+        })) return
+        setSaving(true)
+        try {
+          await loadExistingPlan()
+        } finally {
+          setSaving(false)
+        }
+      })
+    } catch (reloadError) {
+      setError(describeApiError(reloadError, 'Gagal memuat ulang Weekly Plan.'))
     }
   }
 
@@ -343,15 +430,18 @@ export function WeeklyPlanFormPage() {
     )
   }
 
-  if (loading && !existingPlan) {
+  if (isEdit && (loading || loadedSnapshot?.id !== id)) {
     return (
       <div className="page">
         <PageHeader
           eyebrow="Production Control"
           title={isEdit ? 'Edit Weekly Plan' : 'Buat Weekly Plan'}
-          subtitle="Memuat data master part…"
+          subtitle={loading ? 'Memuat rencana dan kalender…' : 'Rencana belum dapat dimuat.'}
         />
-        <Callout tone="info">Memuat data master part…</Callout>
+        <Callout tone={error ? 'danger' : 'info'}>
+          {error || 'Memuat rencana dan kalender…'}
+          {!loading && <Button variant="secondary" onClick={() => void (partsReady ? loadExistingPlan() : loadParts())}>Coba muat ulang</Button>}
+        </Callout>
       </div>
     )
   }
@@ -363,7 +453,7 @@ export function WeeklyPlanFormPage() {
         onClose={handleCancel}
         titleId="weekly-plan-form-title"
         title={isEdit ? 'Edit Weekly Plan' : 'Buat Rencana Mingguan'}
-        subtitle="Isi Total Order Mingguan untuk setiap PN. Distribusi otomatis rata ke hari kerja."
+        subtitle="Isi Qty Collect mingguan per PN. Pratinjau menunjukkan pembagian Qty Collect per hari; hasil produksi per shift tampil setelah kalkulasi."
         badge={
           <span className="page-meta__item">
             <CalendarDays size={12} /> {workingDays} hari kerja
@@ -371,12 +461,31 @@ export function WeeklyPlanFormPage() {
         }
         className="form-dialog--wide"
       >
-      {error && <Callout tone="danger" title="Gagal">{error}</Callout>}
+      {(error || revisionConflict || reloadFailed) && (
+        <Callout tone="danger" title={revisionConflict ? 'Rencana berubah' : 'Gagal'}>
+          {error || 'Data telah berubah. Muat ulang data terbaru sebelum menyimpan.'}
+          {isEdit && (
+            <div style={{ marginTop: 8 }}>
+              <Button variant="secondary" onClick={() => void handleReloadLatest()} disabled={saving || loading}>
+                Muat ulang data terbaru
+              </Button>
+            </div>
+          )}
+          {!isEdit && !partsReady && <Button variant="secondary" onClick={() => void loadParts()} disabled={loading}>Coba muat ulang part</Button>}
+          {!isEdit && !calendarReady && (
+            <Button variant="secondary" onClick={() => void getProductionCalendar()
+              .then((calendar) => { setProductionCalendar(calendar); setCalendarReady(true); setError('') })
+              .catch((loadError) => setError(describeApiError(loadError, 'Gagal memuat kalender produksi.')))}>
+              Coba muat ulang kalender
+            </Button>
+          )}
+        </Callout>
+      )}
       {notice && <Callout tone="success" title="Berhasil">{notice}</Callout>}
 
       {hasMissingMasterData && (
         <Callout tone="warning" title="Cycle Time belum lengkap">
-          <AlertCircle size={14} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN perlu Cycle Time sebelum Stage 4. Draft tetap dapat disimpan.
+          <AlertCircle size={14} /> {lines.filter((l) => l.masterDataStatus === 'MASTER_DATA_MISSING').length} PN perlu Cycle Time. Draft tetap dapat disimpan.
         </Callout>
       )}
 
@@ -441,21 +550,26 @@ export function WeeklyPlanFormPage() {
         <div className="weekly-plan-section-head">
           <div>
             <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Total Order Mingguan per PN</h3>
-            <span className="form-hint">{lines.length} PN • {lineOptions.length} line • {collectDates.length} hari kerja. Distribusi otomatis rata ke setiap hari kerja.</span>
+            <span className="form-hint">{lines.length} PN • {lineOptions.length} line • {collectDates.length} hari kerja. Pratinjau di bawah hanya pembagian Qty Collect.</span>
           </div>
           <Button variant="secondary" leftIcon={<PackageSearch size={15} />} onClick={handleAddLine} disabled={saving || availableParts.length === 0}>
             Tambah Part
           </Button>
         </div>
-        {hasDistributionErrors && (
-          <Callout tone="warning" title="Validasi Distribusi">
-            {Object.entries(distributionErrors).map(([pn, msg]) => (
-              <div key={pn} className="cell-sub"><strong>{pn}:</strong> {msg}</div>
-            ))}
+        {removedCollectQty.length > 0 && (
+          <Callout tone="warning" title="Qty Collect di tanggal yang dihapus">
+            {removedCollectQty.flatMap((entry) => entry.days.map((day) => (
+              <div key={`${entry.partNumber}:${day.collectDate}`} className="cell-sub">
+                <strong>{entry.partNumber}:</strong> {formatDate(day.collectDate)} — {formatNumber(day.customerCollectQty)} pcs tidak dipindahkan ke tanggal lain.
+              </div>
+            )))}
           </Callout>
         )}
         {productionCalendar.source === 'default' && (
-          <div className="form-hint"><Info size={14} /> Kalender belum dikonfigurasi Admin; preview memakai default Senin–Jumat.</div>
+          <div className="form-hint">
+            <Info size={14} /> Kalender memakai default Senin–Jumat. Periksa{' '}
+            <Link to="/settings/production-calendar">Kalender Produksi</Link>.
+          </div>
         )}
         <div className="table-wrap" style={{ maxBlockSize: '50vh', overflow: 'auto' }}>
           <table className="data-table table-compact" style={{ minWidth: 700 }}>
@@ -466,7 +580,7 @@ export function WeeklyPlanFormPage() {
                 <th scope="col">Pack</th>
                 <th scope="col">Cycle Time</th>
                 <th scope="col" style={{ minWidth: 140 }}>Total Order Mingguan (pcs)</th>
-                <th scope="col">Kanban/hari</th>
+                <th scope="col">Qty Collect/hari (pcs)</th>
                 <th scope="col">Master Data</th>
                 <th scope="col"><span className="sr-only">Aksi</span></th>
               </tr>
@@ -486,7 +600,7 @@ export function WeeklyPlanFormPage() {
                   <tr key={line.partNumber}>
                     <th scope="row" className="mono strong">{line.partNumber}</th>
                     <td>{line.productionLine}</td>
-                    <td className="mono">{line.packaging ?? 1}</td>
+                    <td className="mono">{line.packaging ?? '—'}</td>
                     <td className="mono" style={{ textAlign: 'center' }}>{line.part?.cycleTime ? `${line.part.cycleTime}s` : <span className="muted">-</span>}</td>
                     <td>
                       <input
@@ -495,34 +609,40 @@ export function WeeklyPlanFormPage() {
                         className="input mono"
                         style={{ minWidth: 140 }}
                         value={line.weeklyTotalQty}
-                        onChange={(e) => handleWeeklyQtyChange(index, e.target.value)}
-                        onBlur={(e) => handleWeeklyQtyChange(index, e.target.value === '' ? '' : String(Number(e.target.value)))}
+                        onChange={(e) => handleWeeklyQtyDraftChange(index, e.target.value)}
+                        onBlur={(e) => {
+                          const value = e.target.value === '' ? '' : String(Number(e.target.value))
+                          const distributedTotal = String(line.distributedDays
+                            .reduce((sum, day) => sum + day.customerCollectQty, 0))
+                          if (hasWeeklyQuantityChanged(distributedTotal, value)) {
+                            handleWeeklyQtyChange(index, value)
+                          } else if (line.weeklyTotalQty !== value) {
+                            dispatchForm({ type: 'normalize', index, value })
+                          }
+                        }}
                         disabled={saving}
                         aria-label={`Total Order Mingguan ${line.partNumber}`}
                         placeholder="Contoh: 1170"
                       />
-                      {distributionErrors[line.partNumber] && (
-                        <span className="helper-error" style={{ display: 'block', marginTop: 4 }}>{distributionErrors[line.partNumber]}</span>
-                      )}
                     </td>
                     <td className="mono" style={{ textAlign: 'center' }}>
-                      {line.packaging && line.weeklyTotalQty && collectDates.length > 0
-                        ? Math.floor(Number(line.weeklyTotalQty) / collectDates.length / line.packaging) + 'K'
+                      {line.packaging && line.weeklyTotalQty && line.distributedDays.length > 0
+                        ? line.distributedDays.map((day) => formatNumber(day.customerCollectQty)).join(' / ')
                         : '—'}
                     </td>
-                    <td style={{ textAlign: 'center' }}><Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>{line.masterDataStatus}</Badge></td>
+                    <td style={{ textAlign: 'center' }}><Badge tone={line.masterDataStatus === 'OK' ? 'success' : 'warning'}>Master data {line.masterDataStatus === 'OK' ? 'OK' : 'Kurang'}</Badge></td>
                     <td>
-                      <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => handleRemoveLine(index)} disabled={saving} aria-label={`Hapus ${line.partNumber}`} />
+                      <Button variant="danger" size="sm" leftIcon={<X size={14} />} onClick={() => handleRemoveLine(line.partNumber)} disabled={saving} aria-label={`Hapus ${line.partNumber}`} />
                     </td>
                   </tr>
                   {line.weeklyTotalQty && line.distributedDays.length > 0 && (
                     <tr>
                       <td colSpan={8} style={{ padding: '8px 16px', background: 'var(--inset-bg)' }}>
                         <div className="cell-sub" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-                          <strong>Preview Distribusi ({collectDates.length} hari kerja):</strong>
+                          <strong>Pembagian Qty Collect per Hari ({collectDates.length} hari kerja):</strong>
                           {line.distributedDays.map((d, i) => (
                             <span key={d.collectDate} className="mono" style={{ fontSize: 11 }}>
-                              {formatDate(d.collectDate)}: <strong>{d.customerCollectQty}</strong> pcs ({d.plannedKanban}K + {d.partialPcs} sisa)
+                              {formatDate(d.collectDate)}: <strong>{formatNumber(d.customerCollectQty)}</strong> pcs
                             </span>
                           ))}
                         </div>
@@ -560,18 +680,18 @@ export function WeeklyPlanFormPage() {
          subtitle="Pilih Assy aktif dengan WorkArea dan packaging yang valid."
         className="form-dialog--wide"
       >
-        <div className="toolbar-group" style={{ marginBottom: 12 }}>
-          <div style={{ flex: 1, maxWidth: 300 }}>
-            <SearchInput value={search} onChange={(value) => { setSearch(value); setPickerPage(1) }} placeholder="Cari PN atau deskripsi..." className="search-inline" />
+        <div className="weekly-plan-picker-toolbar">
+          <div className="weekly-plan-picker-search">
+            <SearchInput value={search} onChange={(value) => { setSearch(value); setPickerPage(1) }} placeholder="Cari PN atau proses" className="search-inline" />
           </div>
           <div className="select-wrap">
-            <select className="select" value={pickerLine} onChange={(e) => { setPickerLine(e.target.value); setPickerPage(1) }} style={{ width: 180 }} aria-label="Filter Production Line">
+            <select className="select" value={pickerLine} onChange={(e) => { setPickerLine(e.target.value); setPickerPage(1) }} aria-label="Filter Production Line">
               <option value="all">Semua Production Line</option>
               {pickerLines.map((line) => <option key={line} value={line}>{line}</option>)}
             </select>
           </div>
           <div className="select-wrap">
-            <select className="select" value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value as 'all' | typeof categories[number]); setPickerPage(1) }} style={{ width: 160 }} aria-label="Filter kategori">
+            <select className="select" value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value as 'all' | typeof categories[number]); setPickerPage(1) }} aria-label="Filter kategori">
               <option value="all">Semua kategori</option>
               {categories.map((cat) => (
                 <option key={cat} value={cat}>{cat}</option>
@@ -579,21 +699,21 @@ export function WeeklyPlanFormPage() {
             </select>
           </div>
           <div className="select-wrap">
-            <select className="select" value={processFilter} onChange={(e) => { setProcessFilter(e.target.value); setPickerPage(1) }} style={{ width: 180 }} aria-label="Kelompok process">
-              <option value="all">Semua process</option>
+            <select className="select" value={processFilter} onChange={(e) => { setProcessFilter(e.target.value); setPickerPage(1) }} aria-label="Filter proses">
+              <option value="all">Semua proses</option>
               {processes.map((process) => <option key={process} value={process}>{process}</option>)}
             </select>
           </div>
         </div>
         {availableParts.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>Tidak ada part tersedia.</div>
+          <div role="status" style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>Tidak ada part tersedia.</div>
         ) : (
-          <div style={{ overflow: 'auto' }}>
+          <div className="table-wrap weekly-plan-picker-results" role="region" aria-label="Hasil pencarian part" tabIndex={0}>
             <table className="data-table" style={{ minWidth: 500 }}>
               <thead>
                 <tr>
                   <th>Part Number</th>
-                  <th>Deskripsi</th>
+                  <th>Proses</th>
                   <th style={{ textAlign: 'center' }}>Pack</th>
                   <th style={{ textAlign: 'center' }}>Cycle Time</th>
                   <th style={{ textAlign: 'center' }}>Master Data</th>
@@ -618,7 +738,7 @@ export function WeeklyPlanFormPage() {
                     <td style={{ textAlign: 'center' }} className="mono">{part.packaging ?? 1}</td>
                     <td style={{ textAlign: 'center' }} className="mono">{part.cycleTime ? `${part.cycleTime}s` : <span className="muted">-</span>}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <Badge tone={part.cycleTime ? 'success' : 'warning'}>{part.cycleTime ? 'OK' : 'MISSING'}</Badge>
+                      <Badge tone={part.cycleTime ? 'success' : 'warning'}>Cycle Time {part.cycleTime ? 'OK' : 'Kurang'}</Badge>
                     </td>
                     <td />
                   </tr>

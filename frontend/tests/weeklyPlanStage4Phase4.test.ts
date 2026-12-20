@@ -83,6 +83,9 @@ const day1 = allocation('2026-12-14', '2026-12-13', {
     { partNumber: '75110B000P', shift: 1, totalPcs: 20, totalMinutes: 20, normalMinutes: 20, overtimeMinutes: 0 },
     { partNumber: '75110B000P', shift: 2, totalPcs: 20, totalMinutes: 20, normalMinutes: 15, overtimeMinutes: 5 },
   ],
+  lines: [
+    { lineId: 'line-b', partNumber: '5220BA42', plannedQtyPcs: 5, totalMinutes: 8, cycleTimeSeconds: 60, masterDataStatus: 'OK', s1Pcs: 0, s2Pcs: 5, backlogPcs: 3, qtyPerKanban: 5, fullKanbanCount: 1, partialKanbanCount: 0, packagingBacklogPcs: 0 },
+  ],
 })
 
 const day2 = allocation('2026-12-15', '2026-12-14', {
@@ -187,31 +190,26 @@ test('summary totals come from backend units and pcs', () => {
   assert.equal(totals.partialUnits, 2)
 })
 
-test('part tab source shows grouped table, separate backlog, and states', () => {
+test('shift tab shows compact cards and a separate unallocated table only when needed', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
+  const cards = read('../src/pages/production/WeeklyPlanShiftCards.tsx')
   for (const label of [
-    'Tanggal produksi',
-    'Tanggal collect',
-    'Part number',
-    'Cycle time (detik/pcs)',
-    'Shift',
+    'Part Number',
     'Pcs',
     'Kanban',
     'Total jam',
-    'Shift tujuan',
-    'Normal (jam)',
-    'Overtime (jam)',
   ]) {
-    assert.ok(page.includes(label), `part tab label missing: ${label}`)
+    assert.ok(cards.includes(`>${label}</th>`), `shift card label missing: ${label}`)
   }
-  assert.ok(page.includes("activeTab === 'backlog'"), 'separate backlog tab missing')
-  assert.ok(page.includes('belum teralokasi tidak masuk antrean produksi'), 'backlog must stay separate from allocation')
-  assert.ok(page.includes('kalkulasi ini hanya preview'), 'fallback calendar must be preview-only')
-  assert.ok(page.includes('Parsial'), 'partial kanban legend missing')
-  assert.ok(page.includes('Menghitung alokasi part & shift'), 'loading state missing')
-  assert.ok(page.includes('Tidak ada alokasi part & shift'), 'empty state missing')
-  assert.ok(page.includes('Belum dihitung'), 'not-calculated state missing')
-  assert.ok(page.includes('table-wrap'))
-  assert.ok(page.includes('data-table'))
-  assert.ok(page.includes('className="num"'))
+  assert.ok(page.includes("visibleTab === 'part'"), 'shift cards must remain on the allocation tab')
+  assert.ok(page.includes('totals.backlogPcs > 0'), 'unallocated table must stay hidden at zero')
+  assert.ok(page.includes('<h2>Belum teralokasi</h2>'), 'positive backlog must stay separate from allocation')
+  assert.ok(/belum teralokasi tidak masuk\s+antrean produksi/.test(page), 'backlog must stay outside the production queue')
+  assert.ok(page.includes('/settings/production-calendar'), 'calendar issue must link to its settings')
+  assert.ok(!page.includes('Izinkan partial box'), 'unsupported partial option must stay hidden')
+  assert.ok(page.includes('Menghitung alokasi per shift'), 'loading state missing')
+  assert.ok(cards.includes('Tidak ada alokasi di shift ini'), 'empty state missing')
+  assert.ok(cards.includes('Belum dihitung'), 'not-calculated state missing')
+  assert.ok(cards.includes('table-wrap'))
+  assert.ok(cards.includes('data-table'))
 })

@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
 import { prisma } from '../lib/prisma.js'
-import type { AreaKey } from '../lib/queueAccess.js'
+import type { AreaKey, PartSkillKey } from '../lib/queueAccess.js'
 import { effectiveShiftForUser } from '../lib/effectiveShift.js'
 
 export interface AuthenticatedRequest extends Request {
@@ -15,6 +15,7 @@ export interface AuthenticatedRequest extends Request {
     roleLabel: string
     line: string
     areas: AreaKey[]
+    partSkills: PartSkillKey[]
     effectiveShift: 1 | 2 | null
   }
 }
@@ -73,6 +74,11 @@ export function authenticate(req: AuthenticatedRequest, res: Response, next: Nex
           roleLabel: user.roleLabel,
           line: user.line,
           areas: buildAreas(user),
+          partSkills: user.partSkills.map((skill) => ({
+            line: skill.part.line,
+            type: skill.part.type,
+            partNumber: skill.part.partNumber,
+          })),
           effectiveShift: effectiveShiftForUser(user),
         }
         next()

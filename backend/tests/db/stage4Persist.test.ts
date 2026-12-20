@@ -3,8 +3,6 @@ import '../helpers/testDbGuard.js'
 
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import type { DailyAllocation } from '../../src/services/productionPlanning.service.js'
-import type { ShiftAllocation } from '../../src/lib/kanbanAllocation.js'
 import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
 import { planningFixtures } from '../helpers/planningFixtures.js'
 const {
@@ -23,63 +21,6 @@ const QTY_PER_KANBAN = 10
 const COLLECT_QTY = 1200 // 120 kanban × 10 pcs → 1200 min → overtime phase
 const DATES = ['2026-12-14', '2026-12-15']
 
-function shiftAlloc(
-  shift: 1 | 2,
-  totalMinutes: number,
-  normal: number,
-  overtime: number
-): ShiftAllocation {
-  const capacity =
-    shift === 1 ? { NORMAL: 480, OVERTIME: 200, MAX: 680 } : { NORMAL: 420, OVERTIME: 150, MAX: 570 }
-  return {
-    shift,
-    units: [],
-    totalSeconds: totalMinutes * 60,
-    totalMinutes,
-    normalMinutes: normal,
-    overtimeMinutes: overtime,
-    normalSpareMinutes: Math.max(0, capacity.NORMAL - normal),
-    overtimeSpareMinutes: Math.max(0, capacity.OVERTIME - overtime),
-    totalSpareMinutes: Math.max(0, capacity.MAX - totalMinutes),
-  }
-}
-
-function mkAlloc(
-  collectDate: string,
-  lineId: string,
-  overrides: Partial<DailyAllocation> = {}
-): DailyAllocation {
-  return {
-    collectDate,
-    productionDate: collectDate,
-    totalMinutes: 1000,
-    overloadMinutes: 0,
-    allocationStatus: 'KANBAN_FORCED_OVERTIME',
-    warnings: [],
-    masterDataIssues: [],
-    s1Units: [],
-    s2Units: [],
-    backlogUnits: [],
-    s1Allocation: shiftAlloc(1, 550, 480, 70),
-    s2Allocation: shiftAlloc(2, 450, 420, 30),
-    partShiftAllocations: [],
-    lines: [
-      {
-        lineId,
-        partNumber: '52220ST4',
-        plannedQtyPcs: 1000,
-        totalMinutes: 1000,
-        cycleTimeSeconds: CYCLE,
-        masterDataStatus: 'OK',
-        s1Pcs: 550,
-        s2Pcs: 450,
-        backlogPcs: 0,
-      },
-    ],
-    ...overrides,
-  }
-}
-
 async function createPlanWithPart(opts: {
   planNumber: string
   status?: string
@@ -88,6 +29,7 @@ async function createPlanWithPart(opts: {
   collectQty?: number
 }): Promise<{ planId: string; lineId: string }> {
   const partNumber = `${scope.prefix}${opts.planNumber}`
+  const dailyDemand = opts.collectQty ?? COLLECT_QTY
   await prisma.stockItem.create({
     data: {
       partNumber,
@@ -128,23 +70,23 @@ async function createPlanWithPart(opts: {
       partNumber,
       model: 'MODEL-A',
       line: 'Robot G',
-      customerCollectQty: opts.collectQty ?? COLLECT_QTY,
+      customerCollectQty: dailyDemand * opts.dates.length,
       qtyPerKanban: QTY_PER_KANBAN,
       qtyPerKanbanSource: 'packaging',
-      kanbanRequired: (opts.collectQty ?? COLLECT_QTY) / QTY_PER_KANBAN,
+      kanbanRequired: dailyDemand * opts.dates.length / QTY_PER_KANBAN,
       remainderPcs: 0,
       cycleTimeSeconds: opts.cycleTime,
       masterDataStatus: opts.cycleTime === null ? 'MASTER_DATA_MISSING' : 'OK',
     },
   })
   await prisma.weeklyProductionPlanDay.createMany({
-    data: opts.dates.map((d) => ({
+    data: opts.dates.map((d, index) => ({
       lineId: line.id,
       collectDate: new Date(`${d}T00:00:00.000Z`),
-      customerCollectQty: opts.collectQty ?? COLLECT_QTY,
-      plannedKanban: (opts.collectQty ?? COLLECT_QTY) / QTY_PER_KANBAN,
+      customerCollectQty: dailyDemand,
+      plannedKanban: dailyDemand / QTY_PER_KANBAN,
       partialPcs: 0,
-      cumulativeQty: opts.collectQty ?? COLLECT_QTY,
+      cumulativeQty: dailyDemand * (index + 1),
     })),
   })
   return { planId: plan.id, lineId: line.id }
@@ -168,17 +110,15 @@ describe('Stage 4 persistence — calculate, persist, re-read', () => {
   })
 
   test('transaction rollback: failed day update leaves all days untouched', async () => {
-    const { planId, lineId } = await createPlanWithPart({
+    const { planId } = await createPlanWithPart({
       planNumber: '52220ST4-RB',
       cycleTime: CYCLE,
       dates: DATES,
     })
     // Second allocation references a non-existent line → mid-transaction failure
-    const allocations = [
-      mkAlloc('2026-12-14', lineId),
-      mkAlloc('2026-12-15', 'no-such-line-id'),
-    ]
-    await assert.rejects(() => persistProductionAllocation(planId, allocations))
+    const { dailyAllocations } = await calculatePlanProduction(planId, 'u')
+    dailyAllocations[1].lines[0].lineId = 'no-such-line-id'
+    await assert.rejects(() => persistProductionAllocation(planId, dailyAllocations), /Day row not found/)
     const days = await prisma.weeklyProductionPlanDay.findMany({
       where: { line: { planId } },
       orderBy: { collectDate: 'asc' },
@@ -186,6 +126,7 @@ describe('Stage 4 persistence — calculate, persist, re-read', () => {
     assert.equal(days.length, 2)
     for (const d of days) {
       assert.equal(d.allocationStatus, null, 'day must be untouched after rollback')
+      assert.equal(d.allocationSnapshot, null)
       assert.equal(d.s1NormalMinutes, null)
       assert.equal(d.backlogPcs, 0)
     }
@@ -205,6 +146,7 @@ describe('Stage 4 persistence — calculate, persist, re-read', () => {
 
     const planRow = await prisma.weeklyProductionPlan.findUniqueOrThrow({ where: { id: planId } })
     assert.equal(planRow.hasOverload, weeklySummary.daysWithOverload > 0)
+    assert.equal(planRow.revision, 2)
 
     const days = await prisma.weeklyProductionPlanDay.findMany({
       where: { line: { planId } },
@@ -254,6 +196,7 @@ describe('Stage 4 persistence — calculate, persist, re-read', () => {
     })
     const { dailyAllocations } = await calculatePlanProduction(planId, 'u')
     await persistProductionAllocation(planId, dailyAllocations)
+    assert.equal((await prisma.weeklyProductionPlan.findUniqueOrThrow({ where: { id: planId } })).revision, 2)
 
     await assert.rejects(
       () => persistProductionAllocation(planId, dailyAllocations),
@@ -266,6 +209,7 @@ describe('Stage 4 persistence — calculate, persist, re-read', () => {
 
     const result = await persistProductionAllocation(planId, dailyAllocations, { overwrite: true })
     assert.equal(result.daysUpdated, 2)
+    assert.equal((await prisma.weeklyProductionPlan.findUniqueOrThrow({ where: { id: planId } })).revision, 3)
 
     // no duplicate day rows created
     const dayCount = await prisma.weeklyProductionPlanDay.count({ where: { line: { planId } } })

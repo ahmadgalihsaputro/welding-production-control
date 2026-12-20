@@ -49,10 +49,10 @@ function scanCreate(seq: number) {
   return prisma.$transaction((tx) => createCollectQueueItem(tx, scanInput(seq)))
 }
 
-async function createApprovedPlan(dayCount: number, suffix: string) {
+async function createApprovedPlan(dayCount: number, suffix: string, startDay = 14) {
   const planNumber = `${PREFIX}PLAN-${suffix}`
   const days = Array.from({ length: dayCount }, (_, index) => {
-    const date = new Date(Date.UTC(2026, 11, 14 + index))
+    const date = new Date(Date.UTC(2026, 11, startDay + index))
     return {
       collectDate: date,
       customerCollectQty: 20,
@@ -70,8 +70,8 @@ async function createApprovedPlan(dayCount: number, suffix: string) {
   const plan = await prisma.weeklyProductionPlan.create({
     data: {
       planNumber,
-      periodStart: new Date(Date.UTC(2026, 11, 14)),
-      periodEnd: new Date(Date.UTC(2026, 11, 14 + dayCount - 1)),
+      periodStart: new Date(Date.UTC(2026, 11, startDay)),
+      periodEnd: new Date(Date.UTC(2026, 11, startDay + dayCount - 1)),
       workingDays: dayCount,
       status: 'approved',
       hasOverload: false,
@@ -260,7 +260,7 @@ describe('QueueItem numbering (database)', () => {
   })
 
   test('4. multi-day release allocates one unique number per item', async () => {
-    const plan = await createApprovedPlan(3, 'MULTI')
+    const plan = await createApprovedPlan(3, 'MULTI', 15)
     const before = await queueStats()
 
     const result = await release(plan.id, 'QNO-MULTI')
@@ -276,7 +276,7 @@ describe('QueueItem numbering (database)', () => {
   })
 
   test('5. idempotent retry creates no item and consumes no number', async () => {
-    const plan = await createApprovedPlan(2, 'RETRY')
+    const plan = await createApprovedPlan(2, 'RETRY', 21)
     const first = await release(plan.id, 'QNO-RETRY')
     assert.ok(first.createdQueueItems > 0)
 

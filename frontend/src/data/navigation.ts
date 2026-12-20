@@ -163,12 +163,12 @@ export const navigation: NavGroup[] = [
   },
   {
     id: 'weeklyPlan',
-    label: 'Weekly Production Plan',
+    label: 'Rencana Mingguan',
     icon: Calendar,
     section: 'admin',
     roles: ['admin'],
     items: [
-      { label: 'Rencana Mingguan', path: '/production/weekly-plan', roles: ['admin'] },
+      { label: 'Daftar Rencana', path: '/production/weekly-plan', roles: ['admin'] },
     ],
   },
   {
@@ -195,6 +195,7 @@ export const navigation: NavGroup[] = [
       { label: 'Notifications', path: '/settings/notifications', roles: ALL_ROLES },
       { label: 'Barcode & Printing', path: '/settings/printing', roles: ['leader', 'admin'] },
       { label: 'Backup & Maintenance', path: '/settings/backup', roles: ['admin'] },
+      { label: 'Kalender Produksi', path: '/settings/production-calendar', roles: ['admin'] },
     ],
   },
 ]
@@ -240,8 +241,9 @@ export const navigationEn: Record<string, string> = {
   Machine: 'Machine',
   Settings: 'Settings',
   Notifications: 'Notifications',
-  'Weekly Production Plan': 'Weekly Production Plan',
   'Rencana Mingguan': 'Weekly Plan',
+  'Daftar Rencana': 'Weekly Plan List',
+  'Kalender Produksi': 'Production Calendar',
 }
 
 export const sectionLabels: Record<NavGroup['section'], string> = {
@@ -277,8 +279,10 @@ export function findLeafByPath(pathname: string): NavLeaf | undefined {
 }
 
 export function findGroupByPath(pathname: string): NavGroup | undefined {
+  // Match exact group path or any child item path (including detail routes like /production/weekly-plan/:id)
   return navigation.find(
     (group) =>
-      group.path === pathname || group.items?.some((item) => item.path === pathname),
+      group.path === pathname ||
+      group.items?.some((item) => item.path === pathname || pathname.startsWith(`${item.path}/`)),
   )
 }

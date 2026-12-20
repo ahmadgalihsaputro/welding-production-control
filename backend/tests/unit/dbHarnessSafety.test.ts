@@ -97,6 +97,7 @@ test('cleanup skips empty setup and deletes only registered plans, in dependency
   const calls: Array<[string, unknown]> = []
   const delegate = (name: string) => ({ async deleteMany(args: unknown) { calls.push([name, args]) } })
   const db = {
+    weeklyPlanReleaseSlot: delegate('release slots'),
     weeklyProductionPlanDay: delegate('days'),
     weeklyProductionPlanLine: delegate('lines'),
     weeklyProductionPlan: delegate('plans'),
@@ -109,6 +110,7 @@ test('cleanup skips empty setup and deletes only registered plans, in dependency
   scope.recordPlan('own-b')
   await cleanupWeeklyPlans(db, scope)
   assert.deepEqual(calls, [
+    ['release slots', { where: { planDay: { line: { planId: { in: ['own-a', 'own-b'] } } } } }],
     ['days', { where: { line: { planId: { in: ['own-a', 'own-b'] } } } }],
     ['lines', { where: { planId: { in: ['own-a', 'own-b'] } } }],
     ['plans', { where: { id: 'own-b' } }],

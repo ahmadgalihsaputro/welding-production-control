@@ -1,4 +1,5 @@
 import { validateUatDatabaseTarget } from './testDatabaseTarget.js'
+import { createUatDateConstructor } from './fixedClock.js'
 
 const target = (() => {
   try {
@@ -12,6 +13,15 @@ const target = (() => {
 })()
 
 process.env.DATABASE_URL = target.url
+if (process.env.WPC_UAT_NOW !== undefined) {
+  try {
+    globalThis.Date = createUatDateConstructor(process.env.WPC_UAT_NOW)
+  } catch {
+    console.error('UAT_STARTUP_STAGE=clock_validation')
+    console.error('UAT_FAILURE=INVALID_FIXED_CLOCK')
+    throw new Error('UAT startup stopped before Prisma import.')
+  }
+}
 process.env.NODE_ENV = 'test'
 process.env.PORT = '4001'
 process.env.HOST = '127.0.0.1'

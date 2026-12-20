@@ -181,16 +181,18 @@ export async function processScanRequest(input: ProcessScanInput, deps: ScanProc
       auditDetail(actor, `${result.value.partNumber} · scan ${resolved.partType} · request ${result.value.code} · ${actor.name}`),
     )
     deps.publish(event)
-    publishQueueEvent({
-      kind: 'created',
-      id: result.value.queueItemId ?? result.value.id ?? result.value.code,
-      queueType: queueEventCategory(result.value.type ?? resolved.partType ?? ''),
-      partNumber: result.value.partNumber,
-      line: result.value.line ?? null,
-      targetShift: result.value.targetShift ?? null,
-      targetDate: result.value.collectDate ?? null,
-      at: event.at,
-    })
+    if (result.value.queueItemId) {
+      publishQueueEvent({
+        kind: 'created',
+        id: result.value.queueItemId,
+        queueType: queueEventCategory(result.value.type ?? resolved.partType ?? ''),
+        partNumber: result.value.partNumber,
+        line: result.value.line ?? null,
+        targetShift: result.value.targetShift ?? null,
+        targetDate: result.value.collectDate ?? null,
+        at: event.at,
+      })
+    }
     return { ok: true, status: 201, destination: event.destination, device: input.deviceName, request: result.value }
   }
 

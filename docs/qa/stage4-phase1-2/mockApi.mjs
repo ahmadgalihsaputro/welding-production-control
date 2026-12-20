@@ -203,6 +203,112 @@ const plans = {
   }),
 }
 
+const responsiveFixtureEnabled = process.env.WPC_QA_RESPONSIVE_FIXTURE === '1'
+const responsiveLineNames = Array.from({ length: 33 }, (_, index) => `Assy Line ${index + 1}`)
+let qaCandidateNumber = 0
+const responsiveParts = Array.from({ length: 330 }, (_, index) => {
+  const partNumber = index === 0
+    ? '5220AU50'
+    : index === 10
+      ? '5220BA42'
+      : ++qaCandidateNumber <= 53
+        ? `QA53-${String(qaCandidateNumber).padStart(3, '0')}`
+        : `QA330-${String(index + 1).padStart(3, '0')}`
+
+  return {
+    partNumber,
+    line: responsiveLineNames[Math.floor(index / 10)],
+    type: 'Assy',
+    process: 'Welding',
+    models: ['QA-MODEL'],
+    packaging: 20,
+    maxStore: null,
+    cycleTime: 60,
+    cycleGroupId: null,
+    placeholder: false,
+    status: 'active',
+    createdAt: '2026-12-14T08:00:00.000Z',
+    updatedAt: '2026-12-14T08:00:00.000Z',
+  }
+})
+const responsiveWorkAreas = responsiveLineNames.map((line, index) => ({
+  id: `qa-work-area-${index + 1}`,
+  label: `${line} Welding`,
+  line,
+  type: 'Assy',
+  process: 'Welding',
+  users: [],
+}))
+
+const responsiveLargePlan = makePlan({
+  id: 'plan-responsive-large',
+  planNumber: 'QA-WP-33L-330PN',
+  withMissing: false,
+  demandHeavy: false,
+})
+responsiveLargePlan.lines = responsiveParts.map((part, index) => ({
+  ...responsiveLargePlan.lines[0],
+  id: `qa-large-line-${index + 1}`,
+  planId: responsiveLargePlan.id,
+  partNumber: part.partNumber,
+  model: part.models[0],
+  line: part.line,
+  customerCollectQty: 100,
+  days: dates.map((collectDate, dayIndex) => ({
+    ...responsiveLargePlan.lines[0].days[dayIndex],
+    id: `qa-large-line-${index + 1}-${dayIndex + 1}`,
+    lineId: `qa-large-line-${index + 1}`,
+    collectDate,
+  })),
+}))
+plans['plan-responsive-large'] = responsiveLargePlan
+
+const sixDayPlan = makePlan({
+  id: 'plan-qa-six',
+  planNumber: 'QA-WP-SIX-DATES',
+  withMissing: false,
+  demandHeavy: false,
+})
+sixDayPlan.periodEnd = '2026-12-21'
+sixDayPlan.productionEnd = '2026-12-21'
+sixDayPlan.workingDays = 6
+sixDayPlan.lines = sixDayPlan.lines.map((line) => ({
+  ...line,
+  days: [...line.days, {
+    id: `${line.id}-2026-12-21`,
+    lineId: line.id,
+    collectDate: '2026-12-21',
+    customerCollectQty: 0,
+    plannedKanban: 0,
+    partialPcs: 0,
+    cumulativeQty: 0,
+    ...dayExtras(),
+  }],
+}))
+plans['plan-qa-six'] = sixDayPlan
+plans['plan-empty-date'] = makePlan({
+  id: 'plan-empty-date',
+  planNumber: 'QA-WP-EMPTY-DATE',
+  withMissing: false,
+  demandHeavy: false,
+})
+
+const responsivePlans = [
+  plans['plan-qa-1'],
+  plans['plan-saved'],
+  plans['plan-error'],
+  plans['plan-cancelled'],
+  plans['plan-responsive-large'],
+  plans['plan-qa-six'],
+  plans['plan-empty-date'],
+  ...Array.from({ length: 46 }, (_, index) => makePlan({
+    id: `plan-responsive-${index + 1}`,
+    planNumber: `QA-WP-RESP-${String(index + 1).padStart(3, '0')}`,
+    withMissing: index % 2 === 0,
+    demandHeavy: false,
+  })),
+]
+
 function lineFor(partNumber, dayIdx, planned, s1, s2, backlog, minutes, cycle, missing) {
   return {
     lineId: partNumber === '5220AU50' ? 'line-1' : 'line-2',
@@ -346,7 +452,8 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/auth/me') {
     const bearer = String(req.headers.authorization ?? '')
-    return send(res, 200, bearer.includes('qa-leader-token') ? leaderUser : adminUser)
+    const user = bearer.includes('qa-leader-token') ? leaderUser : adminUser
+    return send(res, 200, { ...user, line: process.env.WPC_QA_TOPBAR_LINE ?? user.line })
   }
   if (path === '/api/auth/preferences') {
     return send(res, 200, { language: 'id', density: 'comfortable', reduceMotion: false, startPage: '/' })
@@ -365,7 +472,47 @@ const server = createServer(async (req, res) => {
       sound: false,
     })
   }
+  if (responsiveFixtureEnabled && path === '/api/settings/production-calendar' && req.method === 'GET') {
+    return send(res, 200, {
+      workdays: [1, 2, 3, 4, 5],
+      holidays: [],
+      collectiveLeave: [],
+      workingOverrides: [],
+      source: 'configured',
+    })
+  }
+  if (responsiveFixtureEnabled && path === '/api/master/parts' && req.method === 'GET') {
+    const type = url.searchParams.get('type')
+    const line = url.searchParams.get('line')
+    const status = url.searchParams.get('status')
+    const search = (url.searchParams.get('search') ?? '').toLowerCase()
+    const items = responsiveParts.filter((part) =>
+      (!type || part.type === type)
+      && (!line || part.line === line)
+      && (!status || part.status === status)
+      && (!search || `${part.partNumber} ${part.line} ${part.process}`.toLowerCase().includes(search)))
+    return send(res, 200, items)
+  }
+  if (responsiveFixtureEnabled && path === '/api/master/work-areas' && req.method === 'GET') {
+    return send(res, 200, responsiveWorkAreas)
+  }
   if (path === '/api/weekly-plan' && req.method === 'GET') {
+    if (responsiveFixtureEnabled) {
+      const search = (url.searchParams.get('search') ?? '').trim().toLowerCase()
+      const status = url.searchParams.get('status')
+      const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1)
+      const take = Math.max(1, Number.parseInt(url.searchParams.get('take') ?? '20', 10) || 20)
+      const filtered = responsivePlans.filter((plan) =>
+        (!status || plan.status === status)
+        && (!search || `${plan.planNumber} ${plan.notes}`.toLowerCase().includes(search)))
+      return send(res, 200, {
+        data: filtered.slice((page - 1) * take, page * take),
+        page,
+        take,
+        total: filtered.length,
+        totalPages: Math.ceil(filtered.length / take),
+      })
+    }
     return send(res, 200, {
       data: [plans['plan-qa-1'], plans['plan-saved'], plans['plan-error']],
       page: 1,
@@ -389,6 +536,17 @@ const server = createServer(async (req, res) => {
       if (id === 'plan-empty') {
         const response = calculateResponse()
         return send(res, 200, { ...response, dailyAllocations: [] }, 300)
+      }
+      if (id === 'plan-qa-six') {
+        return send(res, 200, { ...calculateResponse(), plan: plans[id] }, 600)
+      }
+      if (id === 'plan-empty-date') {
+        const response = calculateResponse()
+        return send(res, 200, {
+          ...response,
+          plan: plans[id],
+          dailyAllocations: response.dailyAllocations.filter((day) => day.collectDate !== '2026-12-15'),
+        }, 600)
       }
       if (id === 'plan-saved') {
         if (persist && !persistOverwrite) {

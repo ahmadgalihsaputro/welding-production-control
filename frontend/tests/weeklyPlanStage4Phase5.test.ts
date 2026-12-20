@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ApiError } from '../src/lib/api'
-import { isPersistedDay, savedDayRows, savedPlanTotals } from '../src/lib/savedPlanView'
+import { isPersistedDay, savedDayRows, savedPlanDayTotals, savedPlanTotals } from '../src/lib/savedPlanView'
 import { describePersistError } from '../src/lib/weeklyPlanApi'
 import type { WeeklyPlanDay, WeeklyPlanLine } from '../src/types'
 
@@ -93,21 +93,116 @@ const savedDayB = day({
   backlogPcs: 0,
 })
 
-test('saved data is read back with dates, planned qty, shift minutes, and backlog', () => {
+test('saved PN rows do not present daily shift totals as per-part hours', () => {
   const rows = savedDayRows([line([savedDayA, savedDayB])])
   assert.equal(rows.length, 2)
   // Sorted by collect date: 2026-12-14 before 2026-12-15.
   assert.equal(rows[0].collectDate, '2026-12-14')
   assert.equal(rows[0].productionDate, '2026-12-13')
   assert.equal(rows[0].plannedQtyPcs, 100)
-  assert.equal(rows[0].s1TotalMinutes, 120)
+  assert.equal(rows[0].s1TotalMinutes, null)
   assert.equal(rows[0].s2TotalMinutes, null)
+  assert.equal(rows[0].s1DailyTotalMinutes, 120)
+  assert.equal(rows[0].s2DailyTotalMinutes, null)
   assert.equal(rows[0].allocationStatus, 'MASTER_DATA_MISSING')
   assert.equal(rows[0].updatedAt, '2026-12-14T08:30:00.000Z')
   assert.equal(rows[1].collectDate, '2026-12-15')
-  assert.equal(rows[1].s1TotalMinutes, 680)
-  assert.equal(rows[1].s2TotalMinutes, 570)
+  assert.equal(rows[1].s1TotalMinutes, null)
+  assert.equal(rows[1].s2TotalMinutes, null)
   assert.equal(rows[1].backlogPcs, 550)
+})
+
+test('saved plan totals count daily allocation values once across PN rows', () => {
+  const secondPartDay = day({ ...savedDayA, id: 'day-b1', lineId: 'line-b' })
+  const rows = savedDayRows([
+    line([savedDayA]),
+    line([secondPartDay], { id: 'line-b', partNumber: '5220BA42' }),
+  ])
+  const [dailyTotal] = savedPlanDayTotals(rows)
+  const totals = savedPlanTotals(rows)
+
+  assert.equal(rows.length, 2)
+  assert.equal(dailyTotal.collectDate, '2026-12-15')
+  assert.equal(dailyTotal.s1TotalMinutes, 680)
+  assert.equal(dailyTotal.s2TotalMinutes, 570)
+  assert.equal(dailyTotal.overloadMinutes, 550)
+  assert.equal(totals.savedDayCount, 1)
+  assert.equal(totals.plannedPcs, 2500)
+  assert.equal(totals.backlogPcs, 1100)
+  assert.equal(totals.overloadMinutes, 550)
+})
+
+test('stored release snapshot shows exact shift PCS and partial box, not recalculated preview', () => {
+  const saved = day({
+    id: 'partial-day', customerCollectQty: 15, plannedQtyPcs: 15,
+    backlogPcs: 0, allocationStatus: 'OK', productionDate: '2026-12-14T00:00:00.000Z',
+    allocationSnapshot: {
+      version: 1, planId: 'plan-1', dayId: 'partial-day', lineId: 'line-a',
+      partNumber: '5220AU50', line: 'Assy Line 1', model: 'QA-MODEL-A',
+      process: 'Assy', type: 'Assy', allocationStatus: 'OK',
+      collectDate: '2026-12-14', productionDate: '2026-12-14',
+      qtyPerKanban: 10, allowPartialBoxes: true, backlogPcs: 0, s1Pcs: 10, s2Pcs: 5,
+      units: [
+        { shift: 1, sequence: 0, pcs: 10, isPartial: false },
+        { shift: 2, sequence: 1, pcs: 5, isPartial: true },
+      ],
+    },
+  })
+  const [row] = savedDayRows([line([saved])])
+  assert.equal(row.s1Pcs, 10)
+  assert.equal(row.s2Pcs, 5)
+  assert.equal(row.s1UnitCount, 1)
+  assert.equal(row.s2UnitCount, 1)
+  assert.equal(row.partialUnits, 1)
+  assert.equal(row.roundedTargetPcs, null)
+  assert.equal(row.roundingPcs, null)
+  assert.equal(row.s1TotalMinutes, null)
+  assert.equal(savedDayRows([line([day({ ...saved, allocationSnapshot: null })])])[0].s1Pcs, null)
+  assert.equal(savedDayRows([line([day({ ...saved, allocationSnapshot: null })])])[0].s1UnitCount, null)
+  const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
+  assert.match(page, /S1 \(pcs tersimpan\)/)
+  assert.match(page, /Unit parsial/)
+})
+
+test('version 2 saved snapshot preserves rounding and unit hours after Cycle Time changes', () => {
+  const saved = day({
+    id: 'rounded-day',
+    customerCollectQty: 24,
+    plannedQtyPcs: 20,
+    backlogPcs: 10,
+    allocationStatus: 'OVERLOAD',
+    productionDate: '2026-12-14T00:00:00.000Z',
+    allocationSnapshot: {
+      version: 2,
+      planId: 'plan-1',
+      dayId: 'rounded-day',
+      lineId: 'line-a',
+      partNumber: '5220AU50',
+      line: 'Assy Line 1',
+      model: 'QA-MODEL-A',
+      process: 'Assy',
+      type: 'Assy',
+      allocationStatus: 'OVERLOAD',
+      collectDate: '2026-12-14',
+      productionDate: '2026-12-14',
+      qtyPerKanban: 10,
+      allowPartialBoxes: false,
+      backlogPcs: 10,
+      roundedTargetPcs: 30,
+      roundingPcs: 6,
+      s1Pcs: 10,
+      s2Pcs: 10,
+      units: [
+        { shift: 1, sequence: 0, pcs: 10, isPartial: false, durationSeconds: 600 },
+        { shift: 2, sequence: 1, pcs: 10, isPartial: false, durationSeconds: 600 },
+      ],
+    },
+  })
+  const [row] = savedDayRows([line([saved], { cycleTimeSeconds: 999 })])
+  assert.deepEqual(
+    [row.roundedTargetPcs, row.roundingPcs, row.s1TotalMinutes, row.s2TotalMinutes],
+    [30, 6, 10, 10],
+  )
 })
 
 test('no saved data: stage 3 days produce no rows', () => {
@@ -135,12 +230,16 @@ test('preview results are distinct from saved data', () => {
   assert.ok(page.includes('Alokasi tersimpan'), 'saved badge missing')
 })
 
-test('save and overwrite stay disabled while the activation gate is closed', () => {
+test('save and overwrite require explicit UAT opt-in and backend readiness', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  assert.ok(page.includes('const STAGE4_PERSIST_ACTIVATED = false'), 'gate must be closed')
+  assert.ok(
+    page.includes('const STAGE4_PERSIST_ACTIVATED = isWeeklyPlanUatGateEnabled(import.meta.env.MODE, import.meta.env.VITE_WPC_UAT_STAGE4)'),
+    'gate must require explicit UAT mode and opt-in',
+  )
   assert.ok(page.includes('disabled={persistDisabled}'), 'disabled buttons missing')
-  assert.ok(page.includes('Stage 4 belum diaktifkan untuk penyimpanan operasional'), 'gate reason missing')
-  assert.ok(page.includes('persistDisabled = !STAGE4_PERSIST_ACTIVATED'), 'gate must drive disabled state')
+  assert.ok(page.includes('stage4OperationsEnabled && ('), 'save controls must require the Stage 4 gate')
+  assert.ok(page.includes('stage4OperationsEnabled = STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true'), 'backend readiness must also gate operations')
+  assert.ok(!page.includes('A-02/A-06/A-08'), 'obsolete business blockers must not be shown')
 })
 
 test('no persist request is sent from the UI while the gate is closed', () => {
@@ -173,12 +272,24 @@ test('totals stay consistent: planned, backlog, overload come from saved rows', 
   assert.ok(page.includes('s1TotalMinutes'), 'shift minutes join missing')
 })
 
+test('rounding is shown separately from backlog and is not labelled incoming stock', () => {
+  const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
+  assert.ok(page.includes('Selisih pembulatan'))
+  assert.ok(!page.includes('stok masuk'))
+})
+
 test('saved tab keeps responsive table and number layout', () => {
   const page = read('../src/pages/production/WeeklyPlanDetailPage.tsx')
-  const savedIndex = page.indexOf("activeTab === 'tersimpan'")
+  const savedIndex = page.indexOf("visibleTab === 'tersimpan'")
   const savedSection = page.slice(savedIndex)
   assert.ok(savedSection.includes('table-wrap'), 'table scroll wrapper missing')
   assert.ok(savedSection.includes('data-table'), 'data table class missing')
   assert.ok(savedSection.includes('className="num"'), 'right-aligned number columns missing')
   assert.ok(savedSection.includes('stat-grid'), 'stat cards missing')
+  assert.ok(savedSection.includes('Jam total tersimpan per tanggal'), 'daily shift totals should be separate from PN rows')
+  assert.ok(savedSection.includes('role="region"'), 'daily total scroll region should be named and keyboard reachable')
+  assert.ok(savedSection.includes('tabIndex={0}'), 'daily total scroll region should be keyboard reachable')
+  assert.ok(savedSection.includes('<caption'), 'daily totals table should have an accessible caption')
+  assert.ok(savedSection.includes('scope="col"'), 'daily totals table should identify column headers')
+  assert.ok(savedSection.includes('S1 (jam/PN)'), 'PN hour columns should be clearly labeled')
 })

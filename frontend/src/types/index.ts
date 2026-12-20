@@ -87,6 +87,8 @@ export interface QueueItem {
   printedKanbans?: number
   printStatus?: 'pending' | 'printing' | 'printed' | 'unknown'
   collectDate?: string | null
+  productionDate?: string | null
+  scheduleState?: 'scheduled' | 'active' | 'past' | 'invalid' | null
   stock: number
   time: string
   priority: QueuePriority
@@ -451,6 +453,7 @@ export interface WeeklyPlanDay {
   targetShift: number | null
   plannedQtyPcs: number | null
   allocationStatus: string | null
+  allocationSnapshot?: unknown
   s1NormalMinutes: number | null
   s1OvertimeMinutes: number | null
   s1NormalSpareMinutes: number | null
@@ -547,6 +550,8 @@ export interface WeeklyPlanCreateInput {
   })[]
 }
 
+export type WeeklyPlanUpdateInput = WeeklyPlanCreateInput & { revision: number }
+
 export interface WeeklyPlanCancelInput {
   reason?: string
 }
@@ -581,6 +586,15 @@ export interface WeeklyPlanReleaseInput {
   queuePrefix?: string
 }
 
+export interface WeeklyPlanScheduleInput {
+  expectedRevision: number
+  previewFingerprint: string
+  releaseReason: string
+  releaseKey: string
+  approvalReason?: string
+  allowPartialBoxes?: boolean
+}
+
 export type WeeklyPlanReleaseDayStatus = 'success' | 'no-release-needed' | 'blocked-overload'
 
 export interface WeeklyPlanReleaseDetail {
@@ -591,6 +605,7 @@ export interface WeeklyPlanReleaseDetail {
   plannedQtyPcs: number
   backlogPcs: number
   releasedQty: number
+  shiftAllocations?: { targetShift: ShiftNumber; releasedQty: number }[]
   status: WeeklyPlanReleaseDayStatus
 }
 
@@ -637,6 +652,8 @@ export interface PartShiftAllocation {
 export interface DailyAllocationLine {
   lineId: string
   partNumber: string
+  roundedTargetPcs: number | null
+  roundingPcs: number | null
   plannedQtyPcs: number
   totalMinutes: number
   cycleTimeSeconds: number | null
@@ -680,13 +697,27 @@ export interface WeeklySummary {
   daysWithForcedOvertime: number
 }
 
+export type WeeklyPlanReadinessDetail =
+  | { code: 'SHIFT_CONFIG_AMBIGUOUS'; shift: 1 | 2; activeRows: number }
+  | { code: 'SHIFT_CONFIG_INCOMPLETE'; shift: 1 | 2 }
+  | { code: 'SHIFT_OVERTIME_LIMIT'; shift: 1 | 2; actualOvertimeMinutes: number; expectedOvertimeMinutes: number }
+  | { code: 'NO_ACTIVE_SHIFT' }
+  | { code: 'CALENDAR_SOURCE'; source: 'default' }
+  | { code: 'CYCLE_TIME_MISSING' | 'PACKAGING_MISSING'; partNumber: string }
+  | { code: 'NON_WORKING_DAY'; date: string }
+  | { code: 'NO_DAILY_ALLOCATIONS' }
+  | { code: 'STAGE4_OPERATIONS_DISABLED' }
+
 export interface WeeklyPlanCalculateResponse {
+  previewFingerprint: string
   operationalReady: boolean
   readinessBlockers?: string[]
+  readinessDetails?: WeeklyPlanReadinessDetail[]
   persistResult: { daysUpdated: number; hasOverload: boolean } | null
   plan: {
     id: string
     planNumber: string
+    revision: number
     status: WeeklyPlanStatus
     hasOverload: boolean
     lines: {

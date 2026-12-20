@@ -4,7 +4,13 @@ import { authenticate, requireRole, type AuthenticatedRequest } from '../middlew
 import { prisma } from '../lib/prisma.js'
 import { createProductionScanRequest } from '../lib/scan.js'
 import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../lib/scanEvents.js'
-import { authorizePrint, authorizeQueueMutation, operatorQueueWhere, visibleQueueItems } from '../lib/queueAccess.js'
+import {
+  authorizePrint,
+  authorizeQueueMutation,
+  operatorQueueWhere,
+  robotGQueueScheduleState,
+  visibleQueueItems,
+} from '../lib/queueAccess.js'
 import { QUEUE_NUMBER_LOCK_SQL, queueOrderPhases } from '../lib/queue.js'
 import { queueCancelBlockReason, queueRestoreBlockReason } from '../lib/queueLifecycle.js'
 import { authorizeScanCode, scanRoles } from '../lib/scanAccess.js'
@@ -147,9 +153,14 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
       },
       orderBy: { no: 'asc' },
     })
-    const visible = visibleQueueItems(req.user!.role, items, req.user!.areas)
+    const now = new Date()
+    const visible = visibleQueueItems(req.user!.role, items, req.user!.areas, {
+      effectiveShift: req.user!.effectiveShift,
+      partSkills: req.user!.partSkills,
+      now,
+    })
     const configResults = await Promise.all(
-      visible.map(async (item) => ({
+      visible.filter((item) => !item.productionDate).map(async (item) => ({
         key: `${item.partNumber}:${item.model}`,
         quantity: await getKanbanQuantity(item.partNumber, item.model),
       })),
@@ -157,7 +168,8 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
     const kanbanQuantities = new Map(configResults.map((r) => [r.key, r.quantity]))
     res.json(visible.map((item) => ({
       ...item,
-      kanbanQuantity: kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
+      kanbanQuantity: item.productionDate ? item.taken : kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
+      scheduleState: robotGQueueScheduleState(item, now),
     })))
   } catch (error) {
     next(error)
@@ -185,6 +197,7 @@ async function buildQueueLabel(item: {
   process: string | null
   sourceShift: number | null
   targetShift: number | null
+  productionDate: Date | null
   taken: number
   printedQty: number
   printedKanbans: number
@@ -194,7 +207,9 @@ async function buildQueueLabel(item: {
   const kanbanConfig = await prisma.kanbanPartConfig.findUnique({
     where: { partNumber_model: { partNumber: item.partNumber, model: item.model } },
   })
-  const quantity = kanbanConfig?.quantity ?? (await getKanbanQuantity(item.partNumber, item.model))
+  const quantity = item.productionDate
+    ? item.taken
+    : kanbanConfig?.quantity ?? (await getKanbanQuantity(item.partNumber, item.model))
   if (quantity === null || quantity === 0) return { error: `Jumlah Kanban untuk ${item.partNumber} belum dikonfigurasi.` } as const
   const storeLocation = kanbanConfig?.storeLocation ?? (await getStoreLocation(item.partNumber, item.model))
   if (!storeLocation) return { error: `Store Location untuk ${item.partNumber} belum dikonfigurasi.` } as const
@@ -244,6 +259,7 @@ router.get(
         item,
         req.user!.areas,
         req.user!.effectiveShift,
+        { partSkills: req.user!.partSkills },
       )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
@@ -279,7 +295,11 @@ router.patch(
       })
       if (!existing) return res.status(404).json({ message: 'Queue item not found.' })
       const fields = Object.keys(body)
-      const authorization = authorizeQueueMutation(req.user!.role, existing, req.user!.areas, fields)
+      const authorization = authorizeQueueMutation(req.user!.role, existing, req.user!.areas, fields, {
+        effectiveShift: req.user!.effectiveShift,
+        partSkills: req.user!.partSkills,
+        nextStatus: body.status,
+      })
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
       }

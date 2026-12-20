@@ -1,5 +1,80 @@
 # Next Steps
 
+## Serah terima laptop kantor — Weekly Schedule Robot G (2026-12-20)
+
+**Posisi terakhir:** Task 0–8 pada [rencana remediasi](docs/superpowers/plans/2026-12-20-weekly-schedule-remediasi-audit.md) selesai untuk cakupan uji terisolasi di Linux. Mulai dari verifikasi salinan database kantor. Migrasi live dan aktivasi pilot masih menunggu persetujuan tertulis terpisah.
+
+| Task | Hasil |
+|---|---|
+| 0 — Baseline | DB uji terisolasi dan fixture acuan 250 pcs siap. |
+| 1 — Preview | Konfirmasi terikat ke hasil preview. Preview usang ditolak; retry valid tidak membuat antrean kedua. |
+| 2 — Rilis | `/schedule` membuat rilis Robot G baru dengan klaim unik per PN/tanggal/shift. `/release` tetap melayani nonpilot dan replay historis yang terbukti. |
+| 3 — History | Admin melihat riwayat per revisi, pelaku, waktu, dan perubahan Qty Collect saat edit. Rencana lama tetap terbaca. |
+| 4 — Pembulatan | Pembulatan dan backlog tampil terpisah. Jam produksi baru tersimpan di snapshot; snapshot lama tetap terbaca. |
+| 5 — User Skill | Admin melihat operator aktif berkualifikasi per PN. Daftar ini bukan roster shift. |
+| 6 — UI | Daftar, form, picker, tab keyboard, dan kartu shift diverifikasi dengan fixture responsif. |
+| 7 — Scan dan stok | Retry tidak menggandakan ledger. Koreksi transaksi stock-only tetap melalui rekonsiliasi manual. |
+| 8 — UAT | Draft sampai antrean, cetak dengan stub, scan, dan ledger diuji. Satu cetak `+25`, satu pickup `−25`, saldo neto `0`. |
+
+**Bukti Linux:** backend 381/381, frontend 372/372, DB terisolasi 315/315 tanpa skip. Typecheck dan build kedua sisi lulus. Browser UAT 72/72 (57 sebelum shift, 15 saat shift). Lihat [bukti UAT](docs/qa/weekly-schedule-uat-20261220/evidence.json) dan [bukti UI responsif](docs/qa/weekly-schedule-responsive-20261220/task-6-evidence.md). Replay setelah Master Data `process`/`type` berubah juga lolos regresi. Detail kuantitas awal per PN/tanggal pada event Create History masih ditunda.
+
+### 1. Ambil kode dari GitHub
+
+Clone ke folder baru agar checkout dan konfigurasi lama tetap tersedia:
+
+```sh
+git clone --branch feature/lanjutan-wpc https://github.com/ahmadgalihsaputro/welding-production-control.git wpc-weekly-schedule
+cd wpc-weekly-schedule
+git log -1 --oneline
+```
+
+Gunakan konfigurasi kantor sebagai acuan untuk `backend/.env` dan konfigurasi frontend jika ada. Jangan salin `.env`, URL tes, atau dump Linux. Set `STAGE4_OPERATIONS_ENABLED=false` di backend, termasuk di environment proses. Jalankan frontend dalam mode biasa tanpa opt-in `VITE_WPC_UAT_STAGE4`.
+
+### 2. Uji pembaruan pada salinan database kantor
+
+1. Backup DB kantor dengan prosedur kantor, lalu restore ke database terpisah untuk pengujian. Arahkan `DATABASE_URL` di checkout baru ke **salinan**. Pastikan environment proses tidak menunjuk ke DB asli. Cek nama DB, host, port, dan schema sebelum lanjut.
+2. Dari folder `backend`, pasang dependency dan cek riwayat migrasi:
+
+   ```sh
+   npm ci
+   npx prisma migrate status
+   ```
+
+3. Bila baseline sebelumnya sudah lengkap, empat migrasi baru yang mungkin belum tercatat:
+
+   - `20261219100000_weekly_plan_release_snapshot`
+   - `20261220120000_weekly_plan_schedule_fingerprint`
+   - `20261220130000_weekly_plan_release_slots`
+   - `20261220140000_weekly_plan_history_events`
+
+   Migrasi ini menambah kolom nullable, tabel, dan indeks tanpa mengisi ulang data historis. Jika riwayat berbeda, ada migrasi gagal, atau objek pending sudah ada, berhenti dan cek riwayat serta struktur database. Audit lama pernah menemukan perbedaan schema; lihat [runbook rekonsiliasi](docs/superpowers/weekly-production-planning/STAGE4-PRODUCTION-DEPLOYMENT-RUNBOOK.md). Status migrasi saja tidak membuktikan struktur aktual cocok.
+4. Setelah riwayat dan schema **salinan** cocok dengan baseline, terapkan migrasi pending pada salinan. Jika status sudah terbaru dan struktur cocok, lewati `migrate deploy`. Pastikan status akhir terbaru sebelum menyalakan aplikasi.
+
+   ```sh
+   npx prisma migrate deploy
+   npx prisma migrate status
+   npm run prisma:generate
+   npm test
+   npm run build
+   ```
+
+5. Dari `frontend`, jalankan `npm ci`, `npm test`, dan `npm run build`. Mulai backend dan frontend dengan `npm run dev` di terminal masing-masing. Cek `/health` di backend, login, daftar Weekly Schedule, detail rencana lama, dan History. Cocokkan jumlah rencana, antrean, dan saldo stok sebelum dan sesudah migrasi.
+
+Jangan jalankan `migrate reset`, `db push`, `migrate resolve`, seed, atau sinkronisasi workbook untuk mengejar hasil di atas. `npm run test:db` hanya untuk DB fixture `wpc_test_*` yang lolos preflight, bukan salinan data kerja kantor.
+
+### 3. Setelah uji salinan lulus
+
+- Jika uji gagal, pertahankan aplikasi lama dan DB asli. Catat error dan status migrasi sebelum mencoba perbaikan.
+- Sebelum migrasi DB operasional, minta persetujuan tertulis, siapkan backup yang bisa dipulihkan, dan jadwalkan waktu henti penulis data.
+- Sebelum aktivasi pilot, putuskan cakupan PN, antrean lama, konflik rencana, pekerjaan lewat shift, kalender resmi, User Skill, dan prosedur penghentian/pemulihan. Cetak fisik belum diuji.
+- Bagian setelah ini mencatat checkpoint historis. Gunakan panduan serah terima di atas untuk pembaruan kantor.
+
+## Logika utama Weekly Schedule — aturan 2026-12-20
+- Acuan terbaru: `docs/superpowers/plans/2026-12-20-weekly-schedule-qty-collect-dan-antrean-assy.md`. Aturan rata mingguan 2026-12-19 di bawah ini sudah digantikan untuk kalkulasi baru.
+- Pertahankan Qty Collect tersimpan per tanggal. Bulatkan target tanggal itu ke jumlah box utuh minimum; bagi box S1:S2 dengan bobot 8:7 dan half-up. Jangan pindahkan kekurangan ke tanggal lain.
+- Kapasitas kurang atau data tidak siap tetap menghasilkan kekurangan/backlog yang bisa dilacak. Opsi partial box tidak membelah target harian yang sudah dibulatkan.
+- Gate Stage 4 tetap tertutup di luar tes terisolasi. Snapshot, retry idempoten, audit, antrean historis, dan stok tidak boleh dihapus atau digandakan.
+
 ## Finalisasi Browser UAT Weekly Schedule Tahap A — 2026-12-18
 - **Tahap A implementation:** implementasi lokal Weekly Schedule dan Qty Collect selesai untuk cakupan yang diuji; tidak mengklaim dukungan nyata 33 line/300+ PN.
 - **Browser UAT PASS:** picker 5 PN, filter line/process, pencarian dan empty state, pilihan satu/beberapa PN, Qty Collect per tanggal, kosong vs `0`, paste TSV, Enter/Tab/Shift+Tab, filter dengan nilai tetap utuh, simpan draft, daftar/cari `[UAT]`, detail, edit, dan readback DB.
@@ -44,46 +119,48 @@
 
 ## Decision Consolidation (2026-12-17)
 - **A-02 Buffer 4 jam:** keputusan pengguna = tahap awal **tanpa buffer**; jangan tambah formula buffer. Pakai mekanisme transaksi stok existing. Status keputusan: deferred/no-buffer awal, **selaras gate** (2026-12-17). `A-02_PENDING` dihapus dari `backend/src/middleware/stage4Operations.ts` karena tidak ada formula buffer diimplementasikan; tidak ada perubahan stock/ledger/inventory logic. Blocker lain tetap aktif.
-- **Cycle time 5 part:** nilai awal yang diizinkan pengguna/Admin-editable = 5220AU50 57, 5220BA42 62, 75110B000P 68, 75110C000P 74, 75114W000P 81 detik/pcs. Ini **bukan** konfirmasi final bisnis; `CYCLE_TIMES_PROVISIONAL` tetap ada sampai konfirmasi final eksplisit + keputusan owner untuk hapus marker/gate dengan test.
+- **Cycle time 5 part:** nilai awal yang diizinkan pengguna/Admin-editable = 5220AU50 57, 5220BA42 62, 75110B000P 68, 75110C000P 74, 75114W000P 81 detik/pcs. Nilai DB sekarang belum terverifikasi. `CYCLE_TIMES_PROVISIONAL` tidak lagi menjadi blocker kode; jangan ubah Master Data tanpa konfirmasi operasional.
 - **Kalender produksi:** default Senin–Jumat; Admin boleh edit hari kerja/libur/override. API/UI sudah ada, tetapi setting harus disimpan/dikonfirmasi Admin.
 - **Shift target bisnis (dikonfirmasi):** Shift 1 workHours 8, overtime max 200 menit. Shift 2 workHours 7, overtime max 150 menit.
 - **A-06/A-08 (2026-12-17, accepted initial):** A-06 Opsi A `productionDate = collectDate` (tanpa offset; ProductionCalendar tetap sumber hari kerja/load leveling). A-08 Opsi A cycle time efektif (`qty * cycleTimeSeconds / 60`, tanpa 0.85/double correction). Gate A-06/A-08 dihapus; logic existing sudah sesuai.
-- **Perlu persetujuan user tambahan hanya jika ingin mengubah gate:** menghapus/menurunkan `CYCLE_TIMES_PROVISIONAL` dari blocker operasional (butuh konfirmasi final + alasan + test). A-02/A-06/A-08 sudah selaras.
+- **Gate bisnis:** A-02/A-06/A-08 sudah selaras dan `businessBlockers` kosong. Operasi tetap tertutup oleh `STAGE4_OPERATIONS_ENABLED`; ubah nilai Cycle Time/packaging hanya setelah sumber operasional dikonfirmasi.
 
-## Pending Business Decisions (Block Production Planning Operational Readiness)
+## Status keputusan bisnis dan data
 3. **A-06 Production Date Offset:** accepted initial 2026-12-17 (Opsi A). `productionDate = collectDate`, no offset. `A-06_PENDING` dihapus.
 4. **A-08 Cycle time efektif:** accepted initial 2026-12-17 (Opsi A). CT efektif langsung, no 0.85, no double correction. `A-08_PENDING` dihapus.
-5. **Cycle time 5 part:** nilai awal tersedia/admin-editable (5220AU50=57, 5220BA42=62, 75110B000P=68, 75110C000P=74, 75114W000P=81 detik), tetapi belum final konfirmasi bisnis. `CYCLE_TIMES_PROVISIONAL` **tetap blocker** sampai konfirmasi final + persetujuan owner + update gate/test.
+5. **Cycle time 5 part:** nilai awal tersedia/admin-editable, tetapi data DB sekarang belum diverifikasi. Kode tidak lagi menahan operasi dengan `CYCLE_TIMES_PROVISIONAL`; jangan ubah nilai tanpa konfirmasi operasional.
 6. **A-02 no-buffer awal:** selaras. Bukan blocker readiness; tidak ada formula buffer baru; transaksi stok existing tetap.
 
-## Analisis A-06 / A-08 (2026-12-17, read-only; belum keputusan)
+## Analisis historis A-06 / A-08 (2026-12-17, sebelum keputusan)
+Catatan berikut merekam analisis sebelum keputusan tercatat pada bagian Decision Consolidation.
 ### A-06 (production date vs collect date)
-- Perilaku sekarang: `weeklyPlan.ts` ambil collect date hari kerja dalam periode; `productionPlanningCore.ts` set `productionDate = collectDate` ("until A-06 is accepted"). Persist pakai `alloc.productionDate`; release validasi hari kerja `productionDate ?? collectDate` dan menulis QueueItem/kanban code dengan tanggal produksi (=collect sekarang). `A-06_PENDING` tetap blocker.
+- Pada saat analisis dibuat: `weeklyPlan.ts` mengambil collect date hari kerja dalam periode; `productionPlanningCore.ts` menetapkan `productionDate = collectDate`. Persist memakai `alloc.productionDate`; release memvalidasi hari kerja `productionDate ?? collectDate` dan menulis QueueItem/kanban code dengan tanggal produksi. Saat itu `A-06_PENDING` masih blocker; keputusan A-06 kemudian diterima.
 - Opsi A (current): production=collect. Dampak: sederhana, period/load-leveling/queue langsung. Risiko: tidak ada slack sebelum collect.
 - Opsi B (1 hari kerja sebelum collect): mundur pakai kalender (skip weekend/libur/override). Dampak: production bisa pindah ke hari/minggu sebelumnya; period/load-leveling/release semantics QueueItem.collectDate perlu aturan; perlu previous-working-day + horizon.
 - Contoh konkret (Mon-Fri, libur Jumat 2026-12-26, collect Senin 2026-12-29): A => produksi 2026-12-29. B => lewati 28 Minggu/27 Sabtu/26 libur => produksi Kamis 2026-12-25. Boundary: collect Senin pertama periode bisa jatuh sebelum periodStart.
 - Rekomendasi teknis: pertahankan A untuk initial release kecuali owner butuh slack; jika pilih B, tetapkan dulu aturan boundary period, makna field collect/production pada QueueItem, dan horizon kalender. Risiko tunda: plan/release date semantics ambigu.
 
 ### A-08 (cycle time ideal vs efektif / efisiensi 85%)
-- Perilaku sekarang: `kanbanAllocation.ts`/`productionPlanningCore.ts` pakai `durationSeconds = pcs * cycleTimeSeconds` langsung (tanpa 0.85) => asumsi cycle time efektif. `A-08_PENDING` dan `CYCLE_TIMES_PROVISIONAL` tetap blocker.
+- Pada saat analisis dibuat: `kanbanAllocation.ts`/`productionPlanningCore.ts` memakai `durationSeconds = pcs * cycleTimeSeconds` langsung (tanpa 0.85), sesuai asumsi cycle time efektif. Saat itu `A-08_PENDING` dan `CYCLE_TIMES_PROVISIONAL` masih blocker; A-08 kemudian diterima dan blocker bisnis dihapus.
 - Opsi A (efektif): pakai CT langsung. Opsi B (ideal): `CT_efektif = CT/0.85` => menit +17.65%, kapasitas pcs -15%.
 - Contoh (CT awal 57/62/68/74/81 detik, S1 normal 480m): Opsi A pcs max 505/464/423/389/355; Opsi B 429/394/360/330/302. S1 max 680m: A 715/658/600/551/503; B 607/559/510/468/427.
 - Contoh konkret demand 400 pcs, CT 68: A = 453.33 menit (cukup S1 normal). B = 533.33 menit (butuh OT 53.33 menit).
 - Rekomendasi teknis: owner harus nyatakan CT tersimpan = efektif atau ideal. Jangan terapkan 0.85 sebelum itu; jangan double-count (waktu dibagi 0.85 sekaligus kapasitas dikali 0.85). Risiko tunda: overload/backlog/OT bisa salah arah ~17.65%.
 
-### Keputusan eksplisit yang dibutuhkan owner
-- A-06: pilih A (production=collect) atau B (1 hari kerja sebelum collect). Jika B: definisikan previous-working-day rule, apakah productionDate boleh di luar period collect, dan makna tanggal QueueItem/kanban (production vs collect).
-- A-08: pilih A (CT tersimpan sudah efektif, hitung langsung) atau B (CT ideal, koreksi efisiensi 85%). Tetapkan cakupan (semua part/shift?) dan sumber resmi; lalu konfirmasi nilai 57/62/68/74/81 final atau tetap provisional.
+### Keputusan yang diminta saat analisis (sudah diterima 2026-12-17)
+- A-06: pilih A (`productionDate = collectDate`); keputusan awal diterima. Opsi B tidak dipakai.
+- A-08: pilih A (cycle time efektif, tanpa koreksi 85%); keputusan awal diterima. Nilai Master Data saat ini tetap perlu diverifikasi sebelum perubahan.
 
-## Config Requiring Admin Action (DB produksi, jangan diubah dari repo ini)
-8. **Shift 1:** isi `operatorCount` aktual (saat ini 0 = kapasitas 0 / `SHIFT_CONFIG_INCOMPLETE`) dan samakan `maxOvertimeMinutes` ke 200 menit (saat audit DB: 9). `workHours` target 8.
-9. **Shift 2:** isi `operatorCount` aktual (saat ini 0 = kapasitas 0 / `SHIFT_CONFIG_INCOMPLETE`). `workHours` target 7, `maxOvertimeMinutes` target 150.
-10. **Production Calendar:** simpan/konfirmasi AppSetting `production-calendar` (default Senin–Jumat, hari libur/override resmi). Kalau tidak disimpan, tetap `CALENDAR_SOURCE` default preview.
-11. **Env var:** `STAGE4_OPERATIONS_ENABLED=true` required to pass hard gate (currently HTTP 423).
+## Snapshot konfigurasi historis — belum terverifikasi per 2026-12-19
+Nilai di bawah berasal dari pemeriksaan lama, bukan pembacaan kondisi sekarang. DB tidak terjangkau; jangan gunakan catatan ini untuk mengubah konfigurasi.
+8. **Shift 1:** snapshot lama mencatat `operatorCount=0` dan `maxOvertimeMinutes=9`; nilai sekarang belum diketahui. Target referensi Q-02: 8 jam kerja, lembur maks. 200 menit.
+9. **Shift 2:** snapshot lama mencatat `operatorCount=0`; nilai sekarang belum diketahui. Target referensi Q-02: 7 jam kerja, lembur maks. 150 menit.
+10. **Production Calendar:** snapshot lama membaca default Senin–Jumat; setting, hari libur, dan override sekarang belum diketahui.
+11. **Env var:** kode backend menolak operasi kecuali `STAGE4_OPERATIONS_ENABLED=true`; nilai runtime sekarang belum diverifikasi.
 
 ## Next Actions (After Business Decisions + Admin Config)
-12. **Business (done initial):** A-06 Opsi A dan A-08 Opsi A accepted 2026-12-17; gate diselaraskan. Yang tersisa: konfirmasi final 5 cycle time agar `CYCLE_TIMES_PROVISIONAL` bisa diputuskan owner.
-13. **Owner decision + code/test change (bukan otomatis):** jika owner konfirmasi final cycle time 5 part, baru hapus `CYCLE_TIMES_PROVISIONAL` dengan alasan tertulis + update test. Jangan hapus marker hanya karena rumus A-08 sudah diputuskan.
+12. **Business (done initial):** A-06 Opsi A dan A-08 Opsi A diterima 2026-12-17; blocker keputusan bisnis sudah dihapus dari kode.
+13. **Data verification:** saat DB tersedia, verifikasi nilai Cycle Time, packaging, shift, kalender, dan role Admin. Jangan ubah Master Data atau gate tanpa nilai operasional terverifikasi dan persetujuan yang sesuai.
 14. **Schema Migrations (approved window only):** `prisma migrate resolve --applied` untuk 3 pending migrations (columns already exist).
 15. **QueueItem Sequence (approved window only):** apply migration `20261212000001_add_queue_item_no_sequence` (additive).
 16. **Run DB Tests:** `npm run test:db` on staging after approved migrations.

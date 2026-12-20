@@ -1,8 +1,8 @@
 export interface UatDatabaseTarget {
   url: string
-  name: 'wpc_test_20261212'
+  name: 'wpc_test_20261220_remediation'
   host: '127.0.0.1' | '[::1]'
-  port: 5432
+  port: 5433
   schema: 'public'
 }
 
@@ -27,9 +27,9 @@ export function validateUatDatabaseTarget(env: Readonly<NodeJS.ProcessEnv>): Uat
   if (host !== '127.0.0.1' && host !== '[::1]') {
     throw new Error('Host database UAT harus loopback.')
   }
-  if (parsed.port && parsed.port !== '5432') throw new Error('Port database UAT harus 5432.')
-  if (decodeURIComponent(parsed.pathname.replace(/^\//, '')) !== 'wpc_test_20261212') {
-    throw new Error('Database UAT harus wpc_test_20261212.')
+  if (parsed.port !== '5433') throw new Error('Port database UAT harus 5433.')
+  if (decodeURIComponent(parsed.pathname.replace(/^\//, '')) !== 'wpc_test_20261220_remediation') {
+    throw new Error('Database UAT harus wpc_test_20261220_remediation.')
   }
 
   const schemas = parsed.searchParams.getAll('schema')
@@ -40,9 +40,9 @@ export function validateUatDatabaseTarget(env: Readonly<NodeJS.ProcessEnv>): Uat
 
   return {
     url: parsed.href,
-    name: 'wpc_test_20261212',
+    name: 'wpc_test_20261220_remediation',
     host,
-    port: 5432,
+    port: 5433,
     schema: 'public',
   }
 }

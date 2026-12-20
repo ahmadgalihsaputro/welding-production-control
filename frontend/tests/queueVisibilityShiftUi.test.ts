@@ -28,6 +28,16 @@ test('queue cards show scan shift separately from production shift', () => {
   assert.ok(queuePage.includes('item.sourceShift'), 'grouping must keep sourceShift')
 })
 
+test('Admin and Leader see future jobs in a non-printable Terjadwal section', () => {
+  assert.ok(queuePage.includes("item.scheduleState === 'scheduled'"), 'future state must leave active queue')
+  assert.ok(queuePage.includes('isAdmin || isLeader'), 'only Admin and Leader see scheduled jobs')
+  assert.ok(queuePage.includes("t('Terjadwal', 'Scheduled')"), 'scheduled section must be labelled')
+  const scheduledStart = queuePage.indexOf('[...scheduledQueue, ...heldScheduleQueue].map')
+  const activeStart = queuePage.indexOf('groupedQueue.map', scheduledStart)
+  assert.ok(scheduledStart >= 0 && activeStart > scheduledStart, 'scheduled jobs must have a separate view')
+  assert.ok(!queuePage.slice(scheduledStart, activeStart).includes('handlePrintGroup'), 'scheduled jobs must not expose print actions')
+})
+
 test('queue cards share one flex height and pin the print action bottom', () => {
   const card = css.slice(css.indexOf('.production-queue-card {'), css.indexOf('@container production-queue-card'))
   assert.ok(card.includes('display: flex'), 'card must use flex layout')

@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { syncKanbanQuantity } from '../lib/kanbanQtySync.js'
@@ -12,6 +12,15 @@ const router = Router()
 router.use(authenticate)
 
 const writeRoles = requireRole('admin', 'leader')
+const cycleTimeWriteRole = requireRole('admin')
+
+// A-07 also applies when Cycle Time fields are supplied through Master Part.
+const guardPartCycleTimeFields: RequestHandler = (req, res, next) => {
+  if (req.body?.cycleTime !== undefined || req.body?.cycleGroupId !== undefined) {
+    return cycleTimeWriteRole(req, res, next)
+  }
+  next()
+}
 
 const partCategory = z.enum(['Assy', 'Sub_Assy', 'Press_Part', 'Child_Part', 'Bolt', 'Nut'])
 
@@ -95,7 +104,7 @@ router.get('/parts/:partNumber', async (req, res, next) => {
   }
 })
 
-router.post('/parts', writeRoles, async (req, res, next) => {
+router.post('/parts', writeRoles, guardPartCycleTimeFields, async (req, res, next) => {
   try {
     const body = partSchema.parse(req.body)
     const partNumber = body.partNumber.trim().toUpperCase()
@@ -153,7 +162,7 @@ router.post('/parts', writeRoles, async (req, res, next) => {
   }
 })
 
-router.patch('/parts/:partNumber', writeRoles, async (req: AuthenticatedRequest, res, next) => {
+router.patch('/parts/:partNumber', writeRoles, guardPartCycleTimeFields, async (req: AuthenticatedRequest, res, next) => {
   try {
     const partNumber = String(req.params.partNumber).toUpperCase()
     const body = partSchema.partial().parse(req.body)
@@ -1581,7 +1590,7 @@ const cycleTimeSchema = z.object({
   cycleGroupId: z.string().nullable().optional(),
 })
 
-router.patch('/cycle-time/:partNumber', writeRoles, async (req, res, next) => {
+router.patch('/cycle-time/:partNumber', cycleTimeWriteRole, async (req, res, next) => {
   try {
     const body = cycleTimeSchema.parse(req.body)
     const part = await prisma.productionPart.update({

@@ -151,6 +151,7 @@ model ProductionPart {
   schedules   ScheduleItem[]
   routings    Routing[]
   weeklyPlanLines WeeklyProductionPlanLine[]
+  weeklyPlanReleaseSlots WeeklyPlanReleaseSlot[]
 }
 
 model Machine {
@@ -264,6 +265,7 @@ model WeeklyProductionPlan {
   approvedAt         DateTime?
   approvalReason     String?
   approvedOverload   Boolean?
+  scheduleRequestFingerprint String?
   previousRevisionId String?   @unique
   previousRevision   WeeklyProductionPlan? @relation("PlanRevision", fields: [previousRevisionId], references: [id], onDelete: Restrict)
   nextRevision       WeeklyProductionPlan? @relation("PlanRevision")
@@ -277,11 +279,27 @@ model WeeklyProductionPlan {
   updatedAt          DateTime  @updatedAt
 
   lines              WeeklyProductionPlanLine[]
+  historyEvents      WeeklyPlanHistoryEvent[]
 
   @@unique([planNumber, revision])
   @@index([status])
   @@index([periodStart])
   @@index([approvedById])
+}
+
+model WeeklyPlanHistoryEvent {
+  id         String                @id @default(cuid())
+  planId     String
+  plan       WeeklyProductionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  revision   Int
+  action     String
+  occurredAt DateTime              @default(now())
+  actorId    String?
+  actorName  String
+  changes    Json
+
+  @@unique([planId, revision])
+  @@index([planId, occurredAt])
 }
 
 model WeeklyProductionPlanLine {
@@ -331,6 +349,8 @@ model WeeklyProductionPlanDay {
   targetShift              Int?
   plannedQtyPcs            Int?
   allocationStatus         String?
+  /// Versioned Kanban units captured when the allocation is persisted.
+  allocationSnapshot       Json?
   /// Stage 4 allocation detail (minutes), per Stage 1 §13: separate per shift.
   /// Null in Stage 3. s2* null when S2 not active.
   s1NormalMinutes        Int?
@@ -350,6 +370,7 @@ model WeeklyProductionPlanDay {
   releasedAt               DateTime?
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
+  releaseSlots             WeeklyPlanReleaseSlot[]
 
   @@unique([lineId, collectDate])
   @@index([collectDate])
@@ -384,6 +405,22 @@ model KanbanScanEvent {
   @@index([outcome, kanbanId])
 }
 
+model WeeklyPlanReleaseSlot {
+  id             String   @id @default(cuid())
+  partNumber     String
+  productionDate DateTime @db.Date
+  targetShift    Int
+  planDayId      String
+  createdAt      DateTime @default(now())
+
+  part       ProductionPart          @relation(fields: [partNumber], references: [partNumber], onDelete: Restrict)
+  planDay    WeeklyProductionPlanDay @relation(fields: [planDayId], references: [id], onDelete: Restrict)
+  queueItems QueueItem[]
+
+  @@unique([partNumber, productionDate, targetShift])
+  @@index([planDayId])
+}
+
 model QueueItem {
   id             String      @id @default(cuid())
   no             Int
@@ -405,6 +442,7 @@ model QueueItem {
   kanbanId       String?
   collectPlanId  String?
   collectDate    DateTime?   @db.Date
+  productionDate DateTime?   @db.Date
   planStatus     String?
   scanEventId    String?
   time           String
@@ -416,9 +454,13 @@ model QueueItem {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
+  weeklyPlanReleaseSlotId String?
   part           ProductionPart @relation(fields: [partNumber], references: [partNumber])
+  weeklyPlanReleaseSlot WeeklyPlanReleaseSlot? @relation(fields: [weeklyPlanReleaseSlotId], references: [id], onDelete: Restrict)
   operator       User?          @relation(fields: [operatorId], references: [id])
   operatorId     String?
+
+  @@index([weeklyPlanReleaseSlotId])
 }
 
 model CompletedBox {

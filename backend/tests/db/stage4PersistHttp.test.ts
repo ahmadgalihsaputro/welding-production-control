@@ -17,6 +17,7 @@ let adminToken: string
 let leaderToken: string
 let adminId: string
 let leaderId: string
+let workAreaId: string | undefined
 
 const scope = createFixtureScope('HTTP4')
 const PREFIX = scope.prefix
@@ -90,26 +91,32 @@ function assertResponseInvariants(calc: any) {
   let totalPlanned = 0
   let totalBacklog = 0
   let totalDemand = 0
+  let totalRoundedTarget = 0
 
   for (const alloc of calc.dailyAllocations) {
     const planned = alloc.lines.reduce((s: number, l: any) => s + l.plannedQtyPcs, 0)
     const s1 = alloc.lines.reduce((s: number, l: any) => s + l.s1Pcs, 0)
     const s2 = alloc.lines.reduce((s: number, l: any) => s + l.s2Pcs, 0)
     const backlog = alloc.lines.reduce((s: number, l: any) => s + l.backlogPcs, 0)
-    const demand = alloc.lines.reduce(
-      (s: number, l: any) => s + demandFor(calc, l.lineId, alloc.collectDate),
-      0,
-    )
+    const demand = alloc.lines.reduce((s: number, l: any) => {
+      const qty = demandFor(calc, l.lineId, alloc.collectDate)
+      const box = l.qtyPerKanban
+      return s + (qty > 0 && Number.isInteger(box) && box > 0 ? Math.ceil(qty / box) * box : qty)
+    }, 0)
 
     assert.equal(planned, s1 + s2, `plannedQtyPcs = S1 + S2 on ${alloc.collectDate}`)
-    assert.equal(planned + backlog, demand, `allocated + backlog = demand on ${alloc.collectDate}`)
+    assert.equal(planned + backlog, demand, `allocated + backlog = rounded daily Qty Collect on ${alloc.collectDate}`)
 
     totalPlanned += planned
     totalBacklog += backlog
-    totalDemand += demand
+    totalDemand += alloc.lines.reduce(
+      (s: number, l: any) => s + demandFor(calc, l.lineId, alloc.collectDate),
+      0,
+    )
+    totalRoundedTarget += demand
   }
 
-  assert.equal(totalPlanned + totalBacklog, totalDemand, 'weekly allocated + backlog = demand')
+  assert.equal(totalPlanned + totalBacklog, totalRoundedTarget, 'weekly allocated + backlog = rounded daily Qty Collect')
   return { totalPlanned, totalBacklog, totalDemand }
 }
 
@@ -144,6 +151,17 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
   before(async () => {
     server = await startTestServer({ simulateStage4BusinessApproval: true })
 
+    const existingWorkArea = await prisma.workArea.findUnique({
+      where: { line_type_process: { line: 'Robot G', type: 'Assy', process: 'Welding' } },
+      select: { id: true },
+    })
+    if (!existingWorkArea) {
+      const workArea = await prisma.workArea.create({
+        data: { label: `${PREFIX}Robot G`, line: 'Robot G', type: 'Assy', process: 'Welding' },
+        select: { id: true },
+      })
+      workAreaId = workArea.id
+    }
 
     const passwordHash = await bcrypt.hash('password123', 10)
     const admin = await prisma.user.create({
@@ -209,6 +227,7 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
       await prisma.stockItem.deleteMany({ where: { partNumber: { startsWith: PREFIX } } })
       const ids = [adminId, leaderId].filter(Boolean)
       if (ids.length) await prisma.user.deleteMany({ where: { id: { in: ids } } })
+      if (workAreaId) await prisma.workArea.deleteMany({ where: { id: workAreaId } })
     } finally {
       try { await config.restore() } finally {
         await prisma.$disconnect()
@@ -244,21 +263,38 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
     assert.equal(update.data.secondsPerPiece, 62)
 
     const masterData = await masterRequest('GET', '/cycle-time')
+    assert.equal(masterData.status, 200, JSON.stringify(masterData.data))
     assert.equal(
       masterData.data.find((part: any) => part.partNumber === `${PREFIX}OK`)?.secondsPerPiece,
       62,
     )
     const detail = await request('GET', `/${plan.id}`, undefined, adminToken)
     assert.equal(detail.status, 200)
-    assert.equal(detail.data.lines[0].cycleTimeSeconds, 62)
+    assert.equal(detail.data.lines[0].cycleTimeSeconds, 60, 'plan snapshot stays at creation value')
+    assert.equal(detail.data.lines[0].part.cycleTime, 62, 'linked Master Data is current')
 
-    const calculation = await request('POST', `/${plan.id}/calculate`, undefined, adminToken)
-    assert.equal(calculation.status, 200, JSON.stringify(calculation.data))
-    assert.equal(calculation.data.plan.lines[0].cycleTimeSeconds, 62)
-    assert.ok(calculation.data.dailyAllocations.every((day: any) =>
-      day.lines.every((line: any) => line.cycleTimeSeconds === 62),
-    ))
-    assert.equal(calculation.data.weeklySummary.totalMinutes, 241.8)
+    for (const { query, allocatedPcs, backlogPcs, minutes } of [
+      { query: '', allocatedPcs: 240, backlogPcs: 0, minutes: 248 },
+      { query: '?allowPartialBoxes=1', allocatedPcs: 240, backlogPcs: 0, minutes: 248 },
+    ]) {
+      const preview = await request('POST', `/${plan.id}/calculate${query}`, undefined, adminToken)
+      assert.equal(preview.status, 200, JSON.stringify(preview.data))
+      assert.equal(preview.data.persistResult, null)
+      assert.equal(preview.data.plan.lines[0].cycleTimeSeconds, 62)
+      assert.equal(preview.data.dailyAllocations.length, 2)
+      for (const day of preview.data.dailyAllocations) {
+        assert.equal(day.lines.length, 1)
+        assert.equal(day.lines[0].cycleTimeSeconds, 62)
+      }
+      assert.deepEqual(assertResponseInvariants(preview.data), {
+        totalPlanned: allocatedPcs,
+        totalBacklog: backlogPcs,
+        totalDemand: 234,
+      })
+      assert.equal(preview.data.weeklySummary.totalBacklogPcs, backlogPcs)
+      assert.ok(Math.abs(preview.data.weeklySummary.totalMinutes - minutes) < 1e-9,
+        `expected ${minutes} minutes for ${query || 'default full boxes'}`)
+    }
   })
 
   test('2. calculate with persist=1 saves allocation', async () => {
@@ -379,27 +415,36 @@ describe('Stage 4 HTTP end-to-end persistence', () => {
       [{ partNumber: `${PREFIX}MD`, customerCollectQty: 100 }],
       PERIOD_START,
     )
+    const before = await getDays(plan.id)
 
     const preview = await request('POST', `/${plan.id}/calculate`, undefined, adminToken)
     assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.equal(preview.data.persistResult, null)
     assert.equal(preview.data.operationalReady, false)
+    const missingCycleTime = `CYCLE_TIME_MISSING:${PREFIX}MD`
+    assert.ok(preview.data.readinessBlockers.includes(missingCycleTime))
     assert.equal(preview.data.dailyAllocations.length, 1)
 
     const alloc = preview.data.dailyAllocations[0]
+    assert.equal(alloc.lines.length, 1)
+    const line = alloc.lines[0]
     assert.equal(alloc.allocationStatus, 'MASTER_DATA_MISSING')
-    assert.ok(alloc.masterDataIssues.length > 0)
+    assert.ok(alloc.masterDataIssues.includes(missingCycleTime))
+    assert.equal(line.cycleTimeSeconds, null)
+    assert.equal(line.qtyPerKanban, 10)
+    assert.equal(demandFor(preview.data, line.lineId, alloc.collectDate), 100)
     assert.equal(alloc.totalMinutes, 0)
-    assert.equal(alloc.lines[0].totalMinutes, 0)
-    assert.equal(alloc.lines[0].plannedQtyPcs, 0)
-    assert.equal(alloc.lines[0].s1Pcs, 0)
-    assert.equal(alloc.lines[0].s2Pcs, 0)
-    // Master data hilang: tidak ada unit yang bisa dialokasi, jadi backlog
-    // juga nol (tidak ada reservasi backlog yang diarang). Ini adalah gap
-    // tercatat dalam audit kesiapan Stage 4, bukan perilaku yang diubah di sini.
-    assert.equal(alloc.lines[0].backlogPcs, 0)
-    assert.equal(preview.data.weeklySummary.totalBacklogPcs, 0)
+    assert.equal(line.totalMinutes, 0)
+    assert.equal(line.plannedQtyPcs, 0)
+    assert.equal(line.s1Pcs, 0)
+    assert.equal(line.s2Pcs, 0)
+    assert.equal(line.backlogPcs, 100)
+    assert.equal(preview.data.weeklySummary.totalBacklogPcs, 100)
+    assert.equal(alloc.backlogUnits.length, 0)
+    assert.equal(preview.data.weeklySummary.totalBacklogMinutes, 0)
 
     const days = await getDays(plan.id)
+    assert.deepEqual(days, before, 'preview of missing master data must not change stored days')
     assert.equal(days.length, 1)
     assert.equal(days[0].allocationStatus, null, 'preview of missing master data must not write')
     assert.equal(days[0].plannedQtyPcs, null)

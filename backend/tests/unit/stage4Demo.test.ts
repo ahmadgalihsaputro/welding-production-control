@@ -158,7 +158,10 @@ describe('Stage 4 demo calculation', () => {
         const rows = day.partShiftAllocations.filter((p) => p.partNumber === part.partNumber)
         return sum + rows.reduce((s, p) => s + p.totalPcs, 0)
       }, 0)
+      // The demo's saved daily targets sum to six whole boxes.
       assert.equal(allocated, planned)
+      assert.ok(allocated >= planned)
+      assert.equal(allocated % part.packaging, 0)
     }
   })
 })

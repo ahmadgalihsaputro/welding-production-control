@@ -15,7 +15,6 @@ import type { ActiveShiftConfig } from './kanbanAllocation.js'
 import {
   KanbanUnit,
   ShiftAllocation,
-  buildKanbanUnits,
 } from './kanbanAllocation.js'
 import { DEFAULT_PRODUCTION_CALENDAR, isWorkingDate } from './productionCalendar.js'
 
@@ -213,6 +212,8 @@ export interface DailyAllocation {
   lines: {
     lineId: string
     partNumber: string
+    roundedTargetPcs: number | null
+    roundingPcs: number | null
     plannedQtyPcs: number
     totalMinutes: number
     cycleTimeSeconds: number | null
@@ -319,18 +320,74 @@ function buildShiftAllocationFromUnits(
   }
 }
 
+/** Normal working-hours weights Q-02: Shift 1 = 8 h, Shift 2 = 7 h. */
+const SHIFT_HOUR_WEIGHT = { s1: 8, s2: 7 } as const
+
+function roundHalfUpBoxes(numerator: number, denominator: number): number {
+  return Math.floor((2 * numerator + denominator) / (2 * denominator))
+}
+
+function isValidPackaging(value: number | null): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function isValidCycleTime(value: number | null): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function makeBoxUnits(
+  partNumber: string,
+  boxPcs: number,
+  cycleTimeSeconds: number,
+  sequenceStart: number,
+  count: number,
+  deadline: string,
+): KanbanUnit[] {
+  const durationSeconds = boxPcs * cycleTimeSeconds
+  return Array.from({ length: count }, (_, index) => ({
+    partNumber,
+    sequence: sequenceStart + index,
+    pcs: boxPcs,
+    durationSeconds,
+    durationMinutes: durationSeconds / 60,
+    deadline,
+    isPartial: false,
+  }))
+}
+
+/** Split each date's minimum full-box target by normal Q-02 shift hours. */
+function buildDailyTargetBoxes({
+  qty,
+  boxPcs,
+  activeShift,
+}: {
+  qty: number
+  boxPcs: number
+  activeShift: ActiveShiftConfig
+}): { s1Boxes: number; s2Boxes: number } {
+  if (qty <= 0 || (!activeShift.s1Active && !activeShift.s2Active)) return { s1Boxes: 0, s2Boxes: 0 }
+  const boxCount = Math.ceil(qty / boxPcs)
+  let s1Boxes: number
+  let s2Boxes: number
+  if (activeShift.s1Active && activeShift.s2Active) {
+    const totalWeight = SHIFT_HOUR_WEIGHT.s1 + SHIFT_HOUR_WEIGHT.s2
+    s1Boxes = roundHalfUpBoxes(boxCount * SHIFT_HOUR_WEIGHT.s1, totalWeight)
+    s2Boxes = boxCount - s1Boxes
+  } else if (activeShift.s1Active) {
+    s1Boxes = boxCount
+    s2Boxes = 0
+  } else {
+    s1Boxes = 0
+    s2Boxes = boxCount
+  }
+  return { s1Boxes, s2Boxes }
+}
+
 /**
  * Calculate production allocation for a set of weekly plan lines.
  *
- * Implements Stage 1 §10.1a order:
- * 1. Hitung demand mingguan per part
- * 2. Konversi ke unit kanban utuh + parsial per part
- * 3. Bagi unit per part ke tanggal feasible
- * 4. Hitung M(date) = jumlah menit seluruh part pada tanggal itu
- * 5. Tentukan shift aktif pada tanggal itu
- * 6. Kapasitas tanggal = kapasitas shift aktif; hari non-working = 0
- * 7. Alokasikan unit ke shift; hitung overload/backlog per tanggal
- * 8. Jumlahkan hasil harian menjadi laporan mingguan
+ * Each saved Qty Collect date is rounded up to full packaging boxes, split
+ * 8:7 by shift, and kept on that date. Capacity shortfalls become backlog.
  */
 export function computePlanAllocations(
   planLines: PlanningLineInput[],
@@ -356,41 +413,58 @@ export function computePlanAllocations(
     }
   }
 
-  // Keep each unit on its collect date. Stage 4 preview balances shift PCS across dates.
   const unitsByDate = new Map<string, KanbanUnit[]>()
-  const unitToLineId = new Map<KanbanUnit, string>()
-  const packagingBacklogByDate = new Map<string, Map<string, number>>()
+  for (const collectDate of daysByDate.keys()) unitsByDate.set(collectDate, [])
+  const unitMeta = new Map<KanbanUnit, { lineId: string; shift: 1 | 2 }>()
+  // Lines without a feasible production schedule keep their saved daily
+  // collect demand in backlog without inventing production.
+  const fallbackBacklogByDate = new Map<string, Map<string, number>>()
+  const addFallbackBacklog = (collectDate: string, lineId: string, pcs: number) => {
+    if (pcs <= 0) return
+    if (!fallbackBacklogByDate.has(collectDate)) fallbackBacklogByDate.set(collectDate, new Map())
+    const dayMap = fallbackBacklogByDate.get(collectDate)!
+    dayMap.set(lineId, (dayMap.get(lineId) ?? 0) + pcs)
+  }
 
-  for (const [collectDate, days] of daysByDate) {
-    const dateUnits: KanbanUnit[] = []
-    const datePackagingBacklog = new Map<string, number>()
-
-    for (const day of days) {
-      const line = lineById.get(day.lineId)
-      if (!line) continue
-
-      const result = buildKanbanUnits({
-        partNumber: line.partNumber,
-        customerCollectQty: day.customerCollectQty,
-        qtyPerKanban: line.qtyPerKanban,
-        cycleTimeSeconds: line.cycleTimeSeconds ?? null,
-        deadline: collectDate,
-        allowPartial: options.allowPartialBoxes ?? false,
-      })
-      for (const unit of result.units) {
-        unitToLineId.set(unit, day.lineId)
+  for (const line of planLines) {
+    for (const day of line.days) {
+      const { collectDate, customerCollectQty } = day
+      if (customerCollectQty <= 0) continue
+      if (!isWorkingDate(collectDate, calendar)
+          || (!activeShift.s1Active && !activeShift.s2Active)
+          || !isValidCycleTime(line.cycleTimeSeconds)
+          || !isValidPackaging(line.qtyPerKanban)) {
+        addFallbackBacklog(collectDate, line.id, customerCollectQty)
+        continue
       }
-      dateUnits.push(...result.units)
-      if (result.unallocatedPcs > 0) datePackagingBacklog.set(day.lineId, result.unallocatedPcs)
+
+      const { s1Boxes, s2Boxes } = buildDailyTargetBoxes({
+        qty: customerCollectQty,
+        boxPcs: line.qtyPerKanban,
+        activeShift,
+      })
+      let sequence = 0
+      const s1Units = makeBoxUnits(
+        line.partNumber, line.qtyPerKanban, line.cycleTimeSeconds, sequence, s1Boxes, collectDate,
+      )
+      sequence += s1Units.length
+      const s2Units = makeBoxUnits(
+        line.partNumber, line.qtyPerKanban, line.cycleTimeSeconds, sequence, s2Boxes, collectDate,
+      )
+      const dateUnits = unitsByDate.get(collectDate)!
+      for (const unit of s1Units) {
+        unitMeta.set(unit, { lineId: line.id, shift: 1 })
+        dateUnits.push(unit)
+      }
+      for (const unit of s2Units) {
+        unitMeta.set(unit, { lineId: line.id, shift: 2 })
+        dateUnits.push(unit)
+      }
     }
-    unitsByDate.set(collectDate, dateUnits)
-    packagingBacklogByDate.set(collectDate, datePackagingBacklog)
   }
 
   const sortedDates = [...unitsByDate.keys()].sort()
   const assigned = new Map<string, { s1: KanbanUnit[]; s2: KanbanUnit[]; backlog: KanbanUnit[] }>()
-  const shiftPcs = { s1: 0, s2: 0 }
-  const shiftSeconds = new Map<string, { s1: number; s2: number }>()
   for (const date of sortedDates) {
     const s1: KanbanUnit[] = []
     const s2: KanbanUnit[] = []
@@ -405,21 +479,18 @@ export function computePlanAllocations(
       a.partNumber.localeCompare(b.partNumber) || a.sequence - b.sequence
     )
     for (const unit of units) {
-      const preferred = shiftPcs.s1 <= shiftPcs.s2 ? 's1' : 's2'
-      const other = preferred === 's1' ? 's2' : 's1'
-      const fits = (shift: 's1' | 's2') =>
-        shifts[shift] && usage[shift] + unit.durationSeconds <= capacity[shift].max * 60
-      const selected = fits(preferred) ? preferred : fits(other) ? other : null
-      if (!selected) {
+      const targetShift = unitMeta.get(unit)!.shift
+      const key = targetShift === 1 ? 's1' : 's2'
+      const fits = shifts[key] && usage[key] + unit.durationSeconds <= capacity[key].max * 60
+      if (!fits) {
         backlog.push(unit)
         continue
       }
-      ;(selected === 's1' ? s1 : s2).push(unit)
-      usage[selected] += unit.durationSeconds
-      shiftPcs[selected] += unit.pcs
+      const list = targetShift === 1 ? s1 : s2
+      list.push(unit)
+      usage[key] += unit.durationSeconds
     }
     assigned.set(date, { s1, s2, backlog })
-    shiftSeconds.set(date, usage)
   }
 
   const dailyAllocations: DailyAllocation[] = []
@@ -427,18 +498,18 @@ export function computePlanAllocations(
     const collectDate = productionDate
     const units = unitsByDate.get(collectDate)!
     const { s1: allocatedS1, s2: allocatedS2, backlog: backlogUnits } = assigned.get(collectDate)!
-    const packagingBacklog = packagingBacklogByDate.get(collectDate)!
+    const fallbackBacklog = fallbackBacklogByDate.get(collectDate) ?? new Map<string, number>()
     const totalSeconds = units.reduce((sum, unit) => sum + unit.durationSeconds, 0)
     const totalMinutes = totalSeconds / 60
     const workingDay = isWorkingDate(productionDate, calendar)
     const noCapacity = !workingDay || (!activeShift.s1Active && !activeShift.s2Active)
     const backlogSeconds = backlogUnits.reduce((sum, unit) => sum + unit.durationSeconds, 0)
     const capacityBacklogPcs = backlogUnits.reduce((sum, unit) => sum + unit.pcs, 0)
-    const packagingBacklogPcs = [...packagingBacklog.values()].reduce((sum, pcs) => sum + pcs, 0)
+    const packagingBacklogPcs = [...fallbackBacklog.values()].reduce((sum, pcs) => sum + pcs, 0)
     const isOverload = capacityBacklogPcs > 0 && !noCapacity
     const overloadMinutes = isOverload ? backlogSeconds / 60 : 0
-    const s1Alloc = allocatedS1.length ? buildShiftAllocationFromUnits(1, allocatedS1, capacity) : null
-    const s2Alloc = allocatedS2.length ? buildShiftAllocationFromUnits(2, allocatedS2, capacity) : null
+    const s1Alloc = workingDay && activeShift.s1Active ? buildShiftAllocationFromUnits(1, allocatedS1, capacity) : null
+    const s2Alloc = workingDay && activeShift.s2Active ? buildShiftAllocationFromUnits(2, allocatedS2, capacity) : null
 
     // Build per-part, per-shift breakdown
     const partShiftAllocations: PartShiftAllocation[] = []
@@ -486,12 +557,17 @@ export function computePlanAllocations(
     })
 
     // Build line-level breakdown from the units actually present on this
-    // production date (post-leveling), grouped by owning line.
+    // production date, grouped by owning line.
     const allocatedS1Set = new Set(allocatedS1)
     const allocatedS2Set = new Set(allocatedS2)
     const backlogSet = new Set(backlogUnits)
     const lines = Array.from(lineById.values()).map((line) => {
-      const lineUnits = units.filter((u) => unitToLineId.get(u) === line.id)
+      const lineUnits = units.filter((u) => unitMeta.get(u)?.lineId === line.id)
+      const customerCollectQty = daysByDate.get(collectDate)
+        ?.find((day) => day.lineId === line.id)?.customerCollectQty
+      const roundedTargetPcs = customerCollectQty === undefined || !isValidPackaging(line.qtyPerKanban)
+        ? null
+        : Math.ceil(customerCollectQty / line.qtyPerKanban) * line.qtyPerKanban
       const fullKanbanCount = lineUnits.filter((unit) =>
         !unit.isPartial && (allocatedS1Set.has(unit) || allocatedS2Set.has(unit))
       ).length
@@ -506,28 +582,31 @@ export function computePlanAllocations(
         (sum, u) => sum + u.pcs,
         0
       )
+      const fallbackBacklogPcs = fallbackBacklog.get(line.id) ?? 0
       const lineBacklogPcs = lineUnits.filter((u) => backlogSet.has(u)).reduce(
         (sum, u) => sum + u.pcs,
         0
-      ) + (packagingBacklog.get(line.id) ?? 0)
+      ) + fallbackBacklogPcs
       const lineSeconds = lineUnits.reduce((sum, u) => sum + u.durationSeconds, 0)
 
       const cycleTimeSeconds = line.cycleTimeSeconds ?? null
-      const packagingValid = Number.isInteger(line.qtyPerKanban) && (line.qtyPerKanban ?? 0) > 0
+      const packagingValid = isValidPackaging(line.qtyPerKanban)
       return {
         lineId: line.id,
         partNumber: line.partNumber,
+        roundedTargetPcs,
+        roundingPcs: roundedTargetPcs === null ? null : roundedTargetPcs - customerCollectQty!,
         plannedQtyPcs: lineS1Pcs + lineS2Pcs,
         totalMinutes: lineSeconds / 60,
         cycleTimeSeconds,
-        masterDataStatus: (Number.isFinite(cycleTimeSeconds) && (cycleTimeSeconds ?? 0) > 0 && packagingValid ? 'OK' : 'MASTER_DATA_MISSING') as 'OK' | 'MASTER_DATA_MISSING',
+        masterDataStatus: (isValidCycleTime(cycleTimeSeconds) && packagingValid ? 'OK' : 'MASTER_DATA_MISSING') as 'OK' | 'MASTER_DATA_MISSING',
         s1Pcs: lineS1Pcs,
         s2Pcs: lineS2Pcs,
         backlogPcs: lineBacklogPcs,
         qtyPerKanban: line.qtyPerKanban,
         fullKanbanCount,
         partialKanbanCount,
-        packagingBacklogPcs: packagingBacklog.get(line.id) ?? 0,
+        packagingBacklogPcs: fallbackBacklogPcs,
       }
     })
 
@@ -536,10 +615,10 @@ export function computePlanAllocations(
     for (const day of daysByDate.get(collectDate) ?? []) {
       const line = lineById.get(day.lineId)
       if (!line || day.customerCollectQty <= 0) continue
-      if (!Number.isFinite(line.cycleTimeSeconds) || (line.cycleTimeSeconds ?? 0) <= 0) {
+      if (!isValidCycleTime(line.cycleTimeSeconds)) {
         masterDataIssues.push(`CYCLE_TIME_MISSING:${line.partNumber}`)
       }
-      if (!Number.isInteger(line.qtyPerKanban) || (line.qtyPerKanban ?? 0) < 1) {
+      if (!isValidPackaging(line.qtyPerKanban)) {
         masterDataIssues.push(`PACKAGING_MISSING:${line.partNumber}`)
       }
     }

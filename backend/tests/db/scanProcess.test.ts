@@ -5,6 +5,7 @@ import { test } from 'node:test'
 
 const { prisma } = await import('../../src/lib/prisma.js')
 const { defaultScanProcessDeps, processScanRequest } = await import('../../src/lib/scanProcess.js')
+import { queueEventBus } from '../../src/lib/scanEvents.js'
 import type { ScanEvent } from '../../src/lib/scanEvents.js'
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -88,6 +89,31 @@ test('collect scan passes scan time and publishes trace after success', async ()
   assert.equal(published[0].planStatus, 'normal')
   assert.equal(published[0].targetShift, 2)
   assert.equal(published[0].collectDate, '2026-11-30')
+})
+
+test('stock-only Robot G scan does not publish a queue creation event', async () => {
+  const queueEvents: unknown[] = []
+  const unsubscribe = queueEventBus.subscribe((event) => queueEvents.push(event))
+  try {
+    await processScanRequest(baseInput, {
+      ...fakeDeps,
+      createProductionFromPartNumber: async () => ({
+        ok: true as const,
+        value: {
+          ...createdProduction.value,
+          id: 'SCAN-EVENT-1',
+          type: 'Assy',
+          line: 'Robot G',
+          planStatus: 'normal',
+          targetShift: 2,
+          collectDate: '2026-11-30',
+        },
+      }),
+    })
+  } finally {
+    unsubscribe()
+  }
+  assert.deepEqual(queueEvents, [])
 })
 
 test('legacy resolution keeps its 422 status and exact message', async () => {

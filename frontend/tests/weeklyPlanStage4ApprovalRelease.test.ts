@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   approveWeeklyPlan,
   releaseWeeklyPlanToQueue,
+  scheduleWeeklyPlanToQueue,
   describeApprovalError,
   describeReleaseError,
+  describeScheduleError,
 } from '../src/lib/weeklyPlanApi'
 import type {
   WeeklyPlanCalculateResponse,
@@ -13,12 +16,14 @@ import type {
   WeeklyPlanReleaseDetail,
   WeeklyPlanReleaseDayStatus,
   WeeklyPlanReleaseInput,
+  WeeklyPlanScheduleInput,
 } from '../src/types'
 import { ApiError } from '../src/lib/api'
 
 // Minimal mock calculate response for tests
 function mockCalcResponse(overrides: Partial<WeeklyPlanCalculateResponse> = {}): WeeklyPlanCalculateResponse {
   return {
+    previewFingerprint: 'a'.repeat(64),
     operationalReady: true,
     persistResult: null,
     weeklySummary: {
@@ -299,6 +304,76 @@ test('ReleaseInput releaseReason required, releaseKey/queuePrefix optional', () 
 test('WeeklyPlanReleaseDayStatus union type', () => {
   const statuses: WeeklyPlanReleaseDayStatus[] = ['success', 'no-release-needed', 'blocked-overload']
   assert.deepStrictEqual(statuses, ['success', 'no-release-needed', 'blocked-overload'])
+})
+
+test('schedule submits preview revision and stable release key to atomic endpoint', async () => {
+  const originalFetch = globalThis.fetch
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  let requestedUrl = ''
+  let requestedBody: unknown
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+  })
+  globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
+    requestedUrl = String(input)
+    requestedBody = JSON.parse(String(init?.body))
+    return new Response(JSON.stringify({
+      ok: true,
+      releasedDays: 1,
+      createdQueueItems: 1,
+      releaseBatch: 'plan-1:7',
+      details: [],
+    }), { headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+
+  const input: WeeklyPlanScheduleInput = {
+    expectedRevision: 7,
+    previewFingerprint: 'a'.repeat(64),
+    releaseReason: 'Jadwal mingguan',
+    releaseKey: 'plan-1:7',
+  }
+  try {
+    await scheduleWeeklyPlanToQueue('plan-1', input)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+
+  assert.equal(requestedUrl, '/api/weekly-plan/plan-1/schedule')
+  assert.deepEqual(requestedBody, input)
+})
+
+test('Robot G schedule action uses reviewed revision and stays behind closed activation gate', () => {
+  const page = readFileSync(new URL('../src/pages/production/WeeklyPlanDetailPage.tsx', import.meta.url), 'utf8')
+  assert.ok(page.includes('Simpan &amp; Jadwalkan ke Antrean Assy'))
+  assert.ok(page.includes('expectedRevision: result.plan.revision'))
+  assert.ok(page.includes('previewFingerprint: result.previewFingerprint'))
+  assert.ok(page.includes('releaseKey: `${id}:${result.plan.revision}`'))
+  assert.ok(page.includes('if (!STAGE4_PERSIST_ACTIVATED) return'))
+})
+
+test('stale schedule preview error tells Admin to recalculate', () => {
+  const error = new ApiError('Preview stale', 409, { code: 'WEEKLY_PLAN_PREVIEW_STALE' })
+  assert.equal(
+    describeScheduleError(error),
+    'Data produksi berubah. Hitung ulang sebelum menjadwalkan.',
+  )
+})
+
+test('schedule disables confirmation after server rejects the reviewed preview', () => {
+  const page = readFileSync(new URL('../src/pages/production/WeeklyPlanDetailPage.tsx', import.meta.url), 'utf8')
+  assert.ok(page.includes('setPreviewStale(true)'))
+  assert.match(page, /previewStale/)
+  assert.ok(page.includes('!result.previewFingerprint'))
+})
+
+test('failed recalculation preserves the previous preview for reference', () => {
+  const page = readFileSync(new URL('../src/pages/production/WeeklyPlanDetailPage.tsx', import.meta.url), 'utf8')
+  const calculateHandler = page.slice(page.indexOf('const handleCalculate'), page.indexOf('// Persistence is prepared'))
+  assert.match(calculateHandler, /setResult\(response\)/)
+  assert.doesNotMatch(calculateHandler, /setResult\(null\)/)
 })
 
 test('Stage 4 gate stays closed — no HTTP request when STAGE4_PERSIST_ACTIVATED = false', () => {
