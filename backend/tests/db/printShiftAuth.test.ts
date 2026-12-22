@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const production = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+const production = readFileSync(new URL('../../src/modules/production/production.ts', import.meta.url), 'utf8')
 const printing = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
 
 test('manual Admin allocation endpoints are removed', () => {

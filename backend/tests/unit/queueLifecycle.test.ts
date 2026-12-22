@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { queueCancelBlockReason, queueRestoreBlockReason } from '../../src/lib/queueLifecycle.js'
+import { queueCancelBlockReason, queueRestoreBlockReason } from '../../src/modules/production/queueLifecycle.js'
 
 const managedQueueItem = {
   archived: false,

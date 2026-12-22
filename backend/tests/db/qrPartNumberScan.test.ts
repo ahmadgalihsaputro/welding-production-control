@@ -184,7 +184,7 @@ test('scan route resolves the code before role authorization', () => {
 test('collect scan mints a server kanbanId and the legacy print handler is retired', () => {
   const scan = readFileSync(new URL('../../src/shared/scan.ts', import.meta.url), 'utf8')
   assert.match(scan, /kanbanId: randomUUID\(\)/)
-  const production = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+  const production = readFileSync(new URL('../../src/modules/production/production.ts', import.meta.url), 'utf8')
   assert.ok(!production.includes('randomUUID'))
   assert.ok(!production.includes('completedBox.create'))
 })

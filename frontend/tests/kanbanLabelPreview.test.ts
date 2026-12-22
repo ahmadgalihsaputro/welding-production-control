@@ -86,7 +86,7 @@ test('barcode guard rejects any preview key regardless of value', () => {
 test('production label uses the server-issued payload without a client kanbanId', () => {
   const source = readFileSync(new URL('../src/pages/production/ProductionQueuePage.tsx', import.meta.url), 'utf8')
   assert.ok(source.includes('const queueLabel = await getQueueLabel(item.id)'))
-  const production = readFileSync(new URL('../../backend/src/routes/production.ts', import.meta.url), 'utf8')
+  const production = readFileSync(new URL('../../backend/src/modules/production/production.ts', import.meta.url), 'utf8')
   assert.ok(production.includes('payload: item.partNumber'))
   assert.ok(!source.includes('kanbanId:'))
   const guard = readFileSync(new URL('../src/lib/kanbanBarcode.ts', import.meta.url), 'utf8')

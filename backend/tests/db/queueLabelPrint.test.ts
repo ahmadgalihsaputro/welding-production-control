@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const prodSource = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+const prodSource = readFileSync(new URL('../../src/modules/production/production.ts', import.meta.url), 'utf8')
 const printSource = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
 const schema = readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
 

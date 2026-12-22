@@ -24,7 +24,7 @@ test('operator may not print another area type', () => {
 })
 
 test('legacy bulk print route is retired without touching production records', () => {
-  const source = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/production/production.ts', import.meta.url), 'utf8')
   const routeStart = source.indexOf("'/queue/print-kanbans'")
   const routeEnd = source.indexOf("'/queue/:id/print'", routeStart)
   const route = source.slice(routeStart, routeEnd)

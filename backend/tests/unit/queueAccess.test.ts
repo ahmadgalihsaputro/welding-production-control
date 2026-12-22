@@ -9,7 +9,7 @@ import {
   type AreaKey,
 } from '../../src/shared/queueAccess.js'
 
-const productionSource = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+const productionSource = readFileSync(new URL('../../src/modules/production/production.ts', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n')
 const authSource = readFileSync(new URL('../../src/middleware/auth.ts', import.meta.url), 'utf8')
 const printingSource = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')

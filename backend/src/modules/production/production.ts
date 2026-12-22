@@ -1,21 +1,21 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
-import { prisma } from '../shared/prisma.js'
-import { createProductionScanRequest } from '../shared/scan.js'
-import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../shared/scanEvents.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js'
+import { prisma } from '../../shared/prisma.js'
+import { createProductionScanRequest } from '../../shared/scan.js'
+import { publishScanEvent, publishQueueEvent, queueEventCategory } from '../../shared/scanEvents.js'
 import {
   authorizePrint,
   authorizeQueueMutation,
   operatorQueueWhere,
   robotGQueueScheduleState,
   visibleQueueItems,
-} from '../shared/queueAccess.js'
-import { QUEUE_NUMBER_LOCK_SQL, queueOrderPhases } from '../shared/queue.js'
-import { queueCancelBlockReason, queueRestoreBlockReason } from '../lib/queueLifecycle.js'
-import { authorizeScanCode, scanRoles } from '../shared/scanAccess.js'
-import { jakartaDateKey } from '../shared/userShift.js'
-import { getKanbanQuantity, getStoreLocation } from '../shared/kanbanConfig.js'
+} from '../../shared/queueAccess.js'
+import { QUEUE_NUMBER_LOCK_SQL, queueOrderPhases } from '../../shared/queue.js'
+import { queueCancelBlockReason, queueRestoreBlockReason } from './queueLifecycle.js'
+import { authorizeScanCode, scanRoles } from '../../shared/scanAccess.js'
+import { jakartaDateKey } from '../../shared/userShift.js'
+import { getKanbanQuantity, getStoreLocation } from '../../shared/kanbanConfig.js'
 import {
   buildCollectPlanCreateData,
   buildCollectPlanPreview,
@@ -25,7 +25,7 @@ import {
   collectPlanUpdateSchema,
   toCollectPlanSummary,
   toDateOnly,
-} from '../lib/collectPlan.js'
+} from './collectPlan.js'
 
 const router = Router()
 

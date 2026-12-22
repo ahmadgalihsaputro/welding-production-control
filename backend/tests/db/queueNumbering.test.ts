@@ -171,7 +171,7 @@ test('manual reorder rejects duplicate ids before writing', () => {
 })
 
 test('queue reorder route applies both phases inside one transaction', () => {
-  const source = readSource('../../src/routes/production.ts')
+  const source = readSource('../../src/modules/production/production.ts')
   const start = source.indexOf("'/queue/order'")
   const route = source.slice(start, source.indexOf("'/queue/:id/cancel'", start))
   assert.ok(route.includes('queueOrderPhases'), 'reorder must use the safe phase helper')
