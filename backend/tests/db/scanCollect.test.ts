@@ -9,7 +9,7 @@ const { prisma } = await import('../../src/shared/prisma.js')
 const { createProductionScanFromPartNumber, createProductionScanRequest } = await import('../../src/shared/scan.js')
 const { resolveCollectTargetShift } = await import('../../src/shared/collectShift.js')
 const { loadProductionCalendar } = await import('../../src/shared/productionCalendar.js')
-const { reverseLedgerTransaction } = await import('../../src/lib/ledgerReversal.js')
+const { reverseLedgerTransaction } = await import('../../src/modules/report/ledgerReversal.js')
 type ScanActor = import('../../src/shared/scan.js').ScanActor
 type ScanPartType = import('../../src/shared/scanAccess.js').ScanPartType
 

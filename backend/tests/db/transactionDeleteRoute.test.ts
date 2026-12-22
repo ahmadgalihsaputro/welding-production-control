@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const source = readFileSync(new URL('../../src/routes/report.ts', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../src/modules/report/report.ts', import.meta.url), 'utf8')
 
 test('transaction reversal route is registered for admin only', () => {
   assert.ok(source.includes("router.post('/transactions/:id/reverse', requireRole('admin')"))

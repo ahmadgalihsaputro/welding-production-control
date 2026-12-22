@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { buildMaterialUsage } from '../../src/lib/reportUsage.js'
+import { buildMaterialUsage } from '../../src/modules/report/reportUsage.js'
 
 test('material usage separates planned, requested, consumed, and returned', () => {
   const rows = buildMaterialUsage(
@@ -46,7 +46,7 @@ test('a reversed Store In never changes material usage', () => {
 })
 
 test('material usage endpoint no longer returns raw ledger rows only', () => {
-  const source = readFileSync(new URL('../../src/routes/report.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/report/report.ts', import.meta.url), 'utf8')
   const start = source.indexOf("router.get('/material-usage'")
   const route = source.slice(start, source.indexOf("router.get('/transactions'", start))
   assert.ok(route.includes('buildMaterialUsage'), 'route must use the planned/requested/consumed helper')

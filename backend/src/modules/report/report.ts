@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { prisma } from '../shared/prisma.js'
-import { reverseLedgerTransaction, LedgerReversalError } from '../lib/ledgerReversal.js'
-import { buildMaterialUsage } from '../lib/reportUsage.js'
-import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
+import { prisma } from '../../shared/prisma.js'
+import { reverseLedgerTransaction, LedgerReversalError } from './ledgerReversal.js'
+import { buildMaterialUsage } from './reportUsage.js'
+import { authenticate, type AuthenticatedRequest, requireRole } from '../../middleware/auth.js'
 
 const router = Router()
 

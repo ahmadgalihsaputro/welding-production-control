@@ -5,7 +5,7 @@ const {
   planLedgerReversal,
   reverseLedgerTransaction,
   LedgerReversalError,
-} = await import('../../src/lib/ledgerReversal.js')
+} = await import('../../src/modules/report/ledgerReversal.js')
 
 const baseEntry = {
   id: 'l-1',
