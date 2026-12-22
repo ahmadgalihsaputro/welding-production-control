@@ -1,6 +1,19 @@
 # Struktur dan Dokumentasi Welding Production Control
 
-Inventaris workspace WPC per 21 Desember 2026. Dokumen ini menjelaskan fungsi folder, modul, konfigurasi, dan dokumen terkait. Daftar mencakup perubahan lokal yang sudah ada di workspace. File sejenis seperti tes, migrasi, dan tangkapan layar dikelompokkan berdasarkan fungsinya.
+Inventaris workspace WPC. Revisi struktur: 22 Desember 2026. Dokumen ini menjelaskan fungsi folder, modul, konfigurasi, dan dokumen terkait. Daftar mencakup perubahan lokal yang sudah ada di workspace. File sejenis seperti tes, migrasi, dan tangkapan layar dikelompokkan berdasarkan fungsinya.
+
+## Peta folder tingkat atas
+
+| Folder | Isi |
+|---|---|
+| [`frontend/`](../../frontend/) | Tampilan aplikasi dan tes frontend. |
+| [`backend/`](../../backend/) | Layanan, database, tes, dan skrip pendukung. |
+| [`docs/`](../) | Indeks, arsitektur, riwayat pekerjaan, dan bukti pengujian. |
+| [`data/`](../../data/) | Workbook komposisi Robot G. |
+| [`_archive/`](../../_archive/) | Catatan arsip dan berkas yang menunggu keputusan. |
+| [`tmp/`](../../tmp/) | Lokasi sementara yang masih berisi skrip pemeriksaan lama. |
+
+Lihat [peta perpindahan file](peta-perpindahan-file.md) untuk mencari nama atau lokasi lama.
 
 ## 1. Gambaran aplikasi
 
@@ -26,7 +39,8 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 
 | Path | Keterangan |
 |---|---|
-| [`STRUKTUR-PROYEK-WPC.md`](struktur-proyek.md) | Peta proyek dan indeks dokumentasi ini. |
+| [`README.md`](../../README.md), [`AGENTS.md`](../../AGENTS.md) | Pintasan untuk pengguna baru dan aturan kerja proyek. |
+| [`docs/arsitektur/struktur-proyek.md`](struktur-proyek.md) | Peta proyek dan indeks dokumentasi ini. |
 | [`frontend/`](../../frontend/), [`backend/`](../../backend/), [`docs/`](../) | Antarmuka, layanan API, serta dokumentasi dan bukti QA. |
 | [`package.json`](../../package.json), [`package-lock.json`](../../package-lock.json) | Dependensi dan lockfile npm tingkat root. Frontend dan backend punya manifest serta lockfile sendiri. |
 | [`.gitignore`](../../.gitignore) | Aturan pengecualian Git, termasuk `.env` aktual, dependensi terpasang, build, log, dump, dan profil browser QA. |
@@ -34,13 +48,13 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 | `.git/`, `node_modules/` | Metadata Git lokal dan dependensi npm yang terpasang di root. |
 | `audit.log` | Log audit lokal. |
 | [`tmp/check-db.mjs`](../../tmp/check-db.mjs) | Skrip pemeriksaan database yang tersimpan di area kerja sementara proyek. |
-| [`check_cal.sql`](../../backend/scripts/sql/check_cal.sql), [`check_seq.sql`](../../backend/scripts/sql/check_seq.sql), [`check_shift.sql`](../../backend/scripts/sql/check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
-| [`check_parts.sql`](../../backend/scripts/sql/check_parts.sql), [`check_parts2.sql`](../../backend/scripts/sql/check_parts2.sql), [`check_parts3.sql`](../../backend/scripts/sql/check_parts3.sql), [`check_parts4.sql`](../../backend/scripts/sql/check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
-| [`komposisi_robot_g.xlsx`](../../data/komposisi_robot_g.xlsx) | Workbook komposisi Robot G yang tersedia di root. Skrip seed saat ini mencari nama `KOMPOSISI RB.G.xlsx`. |
-| [`wpc-erd.dbml`](wpc-erd.dbml) | Diagram model dan relasi data. Skema model backend ada di Prisma. |
-| [`frontend-build.txt`](../../frontend-build.txt), [`repomix-output.xml`](../../repomix-output.xml) | Artefak catatan build frontend dan ekspor isi repo. |
+| [`backend/scripts/sql/check_cal.sql`](../../backend/scripts/sql/check_cal.sql), [`check_seq.sql`](../../backend/scripts/sql/check_seq.sql), [`check_shift.sql`](../../backend/scripts/sql/check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
+| [`backend/scripts/sql/check_parts.sql`](../../backend/scripts/sql/check_parts.sql), [`check_parts2.sql`](../../backend/scripts/sql/check_parts2.sql), [`check_parts3.sql`](../../backend/scripts/sql/check_parts3.sql), [`check_parts4.sql`](../../backend/scripts/sql/check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
+| [`data/komposisi_robot_g.xlsx`](../../data/komposisi_robot_g.xlsx) | Workbook komposisi Robot G. Skrip seed masih mencari `KOMPOSISI RB.G.xlsx`, nama yang dikecualikan oleh `.gitignore` baris 16. |
+| [`docs/arsitektur/wpc-erd.dbml`](wpc-erd.dbml) | Diagram model dan relasi data. Skema model backend ada di Prisma. |
+| `frontend-build.txt`, `repomix-output.xml` | Artefak catatan build frontend dan ekspor isi repo. Salinan lokal tetap ada; Git mengabaikan kedua file. |
 
-### Dokumen di root
+### Dokumen utama dan arsip versi dari root
 
 | Dokumen | Keterangan |
 |---|---|
@@ -73,7 +87,7 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 | [`src/styles/`](../../frontend/src/styles/) | `index.css` sebagai penggabung style; `tokens.css` untuk token tema; `layout.css`, `components.css`, dan `pages.css` untuk tampilan. |
 | [`src/types/index.ts`](../../frontend/src/types/index.ts) | Tipe data frontend untuk API dan domain WPC. |
 | [`tests/`](../../frontend/tests/) | Tes Weekly Plan, rute dan menu, dashboard realtime, scanner, antrean, shift, Kanban, cetak, stok, dan laporan. |
-| [`docs/screenshots/`](../bukti-qa/frontend-screenshots/) | Bukti visual login, dashboard terang/gelap, master data, laporan NG, dan tampilan mobile. |
+| [`docs/bukti-qa/frontend-screenshots/`](../bukti-qa/frontend-screenshots/) | Bukti visual login, dashboard terang/gelap, master data, laporan NG, dan tampilan mobile. |
 | `dist/`, `node_modules/`, `*.tsbuildinfo`, `frontend.log` | Hasil build, dependensi terpasang, cache kompilasi TypeScript, dan log lokal. |
 
 ### Halaman pengguna
@@ -114,7 +128,7 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 | Path di `backend/` | Keterangan |
 |---|---|
 | [`README.md`](../../backend/README.md) | Panduan setup backend, workbooks, API, dan skrip. |
-| [`AUDIT_REPORT.md`](../riwayat/audit/AUDIT_REPORT.md) | Laporan audit database dan master data. |
+| [`docs/riwayat/audit/AUDIT_REPORT.md`](../riwayat/audit/AUDIT_REPORT.md) | Laporan audit database dan master data. |
 | [`src/server.ts`](../../backend/src/server.ts), [`src/app.ts`](../../backend/src/app.ts) | Startup server, registrasi middleware dan rute API, serta endpoint health check. |
 | [`src/config/env.ts`](../../backend/src/config/env.ts) | Membaca environment proses dan `.env`, menetapkan default, serta memvalidasi variabel wajib. |
 | [`src/middleware/`](../../backend/src/middleware/) | Autentikasi, otorisasi, autentikasi scan, rate limiting, penanganan error, dan gate operasi Stage 4. |
@@ -127,9 +141,10 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 | [`tests/unit/`](../../backend/tests/unit/), [`tests/db/`](../../backend/tests/db/), [`tests/helpers/`](../../backend/tests/helpers/) | Unit test, tes integrasi DB/HTTP, serta fixture, bootstrap, dan pemeriksaan target DB tes. `tests/debug-prisma.ts` adalah alat debug Prisma. |
 | [`package.json`](../../backend/package.json), [`package-lock.json`](../../backend/package-lock.json), [`tsconfig.json`](../../backend/tsconfig.json) | Dependensi, skrip server, build, Prisma, dan tes, serta konfigurasi TypeScript. |
 | [`.env.example`](../../backend/.env.example), `.env`, [`.gitignore`](../../backend/.gitignore) | Contoh konfigurasi, konfigurasi lokal aktif, dan aturan pengecualian Git. |
-| `audit-*.ts`, `audit-db.*`, `check*.ts`, `verify*.ts`, `verify_*.ts` | Alat pemeriksaan database, BOM, stok, kalender, shift, pengguna, kaitan data, seed, dan Stage 4. |
-| `apply-fixes*.ts`, `apply-schedule.ts`, `updateShiftConfig.ts`, `seed_users.ts` | Utilitas yang dapat mengubah data: koreksi data, jadwal, shift, dan seed pengguna. |
-| `read_excel*.ts`, `run-*.ps1` | Pembacaan workbook dan skrip PowerShell untuk percobaan tes/bootstrap/debug lokal. |
+| [`scripts/audit/`](../../backend/scripts/audit/), [`scripts/check/`](../../backend/scripts/check/), [`scripts/verify/`](../../backend/scripts/verify/) | Alat pemeriksaan database, BOM, stok, kalender, shift, pengguna, kaitan data, seed, dan Stage 4. |
+| [`scripts/fix-data/`](../../backend/scripts/fix-data/) | Utilitas yang dapat mengubah data: koreksi data, jadwal, shift, dan seed pengguna. |
+| [`scripts/excel/`](../../backend/scripts/excel/), [`scripts/dev/`](../../backend/scripts/dev/) | Pembacaan workbook dan skrip PowerShell untuk percobaan tes/bootstrap/debug lokal. |
+| [Skrip lama yang belum dipindah](peta-perpindahan-file.md#pemindahan-yang-ditunda) | Skrip yang masih berada di `backend/` atau `tmp/` karena pemeriksaan tipe belum lulus atau aturan commit belum bisa dipenuhi. |
 | `backups/`, `dist/`, `node_modules/`, `tsconfig.tsbuildinfo`, `audit.log` | Dump database lokal, output build, dependensi, cache TypeScript, dan log audit. |
 
 ### Peta API
@@ -217,18 +232,18 @@ Periksa tanggal dan tujuan dokumen saat membaca audit, handoff, atau bukti QA. D
 
 | Path | Isi |
 |---|---|
-| [`docs/scanner-agent-design.md`](scanner-agent-design.md) | Rancangan bertahap scanner agent: kontrak data, perangkat, pemberian akses, idempotensi, shift, dan strategi uji. |
-| [`docs/superpowers/audits/WPC-FULL-SYSTEM-AUDIT.md`](../riwayat/audit/WPC-FULL-SYSTEM-AUDIT.md) | Audit lintas modul WPC. |
-| [`docs/qa/stage4-phase1-2/`](../bukti-qa/stage4-phase1-2/) | [Panduan QA UI Stage 4](../bukti-qa/stage4-phase1-2/README.md), mock API, driver QA, tangkapan layar, dan hasil JSON dari beberapa fase. |
-| [`docs/qa/weekly-preview-20261218/`](../bukti-qa/weekly-preview-20261218/) | Tangkapan layar preview full box dan partial box pada beberapa ukuran layar. |
-| [`docs/qa/weekly-schedule-responsive-20261220/`](../bukti-qa/weekly-schedule-responsive-20261220/) | [Bukti QA browser](../bukti-qa/weekly-schedule-responsive-20261220/task-6-evidence.md) dan tangkapan layar list, form, detail, picker, tema, serta skala teks. |
-| [`docs/qa/weekly-schedule-uat-20261220/`](../bukti-qa/weekly-schedule-uat-20261220/) | Driver UAT dan pendukungnya, hasil `evidence.json`, dan tangkapan layar skenario Admin, Leader, antrean, dan cetak operator. |
-| [`docs/superpowers/reports/2026-11-23-kanban-preview-and-direct-print.md`](../riwayat/laporan/2026-11-23-kanban-preview-and-direct-print.md) | Verifikasi preview Kanban dan direct print. |
-| [`docs/superpowers/reports/screenshots/`](../riwayat/laporan/screenshots/) | Bukti cetak, preview label, registrasi, kalibrasi margin Epson, dan opsi ukuran thermal. |
+| [`docs/arsitektur/scanner-agent-design.md`](scanner-agent-design.md) | Rancangan bertahap scanner agent: kontrak data, perangkat, pemberian akses, idempotensi, shift, dan strategi uji. |
+| [`docs/riwayat/audit/WPC-FULL-SYSTEM-AUDIT.md`](../riwayat/audit/WPC-FULL-SYSTEM-AUDIT.md) | Audit lintas modul WPC. |
+| [`docs/bukti-qa/stage4-phase1-2/`](../bukti-qa/stage4-phase1-2/) | [Panduan QA UI Stage 4](../bukti-qa/stage4-phase1-2/README.md), mock API, driver QA, tangkapan layar, dan hasil JSON dari beberapa fase. |
+| [`docs/bukti-qa/weekly-preview-20261218/`](../bukti-qa/weekly-preview-20261218/) | Tangkapan layar preview full box dan partial box pada beberapa ukuran layar. |
+| [`docs/bukti-qa/weekly-schedule-responsive-20261220/`](../bukti-qa/weekly-schedule-responsive-20261220/) | [Bukti QA browser](../bukti-qa/weekly-schedule-responsive-20261220/task-6-evidence.md) dan tangkapan layar list, form, detail, picker, tema, serta skala teks. |
+| [`docs/bukti-qa/weekly-schedule-uat-20261220/`](../bukti-qa/weekly-schedule-uat-20261220/) | Driver UAT dan pendukungnya, hasil `evidence.json`, dan tangkapan layar skenario Admin, Leader, antrean, dan cetak operator. |
+| [`docs/riwayat/laporan/2026-11-23-kanban-preview-and-direct-print.md`](../riwayat/laporan/2026-11-23-kanban-preview-and-direct-print.md) | Verifikasi preview Kanban dan direct print. |
+| [`docs/riwayat/laporan/screenshots/`](../riwayat/laporan/screenshots/) | Bukti cetak, preview label, registrasi, kalibrasi margin Epson, dan opsi ukuran thermal. |
 
 ### Handoff pekerjaan
 
-Semua file bagian ini berada di [`docs/superpowers/handoffs/`](../riwayat/serah-terima/).
+Semua file bagian ini berada di [`docs/riwayat/serah-terima/`](../riwayat/serah-terima/).
 
 | Dokumen | Isi |
 |---|---|
@@ -253,7 +268,7 @@ Semua file bagian ini berada di [`docs/superpowers/handoffs/`](../riwayat/serah-
 
 ### Rencana implementasi
 
-Semua file bagian ini berada di [`docs/superpowers/plans/`](../riwayat/rencana/). Tanggal pada nama file menunjukkan urutan pekerjaan.
+Semua file bagian ini berada di [`docs/riwayat/rencana/`](../riwayat/rencana/). Tanggal pada nama file menunjukkan urutan pekerjaan.
 
 | Dokumen | Isi |
 |---|---|
@@ -293,7 +308,7 @@ Semua file bagian ini berada di [`docs/superpowers/plans/`](../riwayat/rencana/)
 
 ### Spesifikasi dan desain
 
-Semua file bagian ini berada di [`docs/superpowers/specs/`](../riwayat/spesifikasi/).
+Semua file bagian ini berada di [`docs/riwayat/spesifikasi/`](../riwayat/spesifikasi/).
 
 | Dokumen | Isi |
 |---|---|
@@ -324,7 +339,7 @@ Semua file bagian ini berada di [`docs/superpowers/specs/`](../riwayat/spesifika
 
 ### Arsip khusus Weekly Production Planning
 
-Semua file bagian ini berada di [`docs/superpowers/weekly-production-planning/`](../riwayat/weekly-plan/).
+Semua file bagian ini berada di [`docs/riwayat/weekly-plan/`](../riwayat/weekly-plan/).
 
 | Dokumen | Isi |
 |---|---|

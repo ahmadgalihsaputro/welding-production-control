@@ -288,3 +288,9 @@ ShiftConfig create/update now validates Q-02 limits and is verified:
 - Prior baseline: 168 demand, 168 S1, 0 S2, 0 backlog; daily invariant failed after moving 13 PCS across dates. Unit regressions now verify date conservation and 50:50 weekly balance where feasible.
 - Backend unit tests 334/334; frontend tests 298/298; both builds and frontend typecheck passed. Guarded UAT weekly-plan DB tests 23/23 passed on `wpc_test_20261212/public`. Read-only Master Data report confirmed CT 57, 57, 56, 57, 58 seconds and packaging 39, 39, 25, 25, 35.
 - Live browser verification remains blocked: frontend `http://127.0.0.1:5173/` refused connection. No after-preview screenshot or live allocation counts. No plan persisted, approved, or released.
+
+## Penataan struktur — 22 Desember 2026
+
+- Dokumen, bukti QA, workbook Robot G, dan skrip yang lulus pemeriksaan dipindah sesuai [peta perpindahan file](docs/arsitektur/peta-perpindahan-file.md).
+- Pemeriksaan lokal menjaga baseline 434/434 unit test backend, 391/391 tes frontend, dan susunan 68 file hasil build backend.
+- Skrip yang terganjal pemeriksaan tipe atau impor relatif tetap di lokasi asal; kode aplikasi dan data tidak berubah.

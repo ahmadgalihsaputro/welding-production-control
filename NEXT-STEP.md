@@ -324,3 +324,9 @@ Nilai di bawah berasal dari pemeriksaan lama, bukan pembacaan kondisi sekarang. 
 - Before: audit preview had 168 demand, 168 Shift 1, 0 Shift 2, 0 backlog, and moved 13 PCS across dates. After: unit tests prove per-date conservation and 50:50 weekly shift balancing when feasible; live after-preview output is pending browser verification.
 - Fresh checks: backend unit tests 334/334; frontend tests 298/298; backend/frontend builds and frontend typecheck passed. Guarded weekly-plan DB tests passed 23/23 on `wpc_test_20261212/public`; read-only Cycle Time report confirmed 57/57/56/57/58 seconds and packaging 39/39/25/25/35.
 - Browser check blocked: `http://127.0.0.1:5173/` refused connection. No preview screenshot or live post-change counts captured. No plan persisted, approved, or released.
+
+## Tindak lanjut penataan struktur — 22 Desember 2026
+
+- Pakai [indeks dokumentasi](docs/README.md) untuk lokasi file baru dan [AGENTS.md](AGENTS.md) untuk gerbang setelah commit.
+- Tentukan penanganan skrip lama yang tercatat di [peta perpindahan](docs/arsitektur/peta-perpindahan-file.md#pemindahan-yang-ditunda) sebelum memindahkannya.
+- Workbook berada di `data/komposisi_robot_g.xlsx`; nama yang dicari seed tetap `KOMPOSISI RB.G.xlsx`.
