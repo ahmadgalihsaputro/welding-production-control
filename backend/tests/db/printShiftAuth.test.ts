@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const production = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
-const printing = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+const printing = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
 
 test('manual Admin allocation endpoints are removed', () => {
   assert.ok(!production.includes("'/requests/:id/allocate'"))

@@ -32,10 +32,10 @@ const planNumbers = new Set<string>()
 const printerHook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (
-      specifier === '../lib/printSpool.js' &&
-      context.parentURL?.endsWith('/routes/printing.ts')
+      specifier === '../printSpool.js' &&
+      context.parentURL?.endsWith('/modules/printing/printing.ts')
     ) {
-      return nextResolve('../uat/printerStub.js', context)
+      return nextResolve('../../uat/printerStub.js', context)
     }
     return nextResolve(specifier, context)
   },

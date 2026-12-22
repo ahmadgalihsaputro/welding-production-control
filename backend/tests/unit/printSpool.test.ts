@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { paperSizeFor, printTestPageToPrinter, spoolPngToPrinter } from '../../src/lib/printSpool'
+import { paperSizeFor, printTestPageToPrinter, spoolPngToPrinter } from '../../src/modules/printing/printSpool'
 
 test('does not reject a printer by name alone', async () => {
   let called = false

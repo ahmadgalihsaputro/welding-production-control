@@ -1,4 +1,4 @@
-import type { SpoolInput } from '../lib/printSpool.js'
+import type { SpoolInput } from '../modules/printing/printSpool.js'
 
 export type UatPrinterStubOutcome = 'accepted' | 'failed' | 'unknown'
 

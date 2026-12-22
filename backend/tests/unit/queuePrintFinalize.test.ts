@@ -4,7 +4,7 @@ import {
   PrintFinalizeConflictError,
   finalizeQueuePrint,
   type FinalizeQueuePrintInput,
-} from '../../src/lib/queuePrint.js'
+} from '../../src/modules/printing/queuePrint.js'
 
 interface FakeCalls {
   jobUpdates: number

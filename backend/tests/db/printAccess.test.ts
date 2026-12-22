@@ -34,7 +34,7 @@ test('legacy bulk print route is retired without touching production records', (
 })
 
 test('queue spool validates role access and reserves a single Kanban before spooling', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   const routeStart = source.indexOf("router.post('/spool'")
   const routeEnd = source.indexOf("const testPrintSchema", routeStart)
   const route = source.slice(routeStart, routeEnd)
@@ -47,7 +47,7 @@ test('queue spool validates role access and reserves a single Kanban before spoo
 })
 
 test('spool route requires print roles in addition to authentication', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   assert.ok(
     source.includes(
       "router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'),",
@@ -62,7 +62,7 @@ test('spool route requires print roles in addition to authentication', () => {
 })
 
 test('printer detection route is limited to admin and leader', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   assert.ok(
     source.includes("router.get('/windows-printers', requireRole('admin', 'leader'),"),
     'detection route must register requireRole with admin and leader',
@@ -70,7 +70,7 @@ test('printer detection route is limited to admin and leader', () => {
 })
 
 test('test print is limited to admin and leader and checks the registered printer', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   assert.ok(
     source.includes("router.post('/test-print', requireRole('admin', 'leader'), printLimiter,"),
     'test print must register requireRole with admin and leader plus the print limiter',
@@ -80,7 +80,7 @@ test('test print is limited to admin and leader and checks the registered printe
 })
 
 test('registered printer list is available to print roles', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   assert.ok(
     source.includes("router.get('/printers', requireRole('operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'),"),
     'printer list must be readable by operators who print',

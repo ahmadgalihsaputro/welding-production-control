@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { printRecoveryBlockReason } from '../../src/lib/printRecovery.js'
+import { printRecoveryBlockReason } from '../../src/modules/printing/printRecovery.js'
 
 const unknownItem = {
   archived: false,
@@ -61,18 +61,18 @@ test('confirm-printed refuses an item whose quantity is already fully recorded',
 })
 
 test('recovery route is admin only and requires a reason for audit', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   const start = source.indexOf("'/print/recover'")
   assert.ok(start > -1, 'print recovery route must exist')
   const route = source.slice(start, source.indexOf('const testPrintSchema', start))
   assert.ok(route.includes("requireRole('admin')"), 'print recovery must be admin only')
   assert.ok(route.includes('reason'), 'print recovery must record a reason')
-  const lib = readFileSync(new URL('../../src/lib/printRecovery.ts', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../../src/modules/printing/printRecovery.ts', import.meta.url), 'utf8')
   assert.ok(lib.includes('auditLog'), 'print recovery must write an audit log in its transaction')
 })
 
 test('confirm-printed uses one conditional Store In reference', () => {
-  const source = readFileSync(new URL('../../src/lib/printRecovery.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printRecovery.ts', import.meta.url), 'utf8')
   const start = source.indexOf("action === 'confirm-printed'")
   const block = source.slice(start, source.indexOf("action === 'mark-failed'", start))
   assert.ok(block.includes('applyStockMovement'), 'confirm-printed must Store In once')

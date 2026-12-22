@@ -57,7 +57,7 @@ test('cancel rejects a completed item', () => {
 })
 
 test('print reservation claim requires archived false in the conditional update', () => {
-  const source = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   const routeStart = source.indexOf("router.post('/spool'")
   const routeEnd = source.indexOf('const testPrintSchema', routeStart)
   const route = source.slice(routeStart, routeEnd)
@@ -68,7 +68,7 @@ test('print reservation claim requires archived false in the conditional update'
 })
 
 test('print finalization refuses to Store In an archived queue item', () => {
-  const source = readFileSync(new URL('../../src/lib/queuePrint.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/printing/queuePrint.ts', import.meta.url), 'utf8')
   const updateStart = source.indexOf('tx.queueItem.updateMany')
   const update = source.slice(updateStart, source.indexOf('applyStockMovement', updateStart))
   assert.ok(update.includes('archived: false'), 'finalize must require archived false before Store In')

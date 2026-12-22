@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { listWindowsPrinters } from '../../src/lib/printSpool'
+import { listWindowsPrinters } from '../../src/modules/printing/printSpool'
 
 test('lists Windows printers from PowerShell output', async () => {
   const calls: Array<{ command: string; args: string[] }> = []

@@ -12,7 +12,7 @@ import {
 const productionSource = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n')
 const authSource = readFileSync(new URL('../../src/middleware/auth.ts', import.meta.url), 'utf8')
-const printingSource = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+const printingSource = readFileSync(new URL('../../src/modules/printing/printing.ts', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n')
 const assyArea: AreaKey = { line: 'Robot G', type: 'Assy', partNumbers: ['5312C009'] }
 const assyItem = {

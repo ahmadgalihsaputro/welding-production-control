@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PrintDeviceNotAllowedError, requirePrintDevice } from '../../src/lib/printRegistration'
+import { PrintDeviceNotAllowedError, requirePrintDevice } from '../../src/modules/printing/printRegistration'
 
 const printer = {
   type: 'Printer',

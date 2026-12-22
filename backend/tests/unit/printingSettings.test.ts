@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaultLabelLayout, readPrintingSettings } from '../../src/shared/printingSettings'
-import { paperSizeFor } from '../../src/lib/printSpool'
+import { paperSizeFor } from '../../src/modules/printing/printSpool'
 
 test('default label layout uses a small QR on the right', () => {
   assert.deepEqual(defaultLabelLayout, {
