@@ -1,2 +1,2 @@
-@cd %~dp0
-npx tsx audit-db.ts
+@cd /d "%~dp0..\.."
+npx tsx scripts/audit/audit-db.ts

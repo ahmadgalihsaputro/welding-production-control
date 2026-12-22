@@ -34,9 +34,9 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 | `.git/`, `node_modules/` | Metadata Git lokal dan dependensi npm yang terpasang di root. |
 | `audit.log` | Log audit lokal. |
 | [`tmp/check-db.mjs`](../../tmp/check-db.mjs) | Skrip pemeriksaan database yang tersimpan di area kerja sementara proyek. |
-| [`check_cal.sql`](../../check_cal.sql), [`check_seq.sql`](../../check_seq.sql), [`check_shift.sql`](../../check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
-| [`check_parts.sql`](../../check_parts.sql), [`check_parts2.sql`](../../check_parts2.sql), [`check_parts3.sql`](../../check_parts3.sql), [`check_parts4.sql`](../../check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
-| [`komposisi_robot_g.xlsx`](../../komposisi_robot_g.xlsx) | Workbook komposisi Robot G yang tersedia di root. Skrip seed saat ini mencari nama `KOMPOSISI RB.G.xlsx`. |
+| [`check_cal.sql`](../../backend/scripts/sql/check_cal.sql), [`check_seq.sql`](../../backend/scripts/sql/check_seq.sql), [`check_shift.sql`](../../backend/scripts/sql/check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
+| [`check_parts.sql`](../../backend/scripts/sql/check_parts.sql), [`check_parts2.sql`](../../backend/scripts/sql/check_parts2.sql), [`check_parts3.sql`](../../backend/scripts/sql/check_parts3.sql), [`check_parts4.sql`](../../backend/scripts/sql/check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
+| [`komposisi_robot_g.xlsx`](../../data/komposisi_robot_g.xlsx) | Workbook komposisi Robot G yang tersedia di root. Skrip seed saat ini mencari nama `KOMPOSISI RB.G.xlsx`. |
 | [`wpc-erd.dbml`](wpc-erd.dbml) | Diagram model dan relasi data. Skema model backend ada di Prisma. |
 | [`frontend-build.txt`](../../frontend-build.txt), [`repomix-output.xml`](../../repomix-output.xml) | Artefak catatan build frontend dan ekspor isi repo. |
 
