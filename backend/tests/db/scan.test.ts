@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { createFixtureScope } from '../helpers/fixtureScope.js'
 
 
-const { splitScanCode, getKanbanPartType, scopedIdempotencyKey, createProductionScanRequest } = await import('../../src/lib/scan.js')
+const { splitScanCode, getKanbanPartType, scopedIdempotencyKey, createProductionScanRequest } = await import('../../src/shared/scan.js')
 
 const actor = { id: 'user-1', name: 'Andi', kind: 'user' as const }
 const invalidPayloadPart = `${createFixtureScope('SCAN-INVALID').prefix}PART`

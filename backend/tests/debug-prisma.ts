@@ -1,7 +1,7 @@
-import { TEST_DB } from './testDbGuard.js'
-import { afterDatabasePreflight } from './testDbUrl.js'
+import { TEST_DB } from './helpers/testDbGuard.js'
+import { afterDatabasePreflight } from './helpers/testDbUrl.js'
 
-const { prisma } = await import('../../src/lib/prisma.js')
+const { prisma } = await import('../src/shared/prisma.js')
 
 console.error('[DEBUG] Prisma client created, testing connection...')
 

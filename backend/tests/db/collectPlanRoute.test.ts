@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken'
 import { TEST_JWT_SECRET } from '../helpers/testDbGuard.js'
 import { startTestServer, type TestServer } from '../helpers/testServer.js'
 
-const { prisma } = await import('../../src/lib/prisma.js')
+const { prisma } = await import('../../src/shared/prisma.js')
 
 const QTY_PER_KANBAN = 20
 const COLLECT_DATE = '2026-12-01'

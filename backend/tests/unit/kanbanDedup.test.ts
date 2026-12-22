@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hasCompletedSource, hasLegacyCompletedSource } from '../../src/lib/queue.js'
+import { hasCompletedSource, hasLegacyCompletedSource } from '../../src/shared/queue.js'
 
 test('no completed source rows is not a duplicate', () => {
   assert.equal(hasCompletedSource([]), false)

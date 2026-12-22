@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-const { resolveQtyPerKanban, calcPlanKanban } = await import('../../src/lib/kanbanMaster.js')
+const { resolveQtyPerKanban, calcPlanKanban } = await import('../../src/shared/kanbanMaster.js')
 
 test('calcPlanKanban uses ceil and master qty', () => {
   assert.equal(calcPlanKanban(39, 39), 1)

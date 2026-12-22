@@ -2,7 +2,7 @@
 import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
-const { prisma } = await import('../../src/lib/prisma.js')
+const { prisma } = await import('../../src/shared/prisma.js')
 import {
   cleanupStage2,
   cleanupStage2Data,

@@ -1,4 +1,4 @@
-import { stockStatus } from './stock.js'
+import { stockStatus } from '../shared/stock.js'
 
 interface LedgerEntryLike {
   id: string

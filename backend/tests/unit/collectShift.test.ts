@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveCollectTargetShift } from '../../src/lib/collectShift.js'
+import { resolveCollectTargetShift } from '../../src/shared/collectShift.js'
 
 type ResolveResult = ReturnType<typeof resolveCollectTargetShift>
 

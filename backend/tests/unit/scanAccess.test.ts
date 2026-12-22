@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorizeScanRole } from '../../src/lib/scanAccess.js'
+import { authorizeScanRole } from '../../src/shared/scanAccess.js'
 
 test('scan role authorization denies management', () => {
   assert.equal(authorizeScanRole('management', null).ok, false)

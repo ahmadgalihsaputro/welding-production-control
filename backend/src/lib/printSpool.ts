@@ -4,7 +4,7 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { LabelSize, PrintMode } from './printingSettings.js'
+import type { LabelSize, PrintMode } from '../shared/printingSettings.js'
 
 export type SpoolRunner = (command: string, args: string[]) => Promise<void>
 export type CommandOutputRunner = (command: string, args: string[]) => Promise<{ stdout: string }>

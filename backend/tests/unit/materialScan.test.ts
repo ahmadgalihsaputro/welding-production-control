@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveSupplierLine, scanResultQuantity, stockMovementForRequest } from '../../src/lib/materialScan.js'
+import { resolveSupplierLine, scanResultQuantity, stockMovementForRequest } from '../../src/shared/materialScan.js'
 
 const supplierRequest = {
   kind: 'receiving',

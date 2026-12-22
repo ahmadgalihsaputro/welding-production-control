@@ -14,7 +14,7 @@ import {
   scanEventBus,
   type QueueEvent,
   type ScanEvent,
-} from '../../src/lib/scanEvents.js'
+} from '../../src/shared/scanEvents.js'
 
 function makeEvent(overrides: Partial<ScanEvent> = {}): ScanEvent {
   return {

@@ -5,13 +5,13 @@ import { after, before, test } from 'node:test'
 import { planningFixtures } from '../helpers/planningFixtures.js'
 
 
-const { prisma } = await import('../../src/lib/prisma.js')
-const { createProductionScanFromPartNumber, createProductionScanRequest } = await import('../../src/lib/scan.js')
-const { resolveCollectTargetShift } = await import('../../src/lib/collectShift.js')
-const { loadProductionCalendar } = await import('../../src/lib/productionCalendar.js')
+const { prisma } = await import('../../src/shared/prisma.js')
+const { createProductionScanFromPartNumber, createProductionScanRequest } = await import('../../src/shared/scan.js')
+const { resolveCollectTargetShift } = await import('../../src/shared/collectShift.js')
+const { loadProductionCalendar } = await import('../../src/shared/productionCalendar.js')
 const { reverseLedgerTransaction } = await import('../../src/lib/ledgerReversal.js')
-type ScanActor = import('../../src/lib/scan.js').ScanActor
-type ScanPartType = import('../../src/lib/scanAccess.js').ScanPartType
+type ScanActor = import('../../src/shared/scan.js').ScanActor
+type ScanPartType = import('../../src/shared/scanAccess.js').ScanPartType
 
 const config = planningFixtures(prisma)
 before(() => config.shifts())

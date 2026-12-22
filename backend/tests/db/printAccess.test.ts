@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { authorizePrint } from '../../src/lib/queueAccess'
+import { authorizePrint } from '../../src/shared/queueAccess'
 
 const assy = { line: 'L1', type: 'Assy', partNumber: 'PN-1', targetShift: 1 }
 const subAssy = { line: 'L1', type: 'Sub_Assy', partNumber: 'PN-2', targetShift: 1 }

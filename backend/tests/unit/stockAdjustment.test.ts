@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, describe } from 'node:test'
-import { adjustmentSignature, applyStockMovement, isSameAdjustmentOperation, stockStatus } from '../../src/lib/stock.js'
+import { adjustmentSignature, applyStockMovement, isSameAdjustmentOperation, stockStatus } from '../../src/shared/stock.js'
 import type { Prisma } from '@prisma/client'
 
 const TEST_PART = 'TEST-ADJ-001'

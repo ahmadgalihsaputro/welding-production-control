@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { effectiveShiftForUser } from '../../src/lib/effectiveShift.js'
-import { shiftForJakartaClock } from '../../src/lib/collectShift.js'
+import { effectiveShiftForUser } from '../../src/shared/effectiveShift.js'
+import { shiftForJakartaClock } from '../../src/shared/collectShift.js'
 
 test('server clock picks shift 1 and shift 2 at the fixed boundaries', () => {
   assert.equal(shiftForJakartaClock(new Date('2026-11-30T00:29:59.000Z')), 2) // 07:29:59

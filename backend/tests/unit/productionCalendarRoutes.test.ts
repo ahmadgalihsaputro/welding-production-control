@@ -31,7 +31,7 @@ const hook = registerHooks({
     if (specifier.endsWith('/prisma.js')) return { url: prismaMock, shortCircuit: true }
     if (specifier.endsWith('/middleware/auth.js')) return { url: authMock, shortCircuit: true }
     if (specifier.endsWith('/lib/backup.js')) return { url: backupMock, shortCircuit: true }
-    if (specifier.endsWith('/lib/printingSettings.js')) return { url: printingMock, shortCircuit: true }
+    if (specifier.endsWith('/shared/printingSettings.js')) return { url: printingMock, shortCircuit: true }
     return nextResolve(specifier, context)
   },
 })

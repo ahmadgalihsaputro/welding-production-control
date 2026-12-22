@@ -6,7 +6,7 @@ import {
   normalizePairingCode,
   selectPairingCode,
   type ScanDevicePrincipal,
-} from '../../src/lib/scanPrincipal.js'
+} from '../../src/shared/scanPrincipal.js'
 
 test('normalizes pairing code', () => {
   assert.equal(normalizePairingCode(' scn-d5885f64 '), 'SCN-D5885F64')

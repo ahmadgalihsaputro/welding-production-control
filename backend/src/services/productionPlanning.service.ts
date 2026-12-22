@@ -27,8 +27,8 @@ import {
   type PartShiftAllocation,
   type PlanningLineInput,
 } from '../lib/productionPlanningCore.js'
-import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../lib/productionCalendar.js'
-import { allocateQueueNo } from '../lib/queue.js'
+import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../shared/productionCalendar.js'
+import { allocateQueueNo } from '../shared/queue.js'
 import { appendWeeklyPlanHistoryEvent, editWeeklyPlanHistoryChanges } from '../lib/weeklyPlanHistory.js'
 import { buildReleaseSnapshot, lockWeeklyPlan, readReleaseSnapshot } from '../lib/weeklyPlanReleaseSnapshot.js'
 import {

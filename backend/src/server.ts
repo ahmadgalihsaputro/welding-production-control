@@ -1,6 +1,6 @@
 import { env } from './config/env.js'
 import app from './app.js'
-import { prisma } from './lib/prisma.js'
+import { prisma } from './shared/prisma.js'
 import { startBackupScheduler } from './lib/backup.js'
 
 const server = app.listen(env.port, env.host, () => {

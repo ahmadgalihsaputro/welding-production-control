@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorizeScanCode } from '../../src/lib/scanAccess.js'
+import { authorizeScanCode } from '../../src/shared/scanAccess.js'
 
 const assyBarcode = JSON.stringify({ partType: 'Assy' })
 const subAssyBarcode = JSON.stringify({ partType: 'Sub_Assy' })

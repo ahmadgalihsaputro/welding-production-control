@@ -2,7 +2,7 @@ import type { Role } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import { TEST_JWT_SECRET } from './testDbGuard.js'
 import { createFixtureScope } from './fixtureScope.js'
-const { prisma } = await import('../../src/lib/prisma.js')
+const { prisma } = await import('../../src/shared/prisma.js')
 
 // Semua data fixture memakai prefix jelas agar mudah dikenali dan dibersihkan
 // hanya di database test (guard memastikan target bukan database operasional).

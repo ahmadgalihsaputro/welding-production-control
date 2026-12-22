@@ -16,7 +16,7 @@ import printingRoutes from './routes/printing.js'
 import weeklyPlanRoutes from './routes/weeklyPlan.js'
 import { errorHandler, notFoundHandler } from './middleware/error.js'
 import { env } from './config/env.js'
-import { parseCorsOrigins } from './lib/securityConfig.js'
+import { parseCorsOrigins } from './shared/securityConfig.js'
 
 declare global {
   interface BigInt {

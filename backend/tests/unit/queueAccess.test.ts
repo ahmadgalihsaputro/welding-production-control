@@ -7,7 +7,7 @@ import {
   operatorQueueWhere,
   visibleQueueItems,
   type AreaKey,
-} from '../../src/lib/queueAccess.js'
+} from '../../src/shared/queueAccess.js'
 
 const productionSource = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n')

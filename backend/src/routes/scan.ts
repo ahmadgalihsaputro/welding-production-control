@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { prisma } from '../lib/prisma.js'
+import { prisma } from '../shared/prisma.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
 import { authenticateScan, type ScanRequest } from '../middleware/scanAuth.js'
 import { processScanRequest } from '../lib/scanProcess.js'
@@ -13,9 +13,9 @@ import {
   scanEventBus,
   type QueueEvent,
   type ScanEvent,
-} from '../lib/scanEvents.js'
+} from '../shared/scanEvents.js'
 import { getScanPendingCounts, getScanSnapshot, type ScanQueueScope } from '../lib/scanPending.js'
-import { operatorQueueWhere } from '../lib/queueAccess.js'
+import { operatorQueueWhere } from '../shared/queueAccess.js'
 
 const router = Router()
 

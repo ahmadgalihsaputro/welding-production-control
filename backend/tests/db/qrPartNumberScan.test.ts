@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 
-const { canonicalKanbanPayload, resolveKanbanScanCode, selectKanbanCode } = await import('../../src/lib/scan.js')
-const { prisma } = await import('../../src/lib/prisma.js')
+const { canonicalKanbanPayload, resolveKanbanScanCode, selectKanbanCode } = await import('../../src/shared/scan.js')
+const { prisma } = await import('../../src/shared/prisma.js')
 
 const part = { partNumber: 'P-1', line: 'A1', type: 'Assy', process: 'WELD' }
 const store = 'STORE'
@@ -170,19 +170,19 @@ test('scan processor uses the resolved code and resolves before authorization', 
 })
 
 test('supplier helper marks both existing-row replay paths', () => {
-  const lib = readFileSync(new URL('../../src/lib/scan.ts', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../../src/shared/scan.ts', import.meta.url), 'utf8')
   assert.ok((lib.match(/replayed: true/g) ?? []).length >= 2)
 })
 
 test('scan route resolves the code before role authorization', () => {
   const source = readFileSync(new URL('../../src/routes/scan.ts', import.meta.url), 'utf8')
-  const lib = readFileSync(new URL('../../src/lib/scan.ts', import.meta.url), 'utf8')
+  const lib = readFileSync(new URL('../../src/shared/scan.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('processScanRequest'))
   assert.ok(lib.includes('resolveKanbanScanCode'))
 })
 
 test('collect scan mints a server kanbanId and the legacy print handler is retired', () => {
-  const scan = readFileSync(new URL('../../src/lib/scan.ts', import.meta.url), 'utf8')
+  const scan = readFileSync(new URL('../../src/shared/scan.ts', import.meta.url), 'utf8')
   assert.match(scan, /kanbanId: randomUUID\(\)/)
   const production = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
   assert.ok(!production.includes('randomUUID'))

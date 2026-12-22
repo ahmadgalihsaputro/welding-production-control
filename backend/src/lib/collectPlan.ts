@@ -1,7 +1,7 @@
 import { Prisma, type CollectPlan } from '@prisma/client'
 import { z } from 'zod'
-import { calcPlanKanban, reportQtyMismatches, resolveQtyPerKanban } from './kanbanMaster.js'
-import { prisma } from './prisma.js'
+import { calcPlanKanban, reportQtyMismatches, resolveQtyPerKanban } from '../shared/kanbanMaster.js'
+import { prisma } from '../shared/prisma.js'
 
 export function toDateOnly(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null

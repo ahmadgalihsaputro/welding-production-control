@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, describe, test } from 'node:test'
-import { allocateQueueNo, createCollectQueueItem, queueOrderPhases } from '../../src/lib/queue.js'
+import { allocateQueueNo, createCollectQueueItem, queueOrderPhases } from '../../src/shared/queue.js'
 import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
 const { releasePlanToQueue } = await import('../../src/services/productionPlanning.service.js')
 const { PrismaClient } = await import('@prisma/client')
@@ -124,7 +124,7 @@ async function cleanup() {
 }
 
 test('each queue creation path uses the one shared number allocator', () => {
-  const queueSource = readSource('../../src/lib/queue.ts')
+  const queueSource = readSource('../../src/shared/queue.ts')
   const collectStart = queueSource.indexOf('export async function createCollectQueueItem')
   const collectBody = queueSource.slice(collectStart, queueSource.indexOf('return tx.queueItem.create', collectStart))
   assert.ok(collectBody.includes('allocateQueueNo'), 'collect must use the shared allocator')
@@ -137,7 +137,7 @@ test('each queue creation path uses the one shared number allocator', () => {
 })
 
 test('queue numbers come from the sequence, not from a row count', () => {
-  const source = readSource('../../src/lib/queue.ts')
+  const source = readSource('../../src/shared/queue.ts')
   const start = source.indexOf('export async function allocateQueueNo')
   const body = source.slice(start, source.indexOf('function isMissingQueueSequence', start))
   assert.match(body, /nextval/i, 'allocator must call nextval')

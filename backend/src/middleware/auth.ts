@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.js'
-import { prisma } from '../lib/prisma.js'
-import type { AreaKey, PartSkillKey, WorkAreaKey } from '../lib/queueAccess.js'
-import { effectiveShiftForUser } from '../lib/effectiveShift.js'
+import { prisma } from '../shared/prisma.js'
+import type { AreaKey, PartSkillKey, WorkAreaKey } from '../shared/queueAccess.js'
+import { effectiveShiftForUser } from '../shared/effectiveShift.js'
 
 export interface AuthenticatedRequest extends Request {
   user?: {

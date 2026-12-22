@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { env } from '../config/env.js'
-import { prisma } from './prisma.js'
+import { prisma } from '../shared/prisma.js'
 
 const execFileAsync = promisify(execFile)
 

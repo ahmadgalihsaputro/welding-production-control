@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { OFFICIAL_SHIFT_WINDOWS, resolveCollectTargetShift } from '../../src/lib/collectShift.js'
+import { OFFICIAL_SHIFT_WINDOWS, resolveCollectTargetShift } from '../../src/shared/collectShift.js'
 
 test('official shift windows stay fixed in Jakarta time', () => {
   assert.deepEqual(OFFICIAL_SHIFT_WINDOWS, {

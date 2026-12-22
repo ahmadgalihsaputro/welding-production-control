@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import { applyStockMovement } from './stock.js'
+import { applyStockMovement } from '../shared/stock.js'
 
 export class PrintFinalizeConflictError extends Error {
   constructor(message = 'Print job was already finalized by another request.') {

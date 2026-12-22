@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loginRateLimitKey, parseCorsOrigins, printRateLimitKey, rateLimitConfig } from '../../src/lib/securityConfig.js'
+import { loginRateLimitKey, parseCorsOrigins, printRateLimitKey, rateLimitConfig } from '../../src/shared/securityConfig.js'
 
 test('CORS default allows the local frontend only', () => {
   assert.deepEqual(parseCorsOrigins(undefined), ['http://localhost:5173'])

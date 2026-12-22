@@ -17,7 +17,7 @@ import {
   ShiftCapacity,
   DEFAULT_SHIFT_CAPACITY,
 } from './productionPlanningCore.js'
-import { isWorkingDate, type ProductionCalendar } from './productionCalendar.js'
+import { isWorkingDate, type ProductionCalendar } from '../shared/productionCalendar.js'
 
 const MAX_DP_UNITS = 200
 const MAX_DP_SECONDS = 100000 // ~27 hours, safety boundary for laptop plant

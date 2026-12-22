@@ -5,7 +5,7 @@ import {
   DEFAULT_PRODUCTION_CALENDAR,
   isWorkingDate,
   parseProductionCalendar,
-} from '../../src/lib/productionCalendar.js'
+} from '../../src/shared/productionCalendar.js'
 
 const workdays = [1, 2, 3, 4, 5]
 const monday = '2026-12-14'

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
-import { prisma } from '../lib/prisma.js'
+import { prisma } from '../shared/prisma.js'
 import { weeklyPlanListWhere } from '../lib/weeklyPlanList.js'
 import { weeklyPlanCreateFingerprint } from '../lib/weeklyPlanCreateIdempotency.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
@@ -53,7 +53,7 @@ import {
   calculateScheduledWeeklyPlanEditPreview,
   type PlanningResult,
 } from '../services/productionPlanning.service.js'
-import { loadProductionCalendar } from '../lib/productionCalendar.js'
+import { loadProductionCalendar } from '../shared/productionCalendar.js'
 import { lockWeeklyPlan, readReleaseSnapshot } from '../lib/weeklyPlanReleaseSnapshot.js'
 import {
   appendWeeklyPlanHistoryEvent,

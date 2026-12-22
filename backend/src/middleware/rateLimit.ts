@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import rateLimit from 'express-rate-limit'
 import { env } from '../config/env.js'
-import { splitScanCode } from '../lib/scan.js'
-import { loginRateLimitKey, printRateLimitKey, rateLimitConfig } from '../lib/securityConfig.js'
+import { splitScanCode } from '../shared/scan.js'
+import { loginRateLimitKey, printRateLimitKey, rateLimitConfig } from '../shared/securityConfig.js'
 
 const options = {
   ...rateLimitConfig(env.rateLimit),

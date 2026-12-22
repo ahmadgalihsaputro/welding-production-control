@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Prisma } from '@prisma/client'
-import { applyStockMovement, stockStatus } from '../../src/lib/stock.js'
+import { applyStockMovement, stockStatus } from '../../src/shared/stock.js'
 
 function mockTx(count: number, store = 0) {
   const calls = { updateMany: 0, findUnique: 0, ledger: 0 }

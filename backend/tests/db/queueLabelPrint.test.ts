@@ -66,7 +66,7 @@ test('spool event mapping propagates the original queue type (no ternary collaps
 })
 
 test('kanbanConfig helpers export fallback functions', () => {
-  const helperSource = readFileSync(new URL('../../src/lib/kanbanConfig.ts', import.meta.url), 'utf8')
+  const helperSource = readFileSync(new URL('../../src/shared/kanbanConfig.ts', import.meta.url), 'utf8')
   assert.ok(helperSource.includes('export async function getKanbanQuantity'), 'getKanbanQuantity must be exported')
   assert.ok(helperSource.includes('export async function getStoreLocation'), 'getStoreLocation must be exported')
   assert.ok(helperSource.includes('getKanbanConfigWithFallback'), 'combined helper must exist')

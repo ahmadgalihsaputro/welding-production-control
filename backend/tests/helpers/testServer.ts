@@ -19,7 +19,7 @@ export interface TestServer {
 }
 
 export async function startTestServer(options: { simulateStage4BusinessApproval?: boolean } = {}): Promise<TestServer> {
-  const { prisma } = await import('../../src/lib/prisma.js')
+  const { prisma } = await import('../../src/shared/prisma.js')
 
   try {
     // Preflight pada koneksi yang benar-benar dipakai aplikasi.

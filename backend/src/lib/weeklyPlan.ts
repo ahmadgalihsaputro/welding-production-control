@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isWorkingDate, type ProductionCalendar } from './productionCalendar.js'
+import { isWorkingDate, type ProductionCalendar } from '../shared/productionCalendar.js'
 
 export type PlanCalendar = ProductionCalendar
 

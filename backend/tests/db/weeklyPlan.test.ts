@@ -9,7 +9,7 @@ import { startTestServer, type TestServer } from '../helpers/testServer.js'
 import { TEST_JWT_SECRET as JWT_SECRET } from '../helpers/testDbGuard.js'
 import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
 import { planningFixtures } from '../helpers/planningFixtures.js'
-import { currentUserShift } from '../../src/lib/userShift.js'
+import { currentUserShift } from '../../src/shared/userShift.js'
 
 const { PrismaClient } = await import('@prisma/client')
 const prisma = new PrismaClient()

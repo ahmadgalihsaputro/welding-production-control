@@ -1,15 +1,15 @@
 import type { Response } from 'express'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
-import { prisma } from '../lib/prisma.js'
-import { scanRoles } from '../lib/scanAccess.js'
-import { splitScanCode } from '../lib/scan.js'
+import { prisma } from '../shared/prisma.js'
+import { scanRoles } from '../shared/scanAccess.js'
+import { splitScanCode } from '../shared/scan.js'
 import {
   deriveScanSource,
   normalizePairingCode,
   selectPairingCode,
   type ScanPrincipal,
   type ScanUserPrincipal,
-} from '../lib/scanPrincipal.js'
+} from '../shared/scanPrincipal.js'
 
 export interface ScanRequest extends AuthenticatedRequest {
   scanPrincipal?: ScanPrincipal

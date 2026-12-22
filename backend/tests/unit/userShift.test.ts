@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentUserShift, jakartaDateKey } from '../../src/lib/userShift.js'
+import { currentUserShift, jakartaDateKey } from '../../src/shared/userShift.js'
 
 test('tanggal memakai hari Jakarta, bukan UTC', () => {
   assert.equal(jakartaDateKey(new Date('2026-01-01T17:30:00.000Z')), '2026-01-02')

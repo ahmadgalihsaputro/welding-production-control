@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { prisma } from '../lib/prisma.js'
+import { prisma } from '../shared/prisma.js'
 import {
   BackupBusyError,
   backupDir,
@@ -12,9 +12,9 @@ import {
   runBackup,
   withBackupLock,
 } from '../lib/backup.js'
-import { getPrintingSettings, printingSettingsSchema } from '../lib/printingSettings.js'
+import { getPrintingSettings, printingSettingsSchema } from '../shared/printingSettings.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
-import { parseProductionCalendar, PRODUCTION_CALENDAR_KEY } from '../lib/productionCalendar.js'
+import { parseProductionCalendar, PRODUCTION_CALENDAR_KEY } from '../shared/productionCalendar.js'
 
 const router = Router()
 

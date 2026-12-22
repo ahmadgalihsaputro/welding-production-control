@@ -5,9 +5,9 @@ import { after, before, test } from 'node:test'
 import { planningFixtures } from '../helpers/planningFixtures.js'
 
 
-const { prisma } = await import('../../src/lib/prisma.js')
-const { createProductionScanFromPartNumber } = await import('../../src/lib/scan.js')
-type ScanActor = import('../../src/lib/scan.js').ScanActor
+const { prisma } = await import('../../src/shared/prisma.js')
+const { createProductionScanFromPartNumber } = await import('../../src/shared/scan.js')
+type ScanActor = import('../../src/shared/scan.js').ScanActor
 
 const config = planningFixtures(prisma)
 before(() => config.shifts())

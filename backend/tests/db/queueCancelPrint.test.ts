@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { authorizePrint } from '../../src/lib/queueAccess'
+import { authorizePrint } from '../../src/shared/queueAccess'
 import { queueCancelBlockReason, queueRestoreBlockReason } from '../../src/lib/queueLifecycle'
 
 const activeItem = {

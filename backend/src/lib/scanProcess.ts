@@ -1,4 +1,4 @@
-import { prisma } from './prisma.js'
+import { prisma } from '../shared/prisma.js'
 import {
   createProductionScanFromPartNumber,
   createProductionScanRequest,
@@ -9,14 +9,14 @@ import {
   scopedIdempotencyKey,
   splitScanCode,
   supplierPartTypes,
-} from './scan.js'
-import { publishScanEvent, publishQueueEvent, queueEventCategory, type ScanEvent, type ScanEventSource } from './scanEvents.js'
+} from '../shared/scan.js'
+import { publishScanEvent, publishQueueEvent, queueEventCategory, type ScanEvent, type ScanEventSource } from '../shared/scanEvents.js'
 import {
   authorizeScanPrincipal,
   selectPairingCode,
   type ScanPrincipal,
   type ScanSource,
-} from './scanPrincipal.js'
+} from '../shared/scanPrincipal.js'
 
 export type { ScanEvent, ScanEventSource }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 
-const { deriveHidIdempotencyKey } = await import('../../src/lib/scan.js')
+const { deriveHidIdempotencyKey } = await import('../../src/shared/scan.js')
 
 const base = {
   actorId: 'user-1',

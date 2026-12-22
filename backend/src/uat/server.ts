@@ -1,5 +1,5 @@
 import { registerHooks } from 'node:module'
-import { prisma } from '../lib/prisma.js'
+import { prisma } from '../shared/prisma.js'
 import { startUatServer, UatStartupError } from './startUatServer.js'
 import { validateUatDatabaseTarget } from './testDatabaseTarget.js'
 

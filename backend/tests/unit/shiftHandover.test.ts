@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveCollectTargetShift } from '../../src/lib/collectShift.js'
+import { resolveCollectTargetShift } from '../../src/shared/collectShift.js'
 import {
   isWorkingDate,
   nextProductionDateKey,
   parseProductionCalendar,
   parseShiftHandoverEnabled,
-} from '../../src/lib/productionCalendar.js'
+} from '../../src/shared/productionCalendar.js'
 
 const shifts = [
   { name: 'Shift 1', active: true, start: '07:30', end: '16:30' },
