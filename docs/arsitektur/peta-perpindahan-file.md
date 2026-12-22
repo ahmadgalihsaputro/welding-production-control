@@ -1,6 +1,6 @@
 # Peta perpindahan file
 
-Daftar 290 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`, `9791fd7`, dan `dc24070`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024`, `709e4a5`, dan `17c6a84`.
+Daftar 292 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`, `9791fd7`, `dc24070`, dan `db2c832`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024`, `709e4a5`, dan `17c6a84`; dua impor skrip diperbaiki di `998b4e6`.
 
 | Lama | Baru | Alasan | Commit |
 |---|---|---|---|
@@ -72,8 +72,13 @@ Daftar 290 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`,
 
 `frontend-build.txt`, `repomix-output.xml`, dan `backend/tsconfig.tsbuildinfo` berhenti dilacak di `283139e`. Ketiga file tetap di disk dan diabaikan Git.
 
+## Pemindahan dua skrip baca saja
+
+| Lama | Baru | Alasan | Commit |
+|---|---|---|---|
+| `backend/check_users.ts` | `backend/scripts/check/check_users.ts` | Pemeriksaan data pengguna tanpa operasi tulis. | `db2c832` |
+| `backend/verify-stage4.ts` | `backend/scripts/verify/verify-stage4.ts` | Verifikasi algoritme Stage 4 tanpa akses database. | `db2c832` |
+
 ## Pemindahan yang ditunda
 
-| File | Target | Alasan ditunda |
-|---|---|---|
-| `backend/check_users.ts`, `backend/verify-stage4.ts` | `backend/scripts/check/`, `backend/scripts/verify/` | Keduanya lulus simulasi pemeriksaan tipe. Dengan perubahan hanya pada impor, Git melaporkan kemiripan 82% dan 99%. Pasangan belum memenuhi syarat minimal 90% per file. |
+Tidak ada. Kedua skrip terakhir sudah dipindahkan dan lulus pemeriksaan tipe.
