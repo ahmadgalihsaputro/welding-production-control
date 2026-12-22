@@ -1,11 +1,11 @@
 import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
-import { prisma } from '../shared/prisma.js'
-import { syncKanbanQuantity } from '../lib/kanbanQtySync.js'
-import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
-import { stockStatus } from '../shared/stock.js'
-import { workAreaMismatchForRole } from '../shared/workAreas.js'
-import { OFFICIAL_SHIFT_WINDOWS, shiftNumberFromName } from '../shared/collectShift.js'
+import { prisma } from '../../shared/prisma.js'
+import { syncKanbanQuantity } from './kanbanQtySync.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js'
+import { stockStatus } from '../../shared/stock.js'
+import { workAreaMismatchForRole } from '../../shared/workAreas.js'
+import { OFFICIAL_SHIFT_WINDOWS, shiftNumberFromName } from '../../shared/collectShift.js'
 
 const router = Router()
 

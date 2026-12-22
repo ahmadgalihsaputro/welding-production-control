@@ -30,7 +30,7 @@ test('scanning during an inactive source shift is still rejected', () => {
 })
 
 test('master data cannot persist custom shift hours', () => {
-  const source = readFileSync(new URL('../../src/routes/master.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/master/master.ts', import.meta.url), 'utf8')
   const start = source.indexOf("router.post('/shifts'")
   const route = source.slice(start, source.indexOf("router.patch('/shifts", start))
   assert.ok(route.includes('OFFICIAL_SHIFT_WINDOWS'), 'shift upsert must use the official windows')

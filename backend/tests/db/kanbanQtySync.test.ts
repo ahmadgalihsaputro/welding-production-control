@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import type { Prisma } from '@prisma/client'
 
 test('master packaging updates every kanban quantity for the part', async () => {
-  const { syncKanbanQuantity } = await import('../../src/lib/kanbanQtySync.js')
+  const { syncKanbanQuantity } = await import('../../src/modules/master/kanbanQtySync.js')
   let call: { where: Record<string, unknown>; data: Record<string, unknown> } | null = null
   const tx = {
     kanbanPartConfig: {
@@ -23,7 +23,7 @@ test('master packaging updates every kanban quantity for the part', async () => 
 })
 
 test('both master packaging edits wire the kanban quantity sync', () => {
-  const source = readFileSync(new URL('../../src/routes/master.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/master/master.ts', import.meta.url), 'utf8')
   const partEdit = source.slice(
     source.indexOf("router.patch('/parts/:partNumber'"),
     source.indexOf("router.delete('/parts/:partNumber'"),

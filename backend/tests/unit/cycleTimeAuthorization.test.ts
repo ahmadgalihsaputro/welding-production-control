@@ -39,7 +39,7 @@ const hook = registerHooks({
     return nextResolve(specifier, context)
   },
 })
-const { default: router } = await import('../../src/routes/master.js').finally(() => hook.deregister())
+const { default: router } = await import('../../src/modules/master/master.js').finally(() => hook.deregister())
 
 const app = express()
 app.use(express.json())
