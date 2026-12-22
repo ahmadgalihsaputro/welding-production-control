@@ -1,6 +1,6 @@
 # Peta perpindahan file
 
-Daftar 292 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`, `9791fd7`, `dc24070`, dan `db2c832`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024`, `709e4a5`, dan `17c6a84`; dua impor skrip diperbaiki di `998b4e6`.
+Daftar 292 file awal berasal dari `git diff -M --name-status` untuk commit `4f93c40`, `9791fd7`, `dc24070`, dan `db2c832`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024`, `709e4a5`, dan `17c6a84`; dua impor skrip diperbaiki di `998b4e6`. Pemindahan kode backend ke `shared/` dan modul fitur tercatat setelah daftar skrip.
 
 | Lama | Baru | Alasan | Commit |
 |---|---|---|---|
@@ -78,6 +78,26 @@ Daftar 292 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`,
 |---|---|---|---|
 | `backend/check_users.ts` | `backend/scripts/check/check_users.ts` | Pemeriksaan data pengguna tanpa operasi tulis. | `db2c832` |
 | `backend/verify-stage4.ts` | `backend/scripts/verify/verify-stage4.ts` | Verifikasi algoritme Stage 4 tanpa akses database. | `db2c832` |
+
+## Pemindahan backend ke shared dan modul fitur
+
+Setiap baris mencatat jumlah file sumber yang dipindah. Import, registrasi route, pemanggil, dan fixture terkait diperbarui dalam commit fitur yang sama.
+
+| Lama | Baru | Alasan | Commit |
+|---|---|---|---|
+| `backend/src/lib/` (18 helper lintas fitur) | `backend/src/shared/` | Satukan helper domain yang dipakai lintas fitur. | `3032d8e` |
+| Route printing dan 4 helper cetak/antrean | `backend/src/modules/printing/` | Kelompokkan route dan layanan cetak. | `59cc77f` |
+| `backend/src/routes/auth.ts` | `backend/src/modules/auth/auth.ts` | Kelompokkan route autentikasi. | `e700488` |
+| `backend/src/routes/dashboard.ts` | `backend/src/modules/dashboard/dashboard.ts` | Kelompokkan route dashboard. | `3e54aad` |
+| `backend/src/routes/inventory.ts` | `backend/src/modules/inventory/inventory.ts` | Kelompokkan route inventori. | `629b4ec` |
+| Route master dan helper `kanbanQtySync.ts` | `backend/src/modules/master/` | Kelompokkan route dan sinkronisasi Kanban. | `9b31759` |
+| `backend/src/routes/material.ts` | `backend/src/modules/material/material.ts` | Kelompokkan route material. | `943ae62` |
+| Route production dan helper collect/queue lifecycle | `backend/src/modules/production/` | Kelompokkan workflow produksi. | `bcfb68e` |
+| Route report dan 2 helper laporan/ledger | `backend/src/modules/report/` | Kelompokkan laporan dan pembalikan ledger. | `f2f0454` |
+| Route scan dan 2 helper pemrosesan/pending | `backend/src/modules/scan/` | Kelompokkan penerimaan dan pemrosesan scan. | `26fb6bd` |
+| Route settings dan helper backup | `backend/src/modules/settings/` | Kelompokkan pengaturan dan backup. | `99da780` |
+| `backend/src/routes/users.ts` | `backend/src/modules/users/users.ts` | Kelompokkan route pengguna dan perangkat. | `ba321e8` |
+| Route weekly-plan, layanan planning, dan 8 helper | `backend/src/modules/weekly-plan/` | Satukan route, alokasi, dan lifecycle Weekly Plan. | `3940a39` |
 
 ## Pemindahan yang ditunda
 

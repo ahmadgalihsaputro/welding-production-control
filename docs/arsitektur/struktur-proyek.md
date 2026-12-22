@@ -132,8 +132,8 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 | [`src/server.ts`](../../backend/src/server.ts), [`src/app.ts`](../../backend/src/app.ts) | Startup server, registrasi middleware dan rute API, serta endpoint health check. |
 | [`src/config/env.ts`](../../backend/src/config/env.ts) | Membaca environment proses dan `.env`, menetapkan default, serta memvalidasi variabel wajib. |
 | [`src/middleware/`](../../backend/src/middleware/) | Autentikasi, otorisasi, autentikasi scan, rate limiting, penanganan error, dan gate operasi Stage 4. |
-| [`src/services/productionPlanning.service.ts`](../../backend/src/services/productionPlanning.service.ts) | Orkestrasi perhitungan alokasi produksi dan penyimpanan hasil. |
-| [`src/lib/`](../../backend/src/lib/) | Fungsi domain untuk perencanaan, antrean, scan, cetak, stok, kalender, shift, dan helper infrastruktur. |
+| [`src/modules/`](../../backend/src/modules/) | Modul fitur API dan domain: auth, dashboard, inventory, master, material, printing, production, report, scan, settings, users, dan weekly-plan. |
+| [`src/shared/`](../../backend/src/shared/) | Helper lintas fitur untuk Prisma, kalender, antrean, scan, stok, shift, Kanban, dan area kerja. |
 | [`src/demo/`](../../backend/src/demo/), [`src/uat/`](../../backend/src/uat/) | Server dan fixture demo Stage 4; runtime untuk UAT, validasi target DB test, waktu tetap, akun admin UAT, dan printer stub. Keduanya merupakan perangkat uji. |
 | [`src/verify-cycle-times-readonly.mjs`](../../backend/src/verify-cycle-times-readonly.mjs) | Pemeriksaan cycle time yang memakai target baca saja. |
 | [`prisma/schema.prisma`](../../backend/prisma/schema.prisma), [`prisma/migrations/`](../../backend/prisma/migrations/) | Definisi model PostgreSQL dan riwayat perubahan skema. Mencakup inisialisasi, master data, scan, stok, printer, antrean, dan Weekly Plan. Keberadaan migrasi di repo tidak menunjukkan status penerapannya pada database. |
@@ -149,36 +149,34 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 
 ### Peta API
 
-Rute dipasang di [`backend/src/app.ts`](../../backend/src/app.ts). File modul berada di [`backend/src/routes/`](../../backend/src/routes/).
+Rute dipasang di [`backend/src/app.ts`](../../backend/src/app.ts). File route berada di folder fitur pada [`backend/src/modules/`](../../backend/src/modules/).
 
 | Rute dasar | Modul | Fungsi |
 |---|---|---|
 | `/api/health` | `app.ts` | Status layanan HTTP. |
-| `/api/auth` | `auth.ts` | Login, identitas pengguna aktif, profil, preferensi, dan penggantian kata sandi. |
-| `/api/users` | `users.ts` | Pengguna, peran, area, skill, serta pengelolaan perangkat dan pairing. |
-| `/api/settings` | `settings.ts` | Konfigurasi aplikasi: kapasitas, kalender, notifikasi, cetak, dan backup. |
-| `/api/dashboard` | `dashboard.ts` | Ringkasan operasional dashboard. |
-| `/api/production` | `production.ts` | Permintaan produksi, antrean, jadwal, collect plan, hasil produksi, dan NG. |
-| `/api/material` | `material.ts` | Permintaan material dan antrean supplier. |
-| `/api/inventory` | `inventory.ts` | Stok, store, buffer, ledger, dan adjustment baseline. |
-| `/api/scan` | `scan.ts` | Penerimaan scan, status pending, daftar perangkat, dan stream event. |
-| `/api/master` | `master.ts` | Master model, part, BOM, routing/cycle time, mesin, shift, lokasi, Kanban, dan area. |
-| `/api/report` | `report.ts` | Laporan produksi, inventory, penggunaan material, NG, dan transaksi. |
-| `/api/printing` | `printing.ts` | Daftar printer, spool, test print, dan pemulihan status cetak. |
-| `/api/weekly-plan` | `weeklyPlan.ts` | Daftar, detail, riwayat, draft, operator yang memenuhi syarat, perhitungan, jadwal, pembatalan, approval, dan release. Operasi tertentu memerlukan gate Stage 4. |
+| `/api/auth` | `modules/auth/auth.ts` | Login, identitas pengguna aktif, profil, preferensi, dan penggantian kata sandi. |
+| `/api/users` | `modules/users/users.ts` | Pengguna, peran, area, skill, serta pengelolaan perangkat dan pairing. |
+| `/api/settings` | `modules/settings/settings.ts` | Konfigurasi aplikasi: kapasitas, kalender, notifikasi, cetak, dan backup. |
+| `/api/dashboard` | `modules/dashboard/dashboard.ts` | Ringkasan operasional dashboard. |
+| `/api/production` | `modules/production/production.ts` | Permintaan produksi, antrean, jadwal, collect plan, hasil produksi, dan NG. |
+| `/api/material` | `modules/material/material.ts` | Permintaan material dan antrean supplier. |
+| `/api/inventory` | `modules/inventory/inventory.ts` | Stok, store, buffer, ledger, dan adjustment baseline. |
+| `/api/scan` | `modules/scan/scan.ts` | Penerimaan scan, status pending, daftar perangkat, dan stream event. |
+| `/api/master` | `modules/master/master.ts` | Master model, part, BOM, routing/cycle time, mesin, shift, lokasi, Kanban, dan area. |
+| `/api/report` | `modules/report/report.ts` | Laporan produksi, inventory, penggunaan material, NG, dan transaksi. |
+| `/api/printing` | `modules/printing/printing.ts` | Daftar printer, spool, test print, dan pemulihan status cetak. |
+| `/api/weekly-plan` | `modules/weekly-plan/weeklyPlanRoutes.ts` | Daftar, detail, riwayat, draft, operator yang memenuhi syarat, perhitungan, jadwal, pembatalan, approval, dan release. Operasi tertentu memerlukan gate Stage 4. |
 
 ### Peta fungsi domain
 
-Nama file di bawah relatif ke [`backend/src/lib/`](../../backend/src/lib/).
+Path di bawah relatif ke [`backend/src/`](../../backend/src/).
 
 | Domain | File dan fungsi |
 |---|---|
-| Weekly Plan | `weeklyPlan.ts`, `weeklyPlanList.ts`, `weeklyPlanHistory.ts`, `weeklyPlanReleaseSnapshot.ts`, `weeklyPlanCreateIdempotency.ts`, `weeklyPlanQueueReconciliation.ts`: data dasar, daftar, riwayat, snapshot rilis, perlindungan pembuatan berulang, dan rekonsiliasi antrean. |
-| Perencanaan, collect, dan shift | `productionPlanningCore.ts`, `productionCalendar.ts`, `collectPlan.ts`, `collectShift.ts`, `effectiveShift.ts`, `userShift.ts`, `workAreas.ts`: perhitungan, hari kerja, resolusi shift, dan area kerja. |
-| Kanban dan antrean | `kanbanAllocation.ts`, `kanbanConfig.ts`, `kanbanMaster.ts`, `kanbanQtySync.ts`, `queue.ts`, `queueAccess.ts`, `queueLifecycle.ts`, `queuePrint.ts`: alokasi Kanban, sinkronisasi jumlah, akses, perubahan status, dan kaitan cetak. |
-| Scan | `scan.ts`, `scanAccess.ts`, `scanEvents.ts`, `scanPending.ts`, `scanPrincipal.ts`, `scanProcess.ts`, `materialScan.ts`: identitas pengirim, validasi akses, pemrosesan, antrean pending, dan event. |
-| Pencetakan | `printRecovery.ts`, `printRegistration.ts`, `printSpool.ts`, `printingSettings.ts`: pengaturan dan registrasi printer, spool, serta pemulihan. |
-| Data dan infrastruktur | `stock.ts`, `ledgerReversal.ts`, `reportUsage.ts`, `backup.ts`, `prisma.ts`, `securityConfig.ts`: pergerakan stok, pembalikan ledger, penggunaan material, backup, koneksi Prisma, dan konfigurasi keamanan. |
+| Weekly Plan | `modules/weekly-plan/`: route, layanan perencanaan, alokasi, snapshot, riwayat, idempotensi, dan rekonsiliasi antrean. |
+| Fitur API | `modules/auth/`, `modules/dashboard/`, `modules/inventory/`, `modules/master/`, `modules/material/`, `modules/printing/`, `modules/production/`, `modules/report/`, `modules/scan/`, `modules/settings/`, dan `modules/users/`: route serta helper yang hanya dipakai fitur terkait. |
+| Helper lintas fitur | `shared/`: Prisma, kalender, collect/shift, antrean, scan, Kanban, stok, work area, dan pengaturan cetak. |
+| Infrastruktur request | `config/` dan `middleware/`: environment, autentikasi, otorisasi, rate limit, penanganan error, dan gate Stage 4. |
 
 ### Kelompok data PostgreSQL
 
