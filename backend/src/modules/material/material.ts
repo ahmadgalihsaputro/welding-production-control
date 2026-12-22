@@ -1,10 +1,10 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { prisma } from '../shared/prisma.js'
-import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
-import { applyStockMovement } from '../shared/stock.js'
-import { stockMovementForRequest } from '../shared/materialScan.js'
-import { jakartaDateKey } from '../shared/userShift.js'
+import { prisma } from '../../shared/prisma.js'
+import { authenticate, type AuthenticatedRequest, requireRole } from '../../middleware/auth.js'
+import { applyStockMovement } from '../../shared/stock.js'
+import { stockMovementForRequest } from '../../shared/materialScan.js'
+import { jakartaDateKey } from '../../shared/userShift.js'
 
 const router = Router()
 
