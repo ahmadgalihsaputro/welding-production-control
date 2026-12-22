@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   authorizePrint,
@@ -8,11 +9,17 @@ import {
   type AreaKey,
 } from '../../src/lib/queueAccess.js'
 
+const productionSource = readFileSync(new URL('../../src/routes/production.ts', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
+const authSource = readFileSync(new URL('../../src/middleware/auth.ts', import.meta.url), 'utf8')
+const printingSource = readFileSync(new URL('../../src/routes/printing.ts', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n')
 const assyArea: AreaKey = { line: 'Robot G', type: 'Assy', partNumbers: ['5312C009'] }
 const assyItem = {
   id: '1',
   line: 'Robot G',
   type: 'Assy' as const,
+  process: 'Welding',
   partNumber: '5312C009',
   targetShift: 1,
 }
@@ -121,20 +128,31 @@ test('Robot G planned items unlock only during their Jakarta production date and
 test('Robot G planned operator print requires explicit PN skill and matching shift', () => {
   const plannedItem = {
     ...assyItem,
+    process: 'Welding',
     planStatus: 'planned',
     productionDate: new Date('2026-12-21T00:00:00.000Z'),
   }
   const fallbackArea = { line: 'Robot G', type: 'Assy', partNumbers: [] }
+  const workAreas = [{ line: 'Robot G', type: 'Assy', process: 'Welding' }]
   const now = new Date('2026-12-21T02:00:00.000Z')
   const partSkills = [{ line: 'Robot G', type: 'Assy', partNumber: '5312C009' }]
+  const access = { now, partSkills, workAreas }
 
-  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, { now, partSkills: [] }).ok, false)
-  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, { now, partSkills }).ok, true)
-  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 2, { now, partSkills }).ok, false)
+  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, { ...access, partSkills: [] }).ok, false)
+  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, access).ok, true)
+  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 2, access).ok, false)
+  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, {
+    ...access,
+    workAreas: [{ line: 'Robot G', type: 'Assy', process: 'Painting' }],
+  }).ok, false)
+  assert.equal(authorizePrint('operator_assy', plannedItem, [fallbackArea], 1, {
+    ...access,
+    workAreas: [],
+  }).ok, false)
   assert.equal(authorizePrint('admin', { ...plannedItem, line: 'Robot H' }, [], null, { now, partSkills }).ok, true)
 })
 
-test('future Robot G items stay out of operator queues while legacy items keep visibility', () => {
+test('Robot G planned items stay out of every queue until their production shift starts', () => {
   const future = {
     ...assyItem,
     id: 'future',
@@ -153,6 +171,7 @@ test('future Robot G items stay out of operator queues while legacy items keep v
     effectiveShift: 1,
     now: new Date('2026-12-21T02:00:00.000Z'),
     partSkills: [{ line: 'Robot G', type: 'Assy', partNumber: '5312C009' }],
+    workAreas: [{ line: 'Robot G', type: 'Assy', process: 'Welding' }],
   }
 
   assert.deepEqual(
@@ -161,13 +180,18 @@ test('future Robot G items stay out of operator queues while legacy items keep v
   )
   assert.deepEqual(
     visibleQueueItems('admin', [future, active, legacy], [], context).map((item) => item.id),
-    ['future', 'active', 'legacy'],
+    ['active', 'legacy'],
+  )
+  assert.deepEqual(
+    visibleQueueItems('leader', [future, active, legacy], [], context).map((item) => item.id),
+    ['active', 'legacy'],
   )
 })
 
 test('starting or completing Robot G planned items requires the active shift window', () => {
   const plannedItem = {
     ...assyItem,
+    process: 'Welding',
     planStatus: 'planned',
     productionDate: new Date('2026-12-21T00:00:00.000Z'),
   }
@@ -195,4 +219,147 @@ test('queue mutation authorization separates priority from status', () => {
   assert.equal(authorizeQueueMutation('operator_assy', assyItem, [assyArea], ['priority']).ok, true)
   assert.equal(authorizeQueueMutation('operator_assy', assyItem, [assyArea], ['status']).ok, false)
   assert.equal(authorizeQueueMutation('admin', assyItem, [], ['status']).ok, true)
+})
+
+test('Robot G planned work cannot be reset after starting or completing', () => {
+  for (const status of ['running', 'complete']) {
+    const result = authorizeQueueMutation(
+      'admin',
+      { ...assyItem, planStatus: 'planned', status },
+      [],
+      ['status'],
+      { nextStatus: 'waiting' },
+    )
+    assert.equal(result.ok, false)
+    assert.match(result.ok ? '' : result.message, /sudah dimulai|selesai/)
+  }
+
+  assert.equal(authorizeQueueMutation(
+    'admin',
+    { ...assyItem, status: 'running' },
+    [],
+    ['status'],
+    { nextStatus: 'waiting' },
+  ).ok, true)
+})
+
+test('queue status writes compare the current status to the status authorized', () => {
+  const routeStart = productionSource.indexOf("router.patch(\n  '/queue/:id'")
+  const routeEnd = productionSource.indexOf("\nconst orderSchema", routeStart)
+  const route = productionSource.slice(routeStart, routeEnd)
+
+  assert.match(route, /queueItem\.updateMany\(\{\s*where:\s*\{\s*id:\s*existing\.id,\s*status:\s*existing\.status/s)
+  assert.match(route, /Status antrean berubah/)
+})
+
+test('queue status compare-and-set refuses items archived after authorization read', () => {
+  const routeStart = productionSource.indexOf("router.patch(\n  '/queue/:id'")
+  const routeEnd = productionSource.indexOf("\nconst orderSchema", routeStart)
+  const route = productionSource.slice(routeStart, routeEnd)
+
+  assert.match(route, /where:\s*\{\s*id:\s*existing\.id,\s*status:\s*existing\.status,\s*archived:\s*false\s*\}/s)
+})
+
+test('planned operator visibility requires assigned WorkArea, skill, and account shift', () => {
+  const planned = {
+    ...assyItem,
+    process: 'Welding',
+    planStatus: 'planned',
+    productionDate: new Date('2026-12-21T00:00:00.000Z'),
+  }
+  const context = {
+    now: new Date('2026-12-21T02:00:00.000Z'),
+    effectiveShift: 1 as const,
+    partSkills: [{ line: 'Robot G', type: 'Assy', partNumber: '5312C009' }],
+    workAreas: [{ line: 'Robot G', type: 'Assy', process: 'Welding' }],
+  }
+
+  assert.deepEqual(visibleQueueItems('operator_assy', [planned], [assyArea], context), [planned])
+  assert.deepEqual(visibleQueueItems('operator_assy', [planned], [assyArea], {
+    ...context,
+    workAreas: [{ line: 'Robot G', type: 'Assy', process: 'Painting' }],
+  }), [])
+  assert.deepEqual(visibleQueueItems('operator_assy', [planned], [assyArea], {
+    ...context,
+    workAreas: [],
+  }), [])
+  assert.deepEqual(visibleQueueItems('operator_assy', [planned], [assyArea], {
+    ...context,
+    partSkills: [],
+  }), [])
+  assert.deepEqual(visibleQueueItems('operator_assy', [planned], [assyArea], {
+    ...context,
+    effectiveShift: 2,
+  }), [])
+
+  assert.equal(authorizeQueueMutation('operator_assy', planned, [assyArea], ['priority'], context).ok, true)
+  assert.equal(authorizeQueueMutation('operator_assy', planned, [assyArea], ['priority'], {
+    ...context,
+    workAreas: [],
+  }).ok, false)
+})
+
+test('operator queue ordering passes active schedule access context', () => {
+  const routeStart = productionSource.indexOf("router.put(\n  '/queue/order'")
+  const routeEnd = productionSource.indexOf('\nconst ', routeStart)
+  const route = productionSource.slice(routeStart, routeEnd)
+
+  assert.match(route, /visibleQueueItems\(req\.user!\.role, found, req\.user!\.areas, \{/)
+  assert.match(route, /effectiveShift: req\.user!\.effectiveShift/)
+  assert.match(route, /partSkills: req\.user!\.partSkills/)
+  assert.match(route, /workAreas: req\.user!\.workAreas/)
+})
+
+test('authenticated read and print routes pass persisted WorkAreas separately from skills', () => {
+  assert.match(authSource, /workAreas:\s*buildWorkAreas\(user\)/)
+  assert.match(authSource, /process:\s*workArea\.process/)
+  assert.match(productionSource, /partSkills:\s*req\.user!\.partSkills,\s*workAreas:\s*req\.user!\.workAreas/)
+  assert.match(printingSource, /partSkills:\s*req\.user!\.partSkills,\s*workAreas:\s*req\.user!\.workAreas/)
+})
+
+test('all queues show only current Robot G production date and shift at Jakarta handovers', () => {
+  const planned = (id: string, date: string, targetShift: 1 | 2) => ({
+    ...assyItem,
+    id,
+    targetShift,
+    process: 'Welding',
+    planStatus: 'planned',
+    productionDate: new Date(`${date}T00:00:00.000Z`),
+  })
+  const items = [
+    planned('21-s1', '2026-12-21', 1),
+    planned('21-s2', '2026-12-21', 2),
+    planned('22-s1', '2026-12-22', 1),
+    planned('22-s2', '2026-12-22', 2),
+    planned('20-s1', '2026-12-20', 1),
+  ]
+  const skill = [{ line: 'Robot G', type: 'Assy', partNumber: '5312C009' }]
+  const visible = (now: string, shift: 1 | 2, partSkills = skill) =>
+    visibleQueueItems('operator_assy', items, [assyArea], {
+      effectiveShift: shift,
+      partSkills,
+      workAreas: [{ line: 'Robot G', type: 'Assy', process: 'Welding' }],
+      now: new Date(now),
+    }).map((item) => item.id)
+
+  assert.deepEqual(visible('2026-12-21T03:00:00.000Z', 1), ['21-s1']) // 10:00 WIB
+  assert.deepEqual(visible('2026-12-21T13:29:59.000Z', 1), ['21-s1']) // 20:29:59 WIB
+  assert.deepEqual(visible('2026-12-21T13:30:00.000Z', 2), ['21-s2']) // 20:30 WIB
+  assert.deepEqual(visible('2026-12-21T18:00:00.000Z', 2), ['21-s2']) // 01:00 WIB next day
+  assert.deepEqual(visible('2026-12-22T00:29:59.000Z', 2), ['21-s2']) // 07:29:59 WIB
+  assert.deepEqual(visible('2026-12-22T00:30:00.000Z', 1), ['22-s1']) // 07:30 WIB
+  assert.deepEqual(visible('2026-12-21T03:00:00.000Z', 2), [])
+  assert.deepEqual(visible('2026-12-21T03:00:00.000Z', 1, []), [])
+  const adminQueue = (now: string) =>
+    visibleQueueItems('admin', items, [], { now: new Date(now) }).map((item) => item.id)
+  const leaderQueue = (now: string) =>
+    visibleQueueItems('leader', items, [], { now: new Date(now) }).map((item) => item.id)
+
+  assert.deepEqual(adminQueue('2026-12-21T03:00:00.000Z'), ['21-s1'])
+  assert.deepEqual(adminQueue('2026-12-21T13:29:59.000Z'), ['21-s1'])
+  assert.deepEqual(adminQueue('2026-12-21T13:30:00.000Z'), ['21-s2'])
+  assert.deepEqual(adminQueue('2026-12-21T18:00:00.000Z'), ['21-s2'])
+  assert.deepEqual(adminQueue('2026-12-22T00:29:59.000Z'), ['21-s2'])
+  assert.deepEqual(adminQueue('2026-12-22T00:30:00.000Z'), ['22-s1'])
+  assert.deepEqual(leaderQueue('2026-12-21T13:30:00.000Z'), ['21-s2'])
 })

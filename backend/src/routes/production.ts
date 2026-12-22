@@ -157,6 +157,7 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
     const visible = visibleQueueItems(req.user!.role, items, req.user!.areas, {
       effectiveShift: req.user!.effectiveShift,
       partSkills: req.user!.partSkills,
+      workAreas: req.user!.workAreas,
       now,
     })
     const configResults = await Promise.all(
@@ -259,7 +260,7 @@ router.get(
         item,
         req.user!.areas,
         req.user!.effectiveShift,
-        { partSkills: req.user!.partSkills },
+        { partSkills: req.user!.partSkills, workAreas: req.user!.workAreas },
       )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
@@ -298,10 +299,23 @@ router.patch(
       const authorization = authorizeQueueMutation(req.user!.role, existing, req.user!.areas, fields, {
         effectiveShift: req.user!.effectiveShift,
         partSkills: req.user!.partSkills,
+        workAreas: req.user!.workAreas,
         nextStatus: body.status,
       })
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })
+      }
+      if (body.status !== undefined) {
+        const updated = await prisma.queueItem.updateMany({
+          where: { id: existing.id, status: existing.status, archived: false },
+          data: body,
+        })
+        if (updated.count !== 1) {
+          return res.status(409).json({ message: 'Status antrean berubah. Muat ulang antrean dan coba lagi.' })
+        }
+        const item = await prisma.queueItem.findUnique({ where: { id: existing.id } })
+        if (!item) return res.status(409).json({ message: 'Queue item no longer exists.' })
+        return res.json(item)
       }
       const item = await prisma.queueItem.update({
         where: { id: existing.id },
@@ -329,7 +343,12 @@ router.put(
       if (found.length !== ids.length) {
         return res.status(400).json({ message: 'One or more queue items were not found.' })
       }
-      const visible = visibleQueueItems(req.user!.role, found, req.user!.areas)
+      const visible = visibleQueueItems(req.user!.role, found, req.user!.areas, {
+        effectiveShift: req.user!.effectiveShift,
+        partSkills: req.user!.partSkills,
+        workAreas: req.user!.workAreas,
+        now: new Date(),
+      })
       if (visible.length !== ids.length) {
         return res.status(403).json({ message: 'Kanban di luar area kerja tidak dapat diurutkan.' })
       }

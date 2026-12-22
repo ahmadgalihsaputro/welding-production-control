@@ -21,3 +21,21 @@ test('event refetch does not flash the loading state', () => {
     'quiet refetch must not set loading, or the queue flashes on every scan',
   )
 })
+
+test('operator queue refreshes at Jakarta shift boundaries and on tab return', () => {
+  assert.match(source, /nextJakartaShiftBoundary/)
+  assert.match(source, /visibilitychange/)
+  assert.match(source, /hideActiveScheduledQueueItems/)
+  assert.match(source, /isCurrentQueueRefreshRequest/)
+  assert.match(source, /refreshRequestRef\.current\+\+/)
+  assert.match(source, /refreshQuietly/)
+})
+
+test('provider cleanup invalidates responses from the previous user or mount', () => {
+  const refreshEffectStart = source.indexOf('useEffect(() => {', source.indexOf('const refreshQuietly'))
+  const nextEffectStart = source.indexOf('useEffect(() => {', refreshEffectStart + 1)
+  const cleanupStart = source.indexOf('return () => {', refreshEffectStart)
+  const cleanup = source.slice(cleanupStart, nextEffectStart)
+
+  assert.match(cleanup, /refreshRequestRef\.current\+\+/)
+})

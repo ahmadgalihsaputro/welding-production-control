@@ -94,6 +94,59 @@ export async function createWeeklyPlan(input: WeeklyPlanCreateInput): Promise<We
   return api.post<WeeklyProductionPlan>('/weekly-plan', input)
 }
 
+export interface WeeklyPlanOperationsStatus {
+  operationsEnabled: boolean
+}
+
+export interface WeeklyPlanScheduledCreateResponse {
+  ok: true
+  replayed: boolean
+  plan: WeeklyProductionPlan
+  schedule: WeeklyPlanReleaseResponse
+}
+
+export interface WeeklyPlanScheduledEditResponse {
+  ok: true
+  plan: WeeklyProductionPlan
+  createdQueueItems: number
+  archivedQueueItems: number
+}
+
+export type WeeklyPlanScheduledEditInput = WeeklyPlanUpdateInput & {
+  previewFingerprint: string
+}
+
+export async function getWeeklyPlanOperationsStatus(): Promise<WeeklyPlanOperationsStatus> {
+  return api.get<WeeklyPlanOperationsStatus>('/weekly-plan/operations-status')
+}
+
+export async function createAndScheduleWeeklyPlan(
+  input: WeeklyPlanCreateInput,
+  requestId: string,
+): Promise<WeeklyPlanScheduledCreateResponse> {
+  return api.post<WeeklyPlanScheduledCreateResponse>('/weekly-plan/scheduled', { ...input, requestId })
+}
+
+export async function previewScheduledWeeklyPlanEdit(
+  id: string,
+  input: WeeklyPlanUpdateInput,
+): Promise<WeeklyPlanCalculateResponse> {
+  return api.post<WeeklyPlanCalculateResponse>(
+    `/weekly-plan/${encodeURIComponent(id)}/edit-preview`,
+    input,
+  )
+}
+
+export async function updateScheduledWeeklyPlan(
+  id: string,
+  input: WeeklyPlanScheduledEditInput,
+): Promise<WeeklyPlanScheduledEditResponse> {
+  return api.patch<WeeklyPlanScheduledEditResponse>(
+    `/weekly-plan/${encodeURIComponent(id)}/scheduled`,
+    input,
+  )
+}
+
 export async function updateWeeklyPlan(id: string, input: WeeklyPlanUpdateInput): Promise<WeeklyProductionPlan> {
   return api.patch<WeeklyProductionPlan>(`/weekly-plan/${id}`, input)
 }
@@ -211,6 +264,12 @@ export function describeScheduleError(error: unknown): string {
     }
     if (code === 'WEEKLY_PLAN_SCHEDULE_CONFLICT') {
       return 'Jadwal bentrok dengan pekerjaan PN, tanggal, dan shift yang sudah terbit.'
+    }
+    if (code === 'WEEKLY_PLAN_SCHEDULE_EDIT_CONFLICT') {
+      return 'Jadwal memuat pekerjaan yang sudah dimulai atau diproses cetak. Koreksi jumlah atau tanggal lalu preview ulang.'
+    }
+    if (code === 'WEEKLY_PLAN_EDIT_SCOPE_INVALID') {
+      return 'Hanya jadwal Assy Robot G yang masih aktif yang dapat diedit.'
     }
     if (code === 'STAGE4_NOT_READY') {
       return 'Prasyarat produksi berubah. Hitung ulang dan periksa ringkasan kesiapan.'

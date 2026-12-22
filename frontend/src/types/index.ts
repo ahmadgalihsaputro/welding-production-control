@@ -442,6 +442,7 @@ export type WeeklyPlanStatus = 'draft' | 'approved' | 'cancelled'
 export interface WeeklyPlanDay {
   id: string
   lineId: string
+  active?: boolean
   collectDate: string
   customerCollectQty: number
   plannedKanban: number
@@ -475,6 +476,7 @@ export interface WeeklyPlanDay {
 export interface WeeklyPlanLine {
   id: string
   planId: string
+  active?: boolean
   partNumber: string
   model: string
   line: string

@@ -341,15 +341,54 @@ test('typed readiness details preserve shift values and group each issue once', 
   assert.equal(summary.productionReady, false)
 })
 
-test('draft and preview status distinguish saved Qty Collect from queued work', async () => {
+test('weekly plan schedule status reflects whether scheduling operations are enabled', async () => {
   const view = await import('../src/lib/approvalReleaseView')
   const getStatus = (view as any).getWeeklyPlanScheduleStatus
   assert.equal(typeof getStatus, 'function')
 
-  assert.equal(getStatus({ planStatus: 'draft', hasPreview: false, hasSavedAllocation: false, released: false }).title, 'Draft tersimpan')
-  assert.equal(getStatus({ planStatus: 'draft', hasPreview: true, hasSavedAllocation: false, released: false }).title, 'Hasil hitung belum dikirim ke Antrean Assy')
-  assert.equal(getStatus({ planStatus: 'approved', hasPreview: false, hasSavedAllocation: true, released: false }).title, 'Hasil hitung belum dikirim ke Antrean Assy')
-  assert.equal(getStatus({ planStatus: 'approved', hasPreview: false, hasSavedAllocation: true, released: true }).title, 'Sudah dijadwalkan')
+  assert.equal(getStatus({
+    planStatus: 'draft',
+    hasPreview: false,
+    hasSavedAllocation: false,
+    released: false,
+    operationsEnabled: false,
+  }).title, 'Draft tersimpan')
+
+  const closed = getStatus({
+    planStatus: 'draft',
+    hasPreview: true,
+    hasSavedAllocation: false,
+    released: false,
+    operationsEnabled: false,
+  })
+  assert.equal(closed.title, 'Hasil hitung belum dikirim ke Antrean Assy')
+  assert.match(closed.message, /Penjadwalan belum diaktifkan/)
+
+  assert.equal(getStatus({
+    planStatus: 'draft',
+    hasPreview: true,
+    hasSavedAllocation: false,
+    released: false,
+    operationsEnabled: null,
+  }), null)
+
+  const open = getStatus({
+    planStatus: 'approved',
+    hasPreview: false,
+    hasSavedAllocation: true,
+    released: false,
+    operationsEnabled: true,
+  })
+  assert.equal(open.title, 'Belum dijadwalkan')
+  assert.match(open.message, /Alokasi belum diterbitkan ke Antrean Assy/)
+
+  assert.equal(getStatus({
+    planStatus: 'approved',
+    hasPreview: false,
+    hasSavedAllocation: true,
+    released: true,
+    operationsEnabled: null,
+  }).title, 'Sudah dijadwalkan')
 })
 
 test('warning display filters repeated configuration warnings and translates day warnings', () => {
@@ -397,7 +436,7 @@ test('weekly plan active list excludes cancelled; history filter includes only c
 test('released day rows show Released without changing approved plan status', () => {
   const list = readFileSync(new URL('../src/pages/production/WeeklyPlanListPage.tsx', import.meta.url), 'utf8')
   assert.match(list, /day\.releaseKey \|\| day\.releasedAt/)
-  assert.match(list, /isReleased \? 'Released' : config\.label/)
+  assert.match(list, /isScheduledPilot \? 'Siap \/ Terjadwal' : isReleased \? 'Released' : config\.label/)
   assert.match(list, /plan\.status === 'approved'/)
 })
 

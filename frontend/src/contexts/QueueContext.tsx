@@ -19,6 +19,11 @@ import {
 } from '../lib/productionApi'
 import { openScanStream } from '../lib/scanStream'
 import { canShowScanNotification } from '../lib/scanNotifications'
+import {
+  hideActiveScheduledQueueItems,
+  isCurrentQueueRefreshRequest,
+  nextJakartaShiftBoundary,
+} from '../lib/queueScheduleRefresh'
 import type {
   CompletedBox,
   ProductionRequest,
@@ -92,12 +97,14 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const { t } = usePreferences()
   const [state, setState] = useState<QueueState>(initialState)
   const itemsRef = useRef<QueueItem[]>([])
+  const refreshRequestRef = useRef(0)
 
   useEffect(() => {
     itemsRef.current = state.items
   }, [state.items])
 
   const refresh = useCallback(async () => {
+    const requestId = ++refreshRequestRef.current
     if (!user) {
       setState(initialState)
       return
@@ -105,8 +112,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     setState((current) => ({ ...current, loading: true }))
     try {
       const next = await loadProductionState()
+      if (!isCurrentQueueRefreshRequest(requestId, refreshRequestRef.current)) return
       setState({ ...next, loading: false, error: '' })
     } catch (error) {
+      if (!isCurrentQueueRefreshRequest(requestId, refreshRequestRef.current)) return
       setState((current) => ({
         ...current,
         loading: false,
@@ -118,9 +127,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   // Queue events arrive after the write commits. Reloading keeps ids and order
   // from the backend, so reconnect produces no duplicate rows.
   const refreshQuietly = useCallback(async () => {
+    const requestId = ++refreshRequestRef.current
     if (!user) return
     try {
       const next = await loadProductionState()
+      if (!isCurrentQueueRefreshRequest(requestId, refreshRequestRef.current)) return
       setState({ ...next, loading: false, error: '' })
     } catch {
       // Keep the last good snapshot; the next event or poll retries.
@@ -136,8 +147,44 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
     void refresh()
     const timer = window.setInterval(() => void refresh(), 30_000)
-    return () => window.clearInterval(timer)
-  }, [user, refresh])
+    const isOperator = ['operator_assy', 'operator_sub_assy', 'operator_both'].includes(user.role)
+    let boundaryTimer: number | undefined
+    let boundaryAt: Date | undefined
+    const hideActiveScheduleItems = () => {
+      refreshRequestRef.current++
+      setState((current) => {
+        const items = hideActiveScheduledQueueItems(current.items)
+        itemsRef.current = items
+        return { ...current, items, loading: false }
+      })
+    }
+    const scheduleBoundaryRefresh = () => {
+      if (!isOperator) return
+      window.clearTimeout(boundaryTimer)
+      boundaryAt = nextJakartaShiftBoundary(new Date())
+      boundaryTimer = window.setTimeout(() => {
+        hideActiveScheduleItems()
+        void refreshQuietly()
+        scheduleBoundaryRefresh()
+      }, Math.max(0, boundaryAt.getTime() - Date.now()))
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      if (boundaryAt && Date.now() >= boundaryAt.getTime()) hideActiveScheduleItems()
+      void refreshQuietly()
+      scheduleBoundaryRefresh()
+    }
+    if (isOperator) {
+      scheduleBoundaryRefresh()
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+    return () => {
+      refreshRequestRef.current++
+      window.clearInterval(timer)
+      window.clearTimeout(boundaryTimer)
+      if (isOperator) document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [user, refresh, refreshQuietly])
 
   useEffect(() => {
     const needsProduction = ['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin', 'management']

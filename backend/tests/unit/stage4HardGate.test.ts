@@ -24,11 +24,12 @@ const fixture = {
     return operation(fixture)
   },
   weeklyProductionPlan: {
+    findUnique: async () => null,
     findUniqueOrThrow: async () => ({
       id: 'plan', planNumber: 'WPP-TEST', status: 'draft',
       periodStart: new Date('2026-12-14'), periodEnd: new Date('2026-12-20'),
       lines: populatedPreview ? [{
-        id: 'line', partNumber: 'PART', model: 'MODEL', line: 'Robot G',
+        id: 'line', partNumber: 'PART', model: 'MODEL', line: 'Robot G', active: true,
         customerCollectQty: 20, qtyPerKanban: 10,
         part: {
           line: 'Robot G', type: 'Assy', process: 'Welding', models: [],
@@ -36,7 +37,7 @@ const fixture = {
           packaging: packagingValid ? 10 : null,
         },
         days: [{
-          id: 'day', lineId: 'line', collectDate: new Date('2026-12-14'), customerCollectQty: 20,
+          id: 'day', lineId: 'line', collectDate: new Date('2026-12-14'), customerCollectQty: 20, active: true,
         }],
       }] : [],
     }),
@@ -74,6 +75,7 @@ app.use(express.json())
 app.use('/api/weekly-plan', router)
 let server: ReturnType<typeof app.listen>
 let baseUrl: string
+let weeklyPlanBaseUrl: string
 
 before(async () => {
   server = app.listen(0, '127.0.0.1')
@@ -81,6 +83,7 @@ before(async () => {
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
   baseUrl = `http://127.0.0.1:${address.port}/api/weekly-plan/plan`
+  weeklyPlanBaseUrl = `http://127.0.0.1:${address.port}/api/weekly-plan`
 })
 
 after(async () => {
@@ -99,6 +102,32 @@ function request(path: string, role = 'admin') {
     body: JSON.stringify({ releaseReason: 'Unit test replay', releaseKey: 'same-key' }),
   })
 }
+
+test('one-click scheduled create reports backend gate state without starting a transaction', async () => {
+  const transactionsBefore = fixture.transactions
+  const status = await fetch(`${weeklyPlanBaseUrl}/operations-status`, {
+    headers: { Authorization: `Bearer ${jwt.sign({ sub: 'admin' }, secret)}` },
+  })
+  assert.equal(status.status, 200)
+  assert.deepEqual(await status.json(), { operationsEnabled: false })
+
+  const res = await fetch(`${weeklyPlanBaseUrl}/scheduled`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${jwt.sign({ sub: 'admin' }, secret)}`,
+    },
+    body: JSON.stringify({
+      requestId: 'request-12345678',
+      periodStart: '2026-12-21',
+      periodEnd: '2026-12-24',
+      lines: [{ partNumber: 'PART', customerCollectQty: 100 }],
+    }),
+  })
+  assert.equal(res.status, 423)
+  assert.equal((await res.json()).code, 'STAGE4_OPERATIONS_DISABLED')
+  assert.equal(fixture.transactions, transactionsBefore)
+})
 
 for (const path of [
   '/calculate?persist=1',

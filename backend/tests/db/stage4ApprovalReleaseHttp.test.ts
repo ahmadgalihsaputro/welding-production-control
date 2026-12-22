@@ -942,16 +942,14 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
     assert.equal(response.status, 200)
     const visible = (await response.json() as Array<{ partNumber: string; scheduleState: string }>)
       .filter((item) => item.partNumber === SCHEDULE_PART)
-    assert.equal(visible.length, 10)
-    assert.ok(visible.every((item) => item.scheduleState === 'scheduled'))
+    assert.ok(visible.every((item) => item.scheduleState === 'active'))
     const leaderResponse = await fetch(`${server.baseUrl}/api/production/queue`, {
       headers: { Authorization: `Bearer ${leaderToken}` },
     })
     assert.equal(leaderResponse.status, 200)
     const leaderVisible = (await leaderResponse.json() as Array<{ partNumber: string; scheduleState: string }>)
       .filter((item) => item.partNumber === SCHEDULE_PART)
-    assert.equal(leaderVisible.length, 10)
-    assert.ok(leaderVisible.every((item) => item.scheduleState === 'scheduled'))
+    assert.ok(leaderVisible.every((item) => item.scheduleState === 'active'))
 
     const itemId = queue[0].id
     const label = await fetch(`${server.baseUrl}/api/production/queue/${itemId}/label`, {

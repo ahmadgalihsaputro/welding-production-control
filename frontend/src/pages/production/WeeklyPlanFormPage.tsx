@@ -13,14 +13,22 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, describeApiError } from '../../lib/api'
 import { listParts, listWorkAreas, type ProductionPartRecord, type PartType } from '../../lib/masterApi'
 import {
+  createAndScheduleWeeklyPlan,
   createWeeklyPlan,
+  describeScheduleError,
   getWeeklyPlan,
+  getWeeklyPlanOperationsStatus,
   isWeeklyPlanRevisionConflict,
+  previewScheduledWeeklyPlanEdit,
+  updateScheduledWeeklyPlan,
   updateWeeklyPlan,
+  type WeeklyPlanCalculateResponse,
   type WeeklyPlanCreateInput,
   type WeeklyPlanUpdateInput,
   type WeeklyProductionPlan,
 } from '../../lib/weeklyPlanApi'
+import { canEditWeeklyPlan, isOperationallyReady, isRobotGPilotPlan } from '../../lib/approvalReleaseView'
+import { savedDayRows } from '../../lib/savedPlanView'
 import type { WeeklyPlanDay } from '../../types'
 import {
   collectDatesInPeriod,
@@ -39,7 +47,15 @@ import {
 import { formatNumber, formatDateIndo, parseDateOnly } from '../../lib/utils'
 import { getProductionCalendar, type ProductionCalendarSource } from '../../lib/settingsApi'
 import { togglePageSelection } from '../../lib/weeklyPlanGrid'
-import { loadWeeklyPlanFormSnapshot, weeklyPlanFormReducer, type WeeklyPlanFormLine } from '../../lib/weeklyPlanFormState'
+import {
+  loadWeeklyPlanFormSnapshot,
+  getWeeklyPlanCreateMode,
+  retainWeeklyPlanCreateRequest,
+  weeklyPlanCreateWasRejected,
+  weeklyPlanFormReducer,
+  type WeeklyPlanCreateRequest,
+  type WeeklyPlanFormLine,
+} from '../../lib/weeklyPlanFormState'
 
 const categories: PartType[] = ['Assy']
 
@@ -76,7 +92,16 @@ export function WeeklyPlanFormPage() {
   const [loading, setLoading] = useState(true)
   const [partsReady, setPartsReady] = useState(false)
   const [calendarReady, setCalendarReady] = useState(false)
+  const [operationsEnabled, setOperationsEnabled] = useState<boolean | null>(null)
+  const [operationsStatusError, setOperationsStatusError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [editPreview, setEditPreview] = useState<{
+    key: string
+    result: WeeklyPlanCalculateResponse
+  } | null>(null)
+  const [editPreviewPending, setEditPreviewPending] = useState(false)
+  const [editPreviewError, setEditPreviewError] = useState('')
+  const [previewRetry, setPreviewRetry] = useState(0)
   const [error, setError] = useState('')
   const [revisionConflict, setRevisionConflict] = useState(false)
   const [reloadFailed, setReloadFailed] = useState(false)
@@ -91,11 +116,28 @@ export function WeeklyPlanFormPage() {
   const [loadedSnapshot, setLoadedSnapshot] = useState<Awaited<ReturnType<typeof loadWeeklyPlanFormSnapshot>> | null>(null)
   const periodRollbackRef = useRef<typeof formState.period | null>(null)
   const operationInFlightRef = useRef(false)
+  const createRequestRef = useRef<WeeklyPlanCreateRequest | null>(null)
+  const previewRequestRef = useRef(0)
   const routeIdRef = useRef(id)
   routeIdRef.current = id
   const loadRequestRef = useRef(0)
   const partsRef = useRef(allParts)
   partsRef.current = allParts
+
+  useEffect(() => {
+    let active = true
+    void getWeeklyPlanOperationsStatus()
+      .then((status) => {
+        if (active) setOperationsEnabled(status.operationsEnabled)
+      })
+      .catch(() => {
+        if (active) {
+          setOperationsEnabled(false)
+          setOperationsStatusError('Status penjadwalan tidak tersedia. Simpan dinonaktifkan sampai status server dapat diperiksa.')
+        }
+      })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (isEdit) return
@@ -267,7 +309,8 @@ export function WeeklyPlanFormPage() {
             dispatchForm({ type: 'remove', partNumber })
           },
           loadedSnapshot && loadedSnapshot.id === id
-            ? loadedSnapshot.plan.lines.find((saved) => saved.partNumber === partNumber)?.days.map((day) => ({
+            ? loadedSnapshot.plan.lines.find((saved) => saved.active !== false && saved.partNumber === partNumber)
+              ?.days.filter((day) => day.active !== false).map((day) => ({
                 collectDate: day.collectDate.slice(0, 10),
                 customerCollectQty: day.customerCollectQty,
               })) ?? []
@@ -308,7 +351,145 @@ export function WeeklyPlanFormPage() {
     : null
   const hasMatchingTotals = lines.every((line) =>
     Number(line.weeklyTotalQty) === line.distributedDays.reduce((sum, day) => sum + day.customerCollectQty, 0))
-  const canSave = hasLines && !hasInvalidDates && allWeeklyQtyComplete && hasMatchingTotals && hasPositiveDemand && !saving && !loading && partsReady && calendarReady && !revisionConflict && !reloadFailed && (!isEdit || loadedSnapshot?.id === id)
+  const savedEditRows = useMemo(
+    () => loadedSnapshot ? savedDayRows(loadedSnapshot.plan.lines) : [],
+    [loadedSnapshot],
+  )
+  const scheduledEditReleased = !!loadedSnapshot && loadedSnapshot.plan.lines.some((line) =>
+    line.active !== false && line.days.some((day) =>
+      day.active !== false && (day.releaseKey || day.releasedAt)))
+  const isScheduledEdit = !!loadedSnapshot
+    && loadedSnapshot.plan.status === 'approved'
+    && canEditWeeklyPlan(
+      loadedSnapshot.plan.status,
+      isRobotGPilotPlan(loadedSnapshot.plan),
+      savedEditRows.length > 0,
+      scheduledEditReleased,
+    )
+  const scheduledEditInput = useMemo<WeeklyPlanUpdateInput | null>(() => {
+    if (!isScheduledEdit || !loadedSnapshot || !periodValid || !hasLines ||
+        !allWeeklyQtyComplete || !hasMatchingTotals || !hasPositiveDemand) return null
+    return {
+      planNumber: planNumber.trim() || undefined,
+      periodStart,
+      periodEnd,
+      notes: notes.trim() || null,
+      lines: toDailyPlanLines(lines, collectDates),
+      revision: loadedSnapshot.plan.revision,
+    }
+  }, [
+    isScheduledEdit,
+    loadedSnapshot,
+    periodValid,
+    hasLines,
+    allWeeklyQtyComplete,
+    hasMatchingTotals,
+    hasPositiveDemand,
+    planNumber,
+    periodStart,
+    periodEnd,
+    notes,
+    lines,
+    collectDates,
+  ])
+  const savedScheduledEditInput = useMemo<WeeklyPlanUpdateInput | null>(() => {
+    if (!isScheduledEdit || !loadedSnapshot) return null
+    return {
+      planNumber: loadedSnapshot.plan.planNumber,
+      periodStart: loadedSnapshot.form.period.start,
+      periodEnd: loadedSnapshot.form.period.end,
+      notes: loadedSnapshot.plan.notes,
+      lines: toDailyPlanLines(loadedSnapshot.form.lines, loadedSnapshot.form.period.collectDates),
+      revision: loadedSnapshot.plan.revision,
+    }
+  }, [isScheduledEdit, loadedSnapshot])
+  const inputSignature = (input: WeeklyPlanUpdateInput | null) => input
+    ? JSON.stringify({
+        planNumber: input.planNumber,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        notes: input.notes,
+        lines: input.lines,
+      })
+    : ''
+  const hasScheduledEditChanges = isScheduledEdit && inputSignature(scheduledEditInput) !== inputSignature(savedScheduledEditInput)
+  const scheduledEditPreviewKey = scheduledEditInput ? JSON.stringify(scheduledEditInput) : ''
+  const currentEditPreview = editPreview?.key === scheduledEditPreviewKey ? editPreview.result : null
+
+  useEffect(() => {
+    const request = ++previewRequestRef.current
+    if (!id || !isScheduledEdit || operationsEnabled !== true ||
+        !hasScheduledEditChanges || !scheduledEditInput) {
+      setEditPreview(null)
+      setEditPreviewPending(false)
+      setEditPreviewError('')
+      return
+    }
+
+    setEditPreview(null)
+    setEditPreviewError('')
+    setEditPreviewPending(true)
+    const timer = window.setTimeout(() => {
+      void previewScheduledWeeklyPlanEdit(id, scheduledEditInput)
+        .then((result) => {
+          if (request === previewRequestRef.current) {
+            setEditPreview({ key: scheduledEditPreviewKey, result })
+          }
+        })
+        .catch((previewError) => {
+          if (request === previewRequestRef.current) {
+            setEditPreviewError(describeApiError(previewError, 'Gagal menghitung preview perubahan jadwal.'))
+          }
+        })
+        .finally(() => {
+          if (request === previewRequestRef.current) setEditPreviewPending(false)
+        })
+    }, 250)
+    return () => {
+      window.clearTimeout(timer)
+      if (request === previewRequestRef.current) previewRequestRef.current++
+    }
+  }, [
+    id,
+    isScheduledEdit,
+    operationsEnabled,
+    hasScheduledEditChanges,
+    scheduledEditInput,
+    scheduledEditPreviewKey,
+    previewRetry,
+  ])
+
+  const currentInputIsPilot = !isEdit && lines.length > 0 &&
+    lines.every((line) => line.productionLine === 'Robot G' && line.part?.type === 'Assy')
+  const createMode = getWeeklyPlanCreateMode(createRequestRef.current, currentInputIsPilot, operationsEnabled)
+  const shouldScheduleCreate = !isEdit && createMode === 'scheduled'
+  const canRetryPendingCreate = createRequestRef.current !== null && createMode === 'scheduled'
+  const canSave = createMode === 'blocked'
+    ? false
+    : canRetryPendingCreate
+      ? !saving && !loading && !revisionConflict && !reloadFailed
+      : hasLines
+        && !hasInvalidDates
+        && allWeeklyQtyComplete
+        && hasMatchingTotals
+        && hasPositiveDemand
+        && !saving
+        && !loading
+        && partsReady
+        && calendarReady
+        && operationsEnabled !== null
+        && !operationsStatusError
+        && !revisionConflict
+        && !reloadFailed
+        && (!isEdit || loadedSnapshot?.id === id)
+        && (!isScheduledEdit || (
+          operationsEnabled === true
+          && hasScheduledEditChanges
+          && currentEditPreview !== null
+          && isOperationallyReady(currentEditPreview)
+          && !editPreviewPending
+          && !editPreviewError
+        ))
 
   const handleSave = () => runOnce(operationInFlightRef, async () => {
     if (!isAdmin) {
@@ -317,6 +498,18 @@ export function WeeklyPlanFormPage() {
     }
     if (revisionConflict) {
       setError('Data telah diubah oleh pengguna lain. Muat ulang data terbaru sebelum menyimpan.')
+      return
+    }
+    if (isScheduledEdit && operationsEnabled !== true) {
+      setError('Penjadwalan belum diaktifkan. Perubahan jadwal tersimpan belum dapat disimpan.')
+      return
+    }
+    if (isScheduledEdit && (!currentEditPreview || editPreviewPending)) {
+      setError('Tunggu preview terbaru selesai sebelum menyimpan perubahan jadwal.')
+      return
+    }
+    if (isScheduledEdit && !isOperationallyReady(currentEditPreview)) {
+      setError(`Preview belum siap disimpan: ${currentEditPreview?.readinessBlockers?.join(', ') || 'prasyarat produksi belum terpenuhi.'}`)
       return
     }
     if (!canSave) {
@@ -337,7 +530,7 @@ export function WeeklyPlanFormPage() {
         lines: toDailyPlanLines(lines, collectDates),
       }
       const saved = await runSaveAfterQtyLossConfirmation(
-        removedCollectQty,
+        createRequestRef.current ? [] : removedCollectQty,
         (message) => confirm({
           title: 'Konfirmasi kehilangan Qty Collect',
           message: `Kuantitas berikut berada di luar periode baru dan akan dihapus dari rencana:\n${message}`,
@@ -350,11 +543,35 @@ export function WeeklyPlanFormPage() {
           if (isEdit && id) {
             if (!loadedSnapshot || loadedSnapshot.id !== id) throw new Error('Rencana belum dimuat. Muat ulang data terbaru.')
             const updateInput: WeeklyPlanUpdateInput = { ...input, revision: loadedSnapshot.plan.revision }
-            result = await updateWeeklyPlan(id, updateInput)
-            setNotice(`Rencana ${result.planNumber} berhasil diperbarui (rev ${result.revision}).`)
+            if (isScheduledEdit) {
+              const previewResult = currentEditPreview
+              if (!previewResult || !isOperationallyReady(previewResult) || editPreviewPending) {
+                throw new Error('Preview terbaru belum siap disimpan.')
+              }
+              result = (await updateScheduledWeeklyPlan(id, {
+                ...updateInput,
+                previewFingerprint: previewResult.previewFingerprint,
+              })).plan
+              setNotice(`Jadwal ${result.planNumber} berhasil diperbarui (rev ${result.revision}).`)
+            } else {
+              result = await updateWeeklyPlan(id, updateInput)
+              setNotice(`Rencana ${result.planNumber} berhasil diperbarui (rev ${result.revision}).`)
+            }
           } else {
-            result = await createWeeklyPlan(input)
-            setNotice(`Rencana ${result.planNumber} berhasil dibuat.`)
+            if (shouldScheduleCreate) {
+              const request = retainWeeklyPlanCreateRequest(
+                createRequestRef.current,
+                input,
+                newOperationKey,
+              )
+              createRequestRef.current = request
+              result = (await createAndScheduleWeeklyPlan(request.input, request.requestId)).plan
+              createRequestRef.current = null
+              setNotice(`Rencana ${result.planNumber} siap / terjadwal.`)
+            } else {
+              result = await createWeeklyPlan(input)
+              setNotice(`Rencana ${result.planNumber} berhasil dibuat.`)
+            }
           }
           periodRollbackRef.current = null
           navigate(`/production/weekly-plan/${result.id}`)
@@ -370,11 +587,36 @@ export function WeeklyPlanFormPage() {
         periodRollbackRef.current = null
       }
     } catch (saveError) {
+      if (saveError instanceof ApiError && saveError.status === 423 &&
+          saveError.details && typeof saveError.details === 'object' &&
+          Reflect.get(saveError.details, 'code') === 'STAGE4_OPERATIONS_DISABLED') {
+        setOperationsEnabled(false)
+      }
+      if (!isEdit && weeklyPlanCreateWasRejected(saveError)) {
+        createRequestRef.current = null
+      }
       if (isWeeklyPlanRevisionConflict(saveError)) {
         setRevisionConflict(true)
         setError('Data Weekly Plan telah diubah oleh pengguna lain. Muat ulang data terbaru sebelum melanjutkan; perubahan lokal tidak dikirim ulang.')
+      } else if (isScheduledEdit && saveError instanceof ApiError && saveError.status === 409) {
+        setError(describeScheduleError(saveError))
+        if (saveError.details && typeof saveError.details === 'object' &&
+            Reflect.get(saveError.details, 'code') === 'WEEKLY_PLAN_PREVIEW_STALE') {
+          setPreviewRetry((current) => current + 1)
+        }
+      } else if (!isEdit && createRequestRef.current &&
+          !(saveError instanceof ApiError && saveError.details && typeof saveError.details === 'object' &&
+            Reflect.get(saveError.details, 'code') === 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT')) {
+        setError(`${describeApiError(saveError, 'Gagal membuat rencana.')} Status pembuatan belum pasti. Pengiriman ulang memakai data awal; jangan buat rencana baru sebagai draft.`)
       } else if (saveError instanceof ApiError && saveError.status === 409) {
-        setError('Nomor rencana sudah ada. Isi nomor custom atau kosongkan untuk generate otomatis.')
+        const code = saveError.details && typeof saveError.details === 'object'
+          ? Reflect.get(saveError.details, 'code')
+          : undefined
+        setError(code === 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT'
+          ? 'Permintaan buat sudah dipakai untuk input berbeda. Muat ulang form sebelum mencoba lagi.'
+          : code === 'WEEKLY_PLAN_NUMBER_CONFLICT'
+            ? 'Nomor rencana sudah ada. Isi nomor custom atau kosongkan untuk generate otomatis.'
+            : describeApiError(saveError))
       } else {
         setError(describeApiError(saveError, 'Gagal menyimpan rencana.'))
       }
@@ -482,6 +724,86 @@ export function WeeklyPlanFormPage() {
         </Callout>
       )}
       {notice && <Callout tone="success" title="Berhasil">{notice}</Callout>}
+      {operationsEnabled === null && (
+        <Callout tone="info" role="status" title="Memeriksa status penjadwalan">
+          Tombol simpan aktif setelah status server tersedia.
+        </Callout>
+      )}
+      {operationsStatusError && <Callout tone="warning" title="Status penjadwalan tidak tersedia">{operationsStatusError}</Callout>}
+      {operationsEnabled === false && !operationsStatusError && createRequestRef.current && (
+        <Callout tone="warning" role="alert" title="Pembuatan masih belum pasti">
+          Penjadwalan belum aktif. Jangan simpan ulang sebagai draft; hasil permintaan awal belum diketahui.
+        </Callout>
+      )}
+      {operationsEnabled === false && !operationsStatusError && !createRequestRef.current && !isScheduledEdit && (
+        currentInputIsPilot
+          ? (
+            <Callout tone="warning" role="status" title="Penjadwalan Robot G belum aktif">
+              Penjadwalan belum aktif. Rencana Robot G Assy tidak dapat dibuat sebagai draft.
+              Isian form tetap tersedia.
+            </Callout>
+          )
+          : (
+            <Callout tone="info" role="status" title="Mode draft">
+              Penjadwalan belum diaktifkan. Rencana baru akan tersimpan sebagai draft.
+            </Callout>
+          )
+      )}
+      {isScheduledEdit && (
+        <>
+          <Callout tone="info" role="status" title="Alokasi tersimpan">
+            Snapshot saat form dibuka. {savedEditRows.length} baris alokasi,{' '}
+            {formatNumber(savedEditRows.reduce((sum, row) => sum + (row.plannedQtyPcs ?? 0), 0))} pcs.
+            <div className="cell-stack" style={{ marginTop: 8 }}>
+              {savedEditRows.map((row) => (
+                <span className="cell-sub" key={row.key}>
+                  {formatDateIndo(row.productionDate ?? row.collectDate)} · {row.partNumber}: Shift 1{' '}
+                  {formatNumber(row.s1UnitCount ?? 0)} Kanban / {formatNumber(row.s1Pcs ?? 0)} pcs; Shift 2{' '}
+                  {formatNumber(row.s2UnitCount ?? 0)} Kanban / {formatNumber(row.s2Pcs ?? 0)} pcs
+                </span>
+              ))}
+            </div>
+          </Callout>
+          {operationsEnabled !== true ? (
+            <Callout tone="warning" role="status" title="Jadwal belum dapat diedit">
+              Penjadwalan belum diaktifkan oleh server. Snapshot tersimpan tetap tidak berubah.
+            </Callout>
+          ) : hasScheduledEditChanges ? (
+            <Callout
+              tone={editPreviewError || (currentEditPreview && !isOperationallyReady(currentEditPreview)) ? 'danger' : currentEditPreview ? 'success' : 'info'}
+              role={editPreviewError || (currentEditPreview && !isOperationallyReady(currentEditPreview)) ? 'alert' : 'status'}
+              title={currentEditPreview
+                ? isOperationallyReady(currentEditPreview) ? 'Preview perubahan — belum disimpan' : 'Preview belum siap disimpan'
+                : 'Menghitung preview perubahan'}
+            >
+              {editPreviewError || (currentEditPreview && !isOperationallyReady(currentEditPreview)
+                ? `Prasyarat belum terpenuhi: ${currentEditPreview.readinessBlockers?.join(', ') || 'periksa kesiapan produksi.'}`
+                : editPreviewPending
+                ? 'Menunggu kalkulasi untuk input terbaru.'
+                : currentEditPreview
+                  ? `${currentEditPreview.dailyAllocations.length} tanggal produksi, ${formatNumber(
+                      currentEditPreview.dailyAllocations.reduce(
+                        (sum, day) => sum + day.lines.reduce((daySum, line) => daySum + line.plannedQtyPcs, 0),
+                        0,
+                      ),
+                    )} pcs teralokasi.`
+                  : 'Lengkapi input agar preview terbaru tersedia.')}
+              {currentEditPreview && (
+                <div className="cell-stack" style={{ marginTop: 8 }}>
+                  {currentEditPreview.dailyAllocations.map((day) => (
+                    <span className="cell-sub" key={`${day.collectDate}:${day.productionDate}`}>
+                      {formatDateIndo(day.productionDate)}: Shift 1{' '}
+                      {formatNumber(day.lines.reduce((sum, line) => sum + line.s1Pcs, 0))} pcs; Shift 2{' '}
+                      {formatNumber(day.lines.reduce((sum, line) => sum + line.s2Pcs, 0))} pcs; belum teralokasi{' '}
+                      {formatNumber(day.lines.reduce((sum, line) => sum + line.backlogPcs, 0))} pcs.
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Callout>
+          ) : null}
+        </>
+      )}
 
       {hasMissingMasterData && (
         <Callout tone="warning" title="Cycle Time belum lengkap">
@@ -502,9 +824,12 @@ export function WeeklyPlanFormPage() {
               onChange={(e) => setPlanNumber(e.target.value.toUpperCase())}
               placeholder="Kosongkan untuk auto-generate (WPP-YYMMDD-XXXX)"
               maxLength={60}
+              readOnly={isEdit}
               disabled={saving}
             />
-            <span className="form-hint">Format: WPP-YYMMDD-XXXX. Otomatis jika kosong.</span>
+            <span className="form-hint">
+              {isEdit ? 'Nomor tersimpan tidak dapat diubah.' : 'Format: WPP-YYMMDD-XXXX. Otomatis jika kosong.'}
+            </span>
           </div>
           <div className="form-field">
             <label htmlFor="periodStart" className="form-label">Periode Mulai <span className="required">*</span></label>

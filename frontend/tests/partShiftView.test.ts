@@ -368,6 +368,20 @@ test('keeps five planned dates when no preview or saved allocation exists', () =
   assert.deepEqual(view.groupsByShift[2]['2026-12-14'], [])
 })
 
+test('released shift dates exclude inactive historical lines and days', () => {
+  const activeLine = weeklyLine('RG-A', 'Robot G', [], {
+    days: [
+      savedDay('active-day', 'line-RG-A', '2026-12-14', { active: true }),
+      savedDay('inactive-day', 'line-RG-A', '2026-12-15', { active: false }),
+    ],
+  })
+  const inactiveLine = weeklyLine('RG-B', 'Robot G', ['2026-12-16'], { active: false })
+
+  const view = buildWeeklyShiftView([activeLine, inactiveLine], null)
+
+  assert.deepEqual(view.dates, ['2026-12-14'])
+})
+
 test('uses snapshot units once per saved record and never repeats daily minutes per PN', () => {
   const first = savedDay('rg-a-1', 'line-RG-A', '2026-12-14', {
     customerCollectQty: 78,

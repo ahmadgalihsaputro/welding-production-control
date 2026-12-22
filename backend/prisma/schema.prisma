@@ -266,6 +266,8 @@ model WeeklyProductionPlan {
   approvalReason     String?
   approvedOverload   Boolean?
   scheduleRequestFingerprint String?
+  createRequestId    String?   @unique
+  createRequestFingerprint String?
   previousRevisionId String?   @unique
   previousRevision   WeeklyProductionPlan? @relation("PlanRevision", fields: [previousRevisionId], references: [id], onDelete: Restrict)
   nextRevision       WeeklyProductionPlan? @relation("PlanRevision")
@@ -320,6 +322,7 @@ model WeeklyProductionPlanLine {
   cycleTimeUnit          String  @default("seconds_per_piece")
   masterDataStatus       String
   masterDataIssues       Json?
+  active                 Boolean @default(true)
   /// Stage 4 production figures. Null in Stage 3.
   availableStockPcs      Int?
   safetyStockPcs         Int?
@@ -344,6 +347,7 @@ model WeeklyProductionPlanDay {
   plannedKanban            Int
   partialPcs               Int      @default(0)
   cumulativeQty            Int
+  active                   Boolean @default(true)
   /// Stage 4 production allocation. Null in Stage 3.
   productionDate           DateTime? @db.Date
   targetShift              Int?

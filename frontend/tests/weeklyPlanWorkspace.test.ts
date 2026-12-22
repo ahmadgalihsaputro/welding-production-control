@@ -155,6 +155,28 @@ test('form uses weekly total input per PN with auto distribution preview', () =>
   assert.doesNotMatch(form, /Kanban\/hari|half-up|Final kalkulasi pakai rasio shift/)
 })
 
+test('plan number is read-only when editing an existing plan', () => {
+  assert.match(form, /id="planNumber"[\s\S]*readOnly=\{isEdit\}/)
+})
+
+test('unavailable scheduling gate blocks create instead of falling back to draft', () => {
+  const canSave = form.slice(form.indexOf('const canSave'), form.indexOf('const handleSave'))
+  assert.match(canSave, /!operationsStatusError/)
+  assert.match(form, /Status penjadwalan tidak tersedia\. Simpan dinonaktifkan/)
+})
+
+test('gate-enabled non-pilot and mixed plans remain saveable as drafts', () => {
+  const canSave = form.slice(form.indexOf('const canSave'), form.indexOf('const handleSave'))
+  const availableParts = form.slice(form.indexOf('const availableParts'), form.indexOf('const processes'))
+  assert.doesNotMatch(availableParts, /operationsEnabled/)
+  assert.doesNotMatch(canSave, /lines\.every\(\(line\) => line\.productionLine === 'Robot G'\)/)
+  assert.match(form, /const currentInputIsPilot = !isEdit && lines\.length > 0 &&\s+lines\.every\(\(line\) => line\.productionLine === 'Robot G' && line\.part\?\.type === 'Assy'\)/)
+  assert.match(form, /getWeeklyPlanCreateMode\(createRequestRef\.current, currentInputIsPilot, operationsEnabled\)/)
+  assert.match(form, /const shouldScheduleCreate = !isEdit && createMode === 'scheduled'/)
+  assert.match(form, /if \(shouldScheduleCreate\)/)
+  assert.match(form, /result = await createWeeklyPlan\(input\)/)
+})
+
 test('preview keeps full boxes and scopes responsive result cards', () => {
   const styles = readFileSync(new URL('../src/styles/pages.css', import.meta.url), 'utf8')
   assert.doesNotMatch(detail, /Izinkan partial box|allowPartialBoxes/)
@@ -185,7 +207,7 @@ test('detail uses WPP identity, collect, shift allocation, and history tabs', ()
 })
 
 test('shift allocation replaces old panels and shows backlog only when positive', () => {
-  assert.ok(detail.includes('buildWeeklyShiftView(plan.lines, result)'))
+  assert.ok(detail.includes('buildWeeklyShiftView(activePlanLines, released ? null : result)'))
   assert.ok(!/activeTab === '(harian|backlog)'/.test(detail))
   assert.ok(!/Ringkasan Mingguan|Per Line \(Agregat Mingguan\)/.test(detail))
   assert.ok(/totals\.backlogPcs > 0 && \([\s\S]*label="Backlog \(pcs\)"/.test(detail))
@@ -211,4 +233,36 @@ test('readiness and system-gate callouts announce status politely', () => {
   assert.doesNotMatch(detail, /Operasi Stage 4 masih terkunci/)
   assert.match(callout, /role\?: 'status' \| 'alert'/)
   assert.match(callout, /role=\{role \?\? \(tone === 'danger' \? 'alert' : undefined\)\}/)
+})
+
+test('scheduled pilot edits stay gated and appear as ready in plan views', async () => {
+  const { canEditWeeklyPlan } = await import('../src/lib/approvalReleaseView')
+  assert.equal(typeof canEditWeeklyPlan, 'function')
+  if (!canEditWeeklyPlan) return
+  assert.equal(canEditWeeklyPlan('draft', true, false, false), true)
+  assert.equal(canEditWeeklyPlan('approved', true, true, true), true)
+  assert.equal(canEditWeeklyPlan('approved', true, true, false), false)
+  assert.equal(canEditWeeklyPlan('approved', true, false, true), false)
+  assert.equal(canEditWeeklyPlan('approved', false, true, true), false)
+  assert.match(list, /getWeeklyPlanOperationsStatus/)
+  assert.match(detail, /getWeeklyPlanOperationsStatus/)
+  assert.match(detail, /Siap \/ Terjadwal/)
+  assert.match(detail, /Edit Jadwal/)
+})
+
+test('released pilot summary shows saved shift allocation and backlog instead of preview prompt', () => {
+  const summaryStart = detail.indexOf("{visibleTab === 'ringkasan'")
+  const shiftTabStart = detail.indexOf("{visibleTab === 'part'", summaryStart)
+  const summary = detail.slice(summaryStart, shiftTabStart)
+
+  assert.match(summary, /!result && !released/)
+  assert.match(summary, /released && hasSavedAllocation && plan/)
+  assert.match(summary, /buildWeeklyShiftView\(activePlanLines, null\)/)
+  assert.match(summary, /WeeklyPlanShiftCards/)
+  assert.match(summary, /savedTotals\.plannedPcs/)
+  assert.match(summary, /savedTotals\.backlogPcs/)
+  assert.doesNotMatch(summary, /!result && released && hasSavedAllocation/)
+  assert.match(detail, /const stage4OperationsEnabled = !released &&/)
+  assert.match(detail, /buildWeeklyShiftView\(activePlanLines, null\)/)
+  assert.match(detail, /buildWeeklyShiftView\(activePlanLines, released \? null : result\)/)
 })

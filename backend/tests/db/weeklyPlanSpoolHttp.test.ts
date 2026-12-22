@@ -268,8 +268,8 @@ test('scheduled Robot G print and stock-only collect replay reconcile once', asy
   assert.equal(adminQueue.status, 200)
   assert.equal(leaderQueue.status, 200)
   assert.equal(noSkillQueue.status, 200)
-  assert.equal(adminQueue.data.find((entry: { id: string }) => entry.id === item.id)?.scheduleState, 'scheduled')
-  assert.equal(leaderQueue.data.find((entry: { id: string }) => entry.id === item.id)?.scheduleState, 'scheduled')
+  assert.equal(adminQueue.data.some((entry: { id: string }) => entry.id === item.id), false)
+  assert.equal(leaderQueue.data.some((entry: { id: string }) => entry.id === item.id), false)
   assert.equal(noSkillQueue.data.some((entry: { id: string }) => entry.id === item.id), false)
 
   const deniedLabel = await request(`/api/production/queue/${item.id}/label`, 'GET', undefined, adminToken)

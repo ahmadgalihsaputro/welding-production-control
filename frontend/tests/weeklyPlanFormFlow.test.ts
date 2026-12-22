@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { weeklyPlanFormReducer, type WeeklyPlanFormLine, type WeeklyPlanFormState } from '../src/lib/weeklyPlanFormState'
+import * as weeklyPlanFormState from '../src/lib/weeklyPlanFormState'
+import { ApiError } from '../src/lib/api'
+import { isOperationallyReady } from '../src/lib/approvalReleaseView'
 import {
   runSaveAfterQtyLossConfirmation,
   hasWeeklyQuantityChanged,
@@ -295,6 +298,43 @@ test('failed calendar load cannot publish a new revision with previous form data
   assert.equal(published, null)
 })
 
+test('reload excludes inactive PNs and dates but keeps legacy rows without active flags', async () => {
+  const { loadWeeklyPlanFormSnapshot } = await import('../src/lib/weeklyPlanFormState')
+  const loaded = {
+    id: 'plan-1',
+    planNumber: 'WPP-1',
+    revision: 2,
+    periodStart: '2026-12-14',
+    periodEnd: '2026-12-16',
+    lines: [
+      {
+        partNumber: 'PN-1', line: 'Robot G', qtyPerKanban: 10, customerCollectQty: 172,
+        masterDataStatus: 'OK', days: [
+          { collectDate: '2026-12-14', customerCollectQty: 100, active: true },
+          { collectDate: '2026-12-15', customerCollectQty: 72, active: false },
+        ],
+      },
+      {
+        partNumber: 'PN-2', line: 'Robot G', qtyPerKanban: 10, customerCollectQty: 500,
+        masterDataStatus: 'OK', active: false,
+        days: [{ collectDate: '2026-12-16', customerCollectQty: 500 }],
+      },
+    ],
+  }
+
+  const snapshot = await loadWeeklyPlanFormSnapshot(
+    'plan-1',
+    async () => loaded as never,
+    async () => ({ workingDays: [] } as never),
+    [],
+  )
+
+  assert.deepEqual(snapshot.form.period.collectDates, ['2026-12-14'])
+  assert.deepEqual(snapshot.form.lines.map((line) => line.partNumber), ['PN-1'])
+  assert.equal(snapshot.form.lines[0].weeklyTotalQty, '100')
+  assert.deepEqual(snapshot.form.lines[0].distributedDays.map((day) => day.customerCollectQty), [100])
+})
+
 test('cancelled period reduction keeps confirmed PN deletion and later edits', async () => {
   const { reconcileWeeklyPlanLines, runRemoveLineAfterQtyLossConfirmation } = await import('../src/lib/weeklyPlanLib')
   const second = { ...initialLine, partNumber: 'PN-2', weeklyTotalQty: '50' }
@@ -421,4 +461,188 @@ test('blank, explicit zero and explicit quantity edits retain current form behav
   })
   assert.equal(zero.lines[0].weeklyTotalQty, '0')
   assert.deepEqual(zero.lines[0].distributedDays.map((day) => day.customerCollectQty), [0, 0])
+})
+
+test('scheduled create and edit APIs use idempotent and preview contracts', async () => {
+  const originalFetch = globalThis.fetch
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const requests: Array<{ url: string; method: string; body?: unknown }> = []
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => null, removeItem: () => undefined, setItem: () => undefined },
+  })
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    requests.push({
+      url,
+      method: init?.method ?? 'GET',
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    })
+    const responseBody = url.endsWith('/edit-preview')
+      ? { operationalReady: false, readinessBlockers: ['NO_RELEASABLE_UNITS'] }
+      : { operationsEnabled: true }
+    return new Response(JSON.stringify(responseBody), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+  try {
+    const api = await import('../src/lib/weeklyPlanApi')
+    assert.equal(typeof api.getWeeklyPlanOperationsStatus, 'function')
+    assert.equal(typeof api.createAndScheduleWeeklyPlan, 'function')
+    assert.equal(typeof api.previewScheduledWeeklyPlanEdit, 'function')
+    assert.equal(typeof api.updateScheduledWeeklyPlan, 'function')
+    if (!api.getWeeklyPlanOperationsStatus || !api.createAndScheduleWeeklyPlan ||
+        !api.previewScheduledWeeklyPlanEdit || !api.updateScheduledWeeklyPlan) return
+
+    await api.getWeeklyPlanOperationsStatus()
+    await api.createAndScheduleWeeklyPlan({
+      periodStart: '2026-12-21',
+      periodEnd: '2026-12-24',
+      lines: [{ partNumber: 'PN-1', customerCollectQty: 100 }],
+    }, 'request-123')
+    const preview = await api.previewScheduledWeeklyPlanEdit('plan 1', {
+      revision: 2,
+      periodStart: '2026-12-21',
+      periodEnd: '2026-12-24',
+      lines: [{ partNumber: 'PN-1', customerCollectQty: 120 }],
+    })
+    assert.equal(preview.operationalReady, false)
+    assert.deepEqual(preview.readinessBlockers, ['NO_RELEASABLE_UNITS'])
+    await api.updateScheduledWeeklyPlan('plan 1', {
+      revision: 2,
+      previewFingerprint: 'a'.repeat(64),
+      periodStart: '2026-12-21',
+      periodEnd: '2026-12-24',
+      lines: [{ partNumber: 'PN-1', customerCollectQty: 120 }],
+    })
+
+    assert.deepEqual(requests.map(({ url, method }) => [url, method]), [
+      ['/api/weekly-plan/operations-status', 'GET'],
+      ['/api/weekly-plan/scheduled', 'POST'],
+      ['/api/weekly-plan/plan%201/edit-preview', 'POST'],
+      ['/api/weekly-plan/plan%201/scheduled', 'PATCH'],
+    ])
+    assert.equal((requests[1].body as { requestId: string }).requestId, 'request-123')
+    assert.equal((requests[3].body as { previewFingerprint: string }).previewFingerprint, 'a'.repeat(64))
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalStorage === undefined) delete (globalThis as { localStorage?: unknown }).localStorage
+    else Object.defineProperty(globalThis, 'localStorage', originalStorage)
+  }
+})
+
+test('ambiguous create retries retain original payload and request ID', () => {
+  const retainRequest = Reflect.get(weeklyPlanFormState, 'retainWeeklyPlanCreateRequest') as (
+    current: { requestId: string; input: typeof input } | null,
+    input: typeof input,
+    createRequestId: () => string,
+  ) => { requestId: string; input: typeof input }
+  const wasRejected = Reflect.get(weeklyPlanFormState, 'weeklyPlanCreateWasRejected') as (
+    error: unknown,
+    hasPriorUncertainRequest?: boolean,
+  ) => boolean
+  const input = {
+    periodStart: '2026-12-21',
+    periodEnd: '2026-12-24',
+    lines: [{ partNumber: 'PN-1', customerCollectQty: 100 }],
+  }
+
+  assert.equal(typeof retainRequest, 'function')
+  assert.equal(typeof wasRejected, 'function')
+  const pending = retainRequest(null, input, () => 'request-original')
+  const retry = retainRequest(pending, { ...input, lines: [{ partNumber: 'PN-1', customerCollectQty: 120 }] }, () => 'request-new')
+  assert.equal(retry.requestId, 'request-original')
+  assert.strictEqual(retry.input, input)
+  assert.equal(wasRejected(new ApiError('unknown network result', 0)), false)
+  assert.equal(wasRejected(new ApiError('plan number conflict', 409, { code: 'WEEKLY_PLAN_NUMBER_CONFLICT' })), true)
+  assert.equal(wasRejected(new ApiError('readiness blocked', 409, { code: 'STAGE4_NOT_READY' })), true)
+  assert.equal(wasRejected(new ApiError('invalid input', 400)), true)
+  assert.equal(wasRejected(new ApiError('gate closed', 423, { code: 'STAGE4_OPERATIONS_DISABLED' })), true)
+  assert.equal(wasRejected(new ApiError('ambiguous server result', 500)), false)
+  assert.equal(wasRejected(new ApiError('different payload already used', 409, {
+    code: 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT',
+  })), false)
+})
+
+test('uncertain scheduled create cannot fall back to draft after changing parts', () => {
+  const retainRequest = Reflect.get(weeklyPlanFormState, 'retainWeeklyPlanCreateRequest') as (
+    current: { requestId: string; input: typeof originalInput } | null,
+    input: typeof originalInput,
+    createRequestId: () => string,
+  ) => { requestId: string; input: typeof originalInput }
+  const getCreateMode = Reflect.get(weeklyPlanFormState, 'getWeeklyPlanCreateMode') as (
+    pending: { requestId: string; input: typeof originalInput } | null,
+    currentInputIsPilot: boolean,
+    operationsEnabled: boolean | null,
+  ) => 'scheduled' | 'draft' | 'blocked'
+  const originalInput = {
+    periodStart: '2026-12-21',
+    periodEnd: '2026-12-24',
+    lines: [{ partNumber: 'ROBOT-G-1', customerCollectQty: 100 }],
+  }
+  const changedInput = {
+    ...originalInput,
+    lines: [
+      ...originalInput.lines,
+      { partNumber: 'NON-PILOT-1', customerCollectQty: 50 },
+    ],
+  }
+
+  assert.equal(typeof getCreateMode, 'function')
+  const pending = retainRequest(null, originalInput, () => 'request-original')
+  const retry = retainRequest(pending, changedInput, () => 'request-new')
+  assert.equal(getCreateMode(pending, false, true), 'scheduled')
+  assert.equal(getCreateMode(pending, false, false), 'scheduled')
+  assert.equal(getCreateMode(pending, false, null), 'scheduled')
+  assert.equal(getCreateMode(null, false, true), 'draft')
+  assert.equal(getCreateMode(null, true, false), 'blocked')
+  assert.equal(getCreateMode(null, true, null), 'blocked')
+  assert.equal(getCreateMode(null, false, false), 'draft')
+  assert.equal(retry.requestId, 'request-original')
+  assert.strictEqual(retry.input, originalInput)
+  assert.match(formSource, /createMode === 'blocked'\s+\?\s+false/)
+  assert.match(formSource, /getWeeklyPlanCreateMode\(createRequestRef\.current, currentInputIsPilot, operationsEnabled\)/)
+  assert.match(formSource, /const canSave = createMode === 'blocked'\s+\?\s+false/)
+  assert.doesNotMatch(formSource, /createRequestRef\.current && \(operationsEnabled !== true \|\| operationsStatusError\)/)
+  assert.match(formSource, /!createRequestRef\.current && !isScheduledEdit/)
+  assert.match(formSource, /Pembuatan masih belum pasti/)
+  assert.match(formSource, /Robot G Assy tidak dapat dibuat sebagai draft/)
+  assert.match(formSource, /createAndScheduleWeeklyPlan\(request\.input, request\.requestId\)/)
+})
+
+test('current edit preview with readiness blockers cannot be saved', () => {
+  const blockedPreview = {
+    operationalReady: false,
+    readinessBlockers: ['NO_RELEASABLE_UNITS'],
+  } as Parameters<typeof isOperationallyReady>[0]
+  const readyPreview = { operationalReady: true } as Parameters<typeof isOperationallyReady>[0]
+  const saveStart = formSource.indexOf('const handleSave')
+  const readinessGuard = formSource.indexOf('!isOperationallyReady(currentEditPreview)', saveStart)
+  const scheduledPatch = formSource.indexOf('updateScheduledWeeklyPlan(id', saveStart)
+
+  assert.equal(isOperationallyReady(blockedPreview), false)
+  assert.equal(isOperationallyReady(readyPreview), true)
+  assert.ok(readinessGuard >= saveStart && readinessGuard < scheduledPatch)
+  assert.match(formSource, /isOperationallyReady\(currentEditPreview\)/)
+  assert.match(formSource, /currentEditPreview\.readinessBlockers/)
+  assert.match(formSource, /disabled={!canSave}/)
+})
+
+test('form retries uncertain scheduled creates with retained request data', () => {
+  assert.match(formSource, /createAndScheduleWeeklyPlan\(request\.input, request\.requestId\)/)
+  assert.match(formSource, /weeklyPlanCreateWasRejected\(saveError\)/)
+  assert.match(formSource, /Status pembuatan belum pasti\. Pengiriman ulang memakai data awal/)
+})
+
+test('form uses one-click scheduling and keeps only the newest edit preview', () => {
+  assert.match(formSource, /getWeeklyPlanOperationsStatus/)
+  assert.match(formSource, /createAndScheduleWeeklyPlan/)
+  assert.match(formSource, /previewScheduledWeeklyPlanEdit/)
+  assert.match(formSource, /updateScheduledWeeklyPlan/)
+  assert.match(formSource, /savedDayRows/)
+  assert.match(formSource, /previewRequestRef\.current/)
+  assert.match(formSource, /request === previewRequestRef\.current/)
+  assert.match(formSource, /currentEditPreview !== null/)
+  assert.match(formSource, /!editPreviewPending/)
 })

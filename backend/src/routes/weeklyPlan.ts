@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma.js'
 import { weeklyPlanListWhere } from '../lib/weeklyPlanList.js'
+import { weeklyPlanCreateFingerprint } from '../lib/weeklyPlanCreateIdempotency.js'
 import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
 import {
   guardStage4Calculation,
@@ -40,14 +41,20 @@ import {
   getStage4AllocationBlockers,
   Stage4ReleaseReadinessError,
   scheduleWeeklyPlanToQueue,
+  editScheduledWeeklyPlanToQueue,
   WeeklyPlanRevisionConflictError,
   WeeklyPlanPreviewStaleError,
   WeeklyPlanScheduleReplayConflictError,
   WeeklyPlanScheduleReconciliationError,
+  WeeklyPlanNumberImmutableError,
   WeeklyPlanScheduleConflictError,
+  WeeklyPlanQueueEditConflictError,
+  WeeklyPlanPartReadinessError,
+  calculateScheduledWeeklyPlanEditPreview,
+  type PlanningResult,
 } from '../services/productionPlanning.service.js'
 import { loadProductionCalendar } from '../lib/productionCalendar.js'
-import { lockWeeklyPlan } from '../lib/weeklyPlanReleaseSnapshot.js'
+import { lockWeeklyPlan, readReleaseSnapshot } from '../lib/weeklyPlanReleaseSnapshot.js'
 import {
   appendWeeklyPlanHistoryEvent,
   createWeeklyPlanHistoryChanges,
@@ -58,13 +65,132 @@ const router = Router()
 
 router.use(authenticate)
 
-async function getCalendar(): Promise<PlanCalendar> {
-  const calendar = await loadProductionCalendar()
+async function getCalendar(client?: Prisma.TransactionClient): Promise<PlanCalendar> {
+  const calendar = await loadProductionCalendar(client)
   return {
     workdays: calendar.workdays,
     holidays: calendar.holidays,
     workingOverrides: calendar.workingOverrides,
   }
+}
+
+type WeeklyPlanPart = {
+  partNumber: string
+  models: string[]
+  line: string
+  packaging: number | null
+  cycleTime: number | null
+}
+
+class WeeklyPlanInputError extends Error {}
+
+async function loadEligibleWeeklyPlanParts(
+  tx: Prisma.TransactionClient,
+  lines: WeeklyPlanCreateInput['lines'],
+): Promise<Map<string, WeeklyPlanPart>> {
+  const partNumbers = [...new Set(lines.map((line) => line.partNumber))].sort()
+  for (const partNumber of partNumbers) {
+    await tx.$queryRaw`SELECT "partNumber" FROM "ProductionPart" WHERE "partNumber" = ${partNumber} FOR UPDATE`
+  }
+  const parts = await tx.productionPart.findMany({ where: { partNumber: { in: partNumbers } } })
+  const workAreas = parts.length === 0 ? [] : await tx.workArea.findMany({
+    where: { OR: parts.map((part) => ({ line: part.line, type: part.type, process: part.process })) },
+    select: { line: true, type: true, process: true },
+  })
+  const partMap = new Map(parts.map((part) => [part.partNumber, part]))
+  for (const { partNumber } of lines) {
+    const part = partMap.get(partNumber)
+    if (!part) throw new WeeklyPlanInputError(`Part ${partNumber} not found.`)
+    if (part.line !== 'Robot G' || !isEligibleWeeklyPlanPart(part, workAreas)) {
+      throw new WeeklyPlanInputError(
+        `Part ${partNumber} is not an eligible active Assy part with valid WorkArea and packaging.`,
+      )
+    }
+  }
+  return partMap
+}
+
+async function createWeeklyPlanInTransaction(
+  tx: Prisma.TransactionClient,
+  body: WeeklyPlanCreateInput,
+  dates: string[],
+  partMap: ReadonlyMap<string, WeeklyPlanPart>,
+  creator: { id: string; name: string },
+  idempotency?: { requestId: string; fingerprint: string },
+) {
+  const planNumber = body.planNumber?.trim() || generatePlanNumber()
+  const plan = await tx.weeklyProductionPlan.create({
+    data: {
+      planNumber,
+      revision: 1,
+      periodStart: new Date(`${body.periodStart}T00:00:00.000Z`),
+      periodEnd: new Date(`${body.periodEnd}T00:00:00.000Z`),
+      workingDays: dates.length,
+      status: 'draft',
+      notes: body.notes ?? null,
+      createdById: creator.id,
+      createdByName: creator.name,
+      ...(idempotency ? {
+        createRequestId: idempotency.requestId,
+        createRequestFingerprint: idempotency.fingerprint,
+      } : {}),
+    },
+  })
+
+  for (const line of body.lines) {
+    const part = partMap.get(line.partNumber)!
+    const qtyPerKanban = part.packaging ?? 1
+    const masterData = lineMasterDataStatus(part.cycleTime)
+    const { customerCollectQty, distributedDays } = getLineDemand(line, dates, qtyPerKanban)
+    const createdLine = await tx.weeklyProductionPlanLine.create({
+      data: {
+        planId: plan.id,
+        partNumber: part.partNumber,
+        model: part.models[0] ?? '',
+        line: part.line,
+        customerCollectQty,
+        qtyPerKanban,
+        qtyPerKanbanSource: part.packaging ? 'packaging' : 'default',
+        kanbanRequired: distributedDays.reduce((sum, day) => sum + day.plannedKanban, 0),
+        remainderPcs: distributedDays.reduce((sum, day) => sum + day.partialPcs, 0),
+        cycleTimeSeconds: part.cycleTime ?? null,
+        cycleTimeUnit: 'seconds_per_piece',
+        masterDataStatus: masterData.status,
+        masterDataIssues: masterData.issues.length ? masterData.issues : Prisma.JsonNull,
+      },
+    })
+    await tx.weeklyProductionPlanDay.createMany({
+      data: distributedDays.map((day) => ({
+        lineId: createdLine.id,
+        collectDate: new Date(`${day.collectDate}T00:00:00.000Z`),
+        customerCollectQty: day.customerCollectQty,
+        plannedKanban: day.plannedKanban,
+        partialPcs: day.partialPcs,
+        cumulativeQty: day.cumulativeQty,
+      })),
+    })
+  }
+
+  const createdPlan = await tx.weeklyProductionPlan.findUniqueOrThrow({
+    where: { id: plan.id },
+    include: {
+      lines: {
+        include: {
+          days: { orderBy: { collectDate: 'asc' } },
+          part: { select: { partNumber: true, line: true, type: true, packaging: true, cycleTime: true, status: true } },
+        },
+      },
+    },
+  })
+  await appendWeeklyPlanHistoryEvent(tx, {
+    planId: createdPlan.id,
+    revision: createdPlan.revision,
+    action: 'create',
+    actorId: creator.id,
+    actorName: creator.name,
+    changes: createWeeklyPlanHistoryChanges(createdPlan),
+  })
+  return createdPlan
 }
 
 function generatePlanNumber(): string {
@@ -88,6 +214,237 @@ function getLineDemand(
         distributedDays: distributeDays(line.customerCollectQty, dates, qtyPerKanban),
       }
 }
+
+const scheduledCreateSchema = z.intersection(
+  weeklyPlanCreateSchema,
+  z.object({ requestId: z.string().trim().min(8).max(120) }),
+)
+
+class WeeklyPlanCreateReplayConflictError extends Error {}
+class WeeklyPlanNumberConflictError extends Error {}
+
+async function runSerializableWithRetry<T>(
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await prisma.$transaction(operation, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? Reflect.get(error, 'code') : undefined
+      if (code !== 'P2034' || attempt === 1) throw error
+    }
+  }
+  throw new Error('Serializable transaction retry exhausted.')
+}
+
+type ScheduledCreateReplayDay = Parameters<typeof readReleaseSnapshot>[0]
+type ScheduledCreateReplayLine = ScheduledCreateReplayDay['line'] & {
+  active: boolean
+  days: Array<Omit<ScheduledCreateReplayDay, 'line'> & { active: boolean; releaseKey: string | null }>
+}
+
+function scheduledCreateReplay(plan: { createRequestId: string | null; lines: ScheduledCreateReplayLine[] }) {
+  const releaseKey = `CREATE-${plan.createRequestId}`
+  let createdQueueItems = 0
+  const details = plan.lines.filter((line) => line.active).flatMap((line) =>
+    line.days.filter((day) => day.active && (
+      day.releaseKey === `${releaseKey}:${day.id}` || day.allocationStatus === 'OVERLOAD'
+    )).map((day) => ({ day, line })),
+  ).sort((a, b) =>
+    a.day.collectDate.getTime() - b.day.collectDate.getTime() ||
+    a.day.lineId.localeCompare(b.day.lineId),
+  ).map(({ day, line }) => {
+      const snapshot = readReleaseSnapshot({ ...day, line })
+      if (!snapshot) throw new Error(`Released allocation snapshot is invalid for day ${day.id}.`)
+      const plannedQtyPcs = snapshot.s1Pcs + snapshot.s2Pcs
+      const released = day.releaseKey === `${releaseKey}:${day.id}`
+      if (released) createdQueueItems += snapshot.units.length
+      return {
+        dayId: day.id,
+        partNumber: snapshot.partNumber,
+        collectDate: snapshot.collectDate,
+        productionDate: snapshot.productionDate,
+        plannedQtyPcs,
+        backlogPcs: snapshot.backlogPcs ?? day.backlogPcs ?? 0,
+        releasedQty: released ? plannedQtyPcs : 0,
+        shiftAllocations: released
+          ? ([1, 2] as const)
+            .map((targetShift) => ({
+              targetShift,
+              releasedQty: targetShift === 1 ? snapshot.s1Pcs : snapshot.s2Pcs,
+            }))
+            .filter((entry) => entry.releasedQty > 0)
+          : [],
+        status: released
+          ? plannedQtyPcs > 0 ? 'success' as const : 'no-release-needed' as const
+          : 'blocked-overload' as const,
+      }
+  })
+  return {
+    ok: true as const,
+    replayed: true,
+    plan,
+    schedule: {
+      releasedDays: details.filter((detail) => detail.status === 'success').length,
+      createdQueueItems,
+      releaseBatch: releaseKey,
+      details,
+    },
+  }
+}
+
+router.post('/scheduled', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { requestId, ...input } = scheduledCreateSchema.parse(req.body)
+    const body = input as WeeklyPlanCreateInput
+    const fingerprint = weeklyPlanCreateFingerprint(body)
+    const existing = await prisma.weeklyProductionPlan.findUnique({
+      where: { createRequestId: requestId },
+      include: { lines: { include: { days: true, part: true } } },
+    })
+    if (existing) {
+      if (existing.createRequestFingerprint !== fingerprint) {
+        return res.status(409).json({
+          code: 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT',
+          message: 'Request ID sudah digunakan untuk input rencana yang berbeda.',
+        })
+      }
+      return res.json(scheduledCreateReplay(existing))
+    }
+    if (process.env.STAGE4_OPERATIONS_ENABLED !== 'true') {
+      return res.status(423).json({
+        code: 'STAGE4_OPERATIONS_DISABLED',
+        message: 'Operasi Stage 4 belum diaktifkan.',
+      })
+    }
+    const readinessBlockers = stage4ReadinessBlockers()
+    if (readinessBlockers.length > 0) return sendStage4NotReady(res, readinessBlockers)
+
+    const result = await runSerializableWithRetry(async (tx) => {
+      const replay = await tx.weeklyProductionPlan.findUnique({
+        where: { createRequestId: requestId },
+        include: { lines: { include: { days: true, part: true } } },
+      })
+      if (replay) {
+        if (replay.createRequestFingerprint !== fingerprint) throw new WeeklyPlanCreateReplayConflictError()
+        return { replayed: true as const, plan: replay, schedule: null }
+      }
+      const calendar = await getCalendar(tx)
+      const dates = collectDatesInPeriod(calendar, body.periodStart, body.periodEnd)
+      if (dates.length === 0) throw new WeeklyPlanInputError('No working days in the selected period.')
+      const partMap = await loadEligibleWeeklyPlanParts(tx, body.lines)
+      const planNumber = body.planNumber?.trim()
+      if (planNumber && await tx.weeklyProductionPlan.findFirst({
+        where: { planNumber, revision: 1 },
+        select: { id: true },
+      })) throw new WeeklyPlanNumberConflictError()
+
+      const created = await createWeeklyPlanInTransaction(
+        tx,
+        body,
+        dates,
+        partMap,
+        { id: req.user!.id, name: req.user!.name },
+        { requestId, fingerprint },
+      )
+      const preview = await calculatePlanProduction(created.id, req.user!.id, {}, undefined, tx)
+      const schedule = await scheduleWeeklyPlanToQueue(
+        created.id,
+        req.user!.id,
+        req.user!.name,
+        {
+          expectedRevision: created.revision,
+          previewFingerprint: preview.previewFingerprint,
+          releaseReason: 'Rencana dibuat dan dijadwalkan.',
+          approvalReason: 'Admin menyetujui unit yang muat; backlog tetap tercatat.',
+          releaseKey: `CREATE-${requestId}`,
+        },
+        tx,
+      )
+      const plan = await tx.weeklyProductionPlan.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { lines: { include: { days: true, part: true } } },
+      })
+      return { replayed: false as const, plan, schedule }
+    })
+
+    if (result.replayed) return res.json(scheduledCreateReplay(result.plan))
+    return res.status(201).json({ ok: true, replayed: false, plan: result.plan, schedule: result.schedule })
+  } catch (error) {
+    if (error instanceof WeeklyPlanCreateReplayConflictError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT',
+        message: 'Request ID sudah digunakan untuk input rencana yang berbeda.',
+      })
+    }
+    if (error instanceof WeeklyPlanInputError) {
+      return res.status(400).json({ message: error.message })
+    }
+    if (error instanceof WeeklyPlanNumberConflictError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_NUMBER_CONFLICT',
+        message: 'Plan number already exists. Provide a custom one or retry.',
+      })
+    }
+    if (error instanceof Stage4ReleaseReadinessError) return sendStage4NotReady(res, error.blockers)
+    if (error instanceof WeeklyPlanRevisionConflictError || error instanceof WeeklyPlanPreviewStaleError) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_PREVIEW_STALE', message: error.message })
+    }
+    if (error instanceof WeeklyPlanScheduleConflictError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_SCHEDULE_CONFLICT',
+        partNumber: error.partNumber,
+        productionDate: error.productionDate,
+        shift: error.shift,
+        message: error.message,
+      })
+    }
+    if (error instanceof WeeklyPlanScheduleReconciliationError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_SCHEDULE_RECONCILIATION_REQUIRED',
+        message: error.message,
+      })
+    }
+    const code = error && typeof error === 'object' && 'code' in error ? Reflect.get(error, 'code') : undefined
+    if (code === 'P2002' || code === 'P2034') {
+      const meta = error && typeof error === 'object' && 'meta' in error ? Reflect.get(error, 'meta') : undefined
+      const target = meta && typeof meta === 'object' && 'target' in meta ? Reflect.get(meta, 'target') : undefined
+      const numberConflict = code === 'P2002' && (
+        (Array.isArray(target) && target.includes('planNumber')) ||
+        (typeof target === 'string' && target.includes('WeeklyProductionPlan_planNumber_key'))
+      )
+      if (numberConflict) {
+        return res.status(409).json({
+          code: 'WEEKLY_PLAN_NUMBER_CONFLICT',
+          message: 'Plan number already exists. Provide a custom one or retry.',
+        })
+      }
+      try {
+        const replay = await prisma.weeklyProductionPlan.findUnique({
+          where: { createRequestId: String(req.body?.requestId ?? '').trim() },
+          include: { lines: { include: { days: true, part: true } } },
+        })
+        if (replay && replay.createRequestFingerprint === weeklyPlanCreateFingerprint(
+          (({ requestId: _requestId, ...body }) => body)(scheduledCreateSchema.parse(req.body)) as WeeklyPlanCreateInput,
+        )) return res.json(scheduledCreateReplay(replay))
+        if (replay) return res.status(409).json({
+          code: 'WEEKLY_PLAN_CREATE_REPLAY_CONFLICT',
+          message: 'Request ID sudah digunakan untuk input rencana yang berbeda.',
+        })
+      } catch (replayError) {
+        next(replayError)
+        return
+      }
+      if (code === 'P2034') {
+        return res.status(409).json({
+          code: 'WEEKLY_PLAN_CREATE_CONFLICT',
+          message: 'Jadwal berubah saat dibuat. Muat ulang data dan coba lagi.',
+        })
+      }
+    }
+    next(error)
+  }
+})
 
 router.get('/', async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -125,6 +482,10 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
   } catch (error) {
     next(error)
   }
+})
+
+router.get('/operations-status', (_req, res) => {
+  res.json({ operationsEnabled: process.env.STAGE4_OPERATIONS_ENABLED === 'true' })
 })
 
 router.get('/:id', async (req: AuthenticatedRequest, res, next) => {
@@ -184,7 +545,9 @@ router.get('/:id/eligible-operators', requireRole('admin'), async (req: Authenti
       where: { id: String(req.params.id) },
       select: {
         lines: {
+          where: { active: true },
           select: {
+            active: true,
             partNumber: true,
             line: true,
             part: { select: { type: true } },
@@ -260,89 +623,32 @@ router.post('/', requireRole('admin'), async (req: AuthenticatedRequest, res, ne
       }
     }
 
-    const planNumber = body.planNumber?.trim() || generatePlanNumber()
-    const existing = await prisma.weeklyProductionPlan.findFirst({
-      where: { planNumber, revision: 1 } satisfies Prisma.WeeklyProductionPlanWhereInput,
+    const isRobotGPilot = body.lines.length > 0 && body.lines.every((line) => {
+      const part = partMap.get(line.partNumber)
+      return part?.line === 'Robot G' && part.type === 'Assy'
     })
-    if (existing) {
+    if (isRobotGPilot) {
+      if (process.env.STAGE4_OPERATIONS_ENABLED !== 'true') {
+        return res.status(423).json({
+          code: 'STAGE4_OPERATIONS_DISABLED',
+          message: 'Operasi Stage 4 belum diaktifkan. Rencana Robot G Assy tidak dapat disimpan sebagai draft.',
+        })
+      }
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_PILOT_REQUIRES_SCHEDULED_CREATE',
+        message: 'Rencana Robot G Assy harus dibuat melalui penjadwalan satu klik.',
+      })
+    }
+
+    if (body.planNumber?.trim() && await prisma.weeklyProductionPlan.findFirst({
+      where: { planNumber: body.planNumber.trim(), revision: 1 } satisfies Prisma.WeeklyProductionPlanWhereInput,
+    })) {
       return res.status(409).json({ message: 'Plan number already exists. Provide a custom one or retry.' })
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const plan = await tx.weeklyProductionPlan.create({
-        data: {
-          planNumber,
-          revision: 1,
-          periodStart: new Date(`${body.periodStart}T00:00:00.000Z`),
-          periodEnd: new Date(`${body.periodEnd}T00:00:00.000Z`),
-          workingDays: dates.length,
-          status: 'draft',
-          notes: body.notes ?? null,
-          createdById: req.user!.id,
-          createdByName: req.user!.name,
-        },
-      })
-
-      for (const line of body.lines) {
-        const part = partMap.get(line.partNumber)!
-        const qtyPerKanban = part.packaging ?? 1
-        const masterData = lineMasterDataStatus(part.cycleTime)
-
-        const { customerCollectQty, distributedDays } = getLineDemand(line, dates, qtyPerKanban)
-        const totalKanban = distributedDays.reduce((sum, day) => sum + day.plannedKanban, 0)
-        const remainderPcs = distributedDays.reduce((sum, day) => sum + day.partialPcs, 0)
-
-        const createdLine = await tx.weeklyProductionPlanLine.create({
-          data: {
-            planId: plan.id,
-            partNumber: part.partNumber,
-            model: part.models[0] ?? '',
-            line: part.line,
-            customerCollectQty,
-            qtyPerKanban,
-            qtyPerKanbanSource: part.packaging ? 'packaging' : 'default',
-            kanbanRequired: totalKanban,
-            remainderPcs,
-            cycleTimeSeconds: part.cycleTime ?? null,
-            cycleTimeUnit: 'seconds_per_piece',
-            masterDataStatus: masterData.status,
-            masterDataIssues: masterData.issues.length ? masterData.issues : Prisma.JsonNull,
-          },
-        })
-
-        await tx.weeklyProductionPlanDay.createMany({
-          data: distributedDays.map((day) => ({
-            lineId: createdLine.id,
-            collectDate: new Date(`${day.collectDate}T00:00:00.000Z`),
-            customerCollectQty: day.customerCollectQty,
-            plannedKanban: day.plannedKanban,
-            partialPcs: day.partialPcs,
-            cumulativeQty: day.cumulativeQty,
-          })),
-        })
-      }
-
-      const createdPlan = await tx.weeklyProductionPlan.findUniqueOrThrow({
-        where: { id: plan.id },
-        include: {
-          lines: {
-            include: {
-              days: { orderBy: { collectDate: 'asc' } },
-              part: { select: { partNumber: true, line: true, type: true, packaging: true, cycleTime: true, status: true } },
-            },
-          },
-        },
-      })
-      await appendWeeklyPlanHistoryEvent(tx, {
-        planId: createdPlan.id,
-        revision: createdPlan.revision,
-        action: 'create',
-        actorId: req.user!.id,
-        actorName: req.user!.name,
-        changes: createWeeklyPlanHistoryChanges(createdPlan),
-      })
-      return createdPlan
-    })
+    const result = await prisma.$transaction((tx) => createWeeklyPlanInTransaction(
+      tx, body, dates, partMap, { id: req.user!.id, name: req.user!.name },
+    ))
 
     res.status(201).json(result)
   } catch (error) {
@@ -520,6 +826,233 @@ router.patch('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res
   }
 })
 
+router.post('/:id/edit-preview', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = weeklyPlanPatchSchema.parse(req.body) as WeeklyPlanPatchInput
+    const parts = await prisma.productionPart.findMany({
+      where: { partNumber: { in: input.lines.map((line) => line.partNumber) } },
+    })
+    const workAreas = parts.length === 0 ? [] : await prisma.workArea.findMany({
+      where: { OR: parts.map((part) => ({ line: part.line, type: part.type, process: part.process })) },
+      select: { line: true, type: true, process: true },
+    })
+    const partMap = new Map(parts.map((part) => [part.partNumber, part]))
+    for (const line of input.lines) {
+      const part = partMap.get(line.partNumber)
+      if (!part) return res.status(400).json({ message: `Part ${line.partNumber} not found.` })
+      if (part.line !== 'Robot G' || !isEligibleWeeklyPlanPart(part, workAreas)) {
+        return res.status(400).json({
+          message: `Part ${line.partNumber} is not an eligible active Assy part with valid WorkArea and packaging.`,
+        })
+      }
+    }
+
+    const result = await calculateScheduledWeeklyPlanEditPreview(String(req.params.id), input)
+    const operationsEnabled = process.env.STAGE4_OPERATIONS_ENABLED === 'true'
+    const blockers = stage4ReadinessBlockers([
+      ...getStage4AllocationBlockers(result.dailyAllocations, result.configWarnings),
+      ...(operationsEnabled ? [] : ['STAGE4_OPERATIONS_DISABLED: Operasi Stage 4 belum diaktifkan.']),
+    ])
+    res.json(serializePlanningResult(
+      result,
+      blockers,
+      [
+        ...result.readinessDetails,
+        ...(operationsEnabled ? [] : [{ code: 'STAGE4_OPERATIONS_DISABLED' as const }]),
+      ],
+    ))
+  } catch (error) {
+    if (error instanceof WeeklyPlanPartReadinessError) {
+      return res.status(400).json({ code: 'WEEKLY_PLAN_PART_NOT_READY', message: error.message })
+    }
+    if (error instanceof WeeklyPlanRevisionConflictError) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_REVISION_CONFLICT', message: error.message })
+    }
+    if (error instanceof Error && error.message.includes('Only scheduled plans can be edited')) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_EDIT_SCOPE_INVALID', message: error.message })
+    }
+    if (error instanceof Error && error.message.includes('Only Robot G Assy plans can be edited')) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_EDIT_SCOPE_INVALID', message: error.message })
+    }
+    next(error)
+  }
+})
+
+const scheduledEditSchema = z.intersection(
+  weeklyPlanPatchSchema,
+  z.object({ previewFingerprint: z.string().regex(/^[a-f0-9]{64}$/) }),
+)
+
+router.patch('/:id/scheduled', requireRole('admin'), requireStage4Operations, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = scheduledEditSchema.parse(req.body)
+    const parts = await prisma.productionPart.findMany({
+      where: { partNumber: { in: input.lines.map((line) => line.partNumber) } },
+    })
+    const workAreas = parts.length === 0 ? [] : await prisma.workArea.findMany({
+      where: { OR: parts.map((part) => ({ line: part.line, type: part.type, process: part.process })) },
+      select: { line: true, type: true, process: true },
+    })
+    const partMap = new Map(parts.map((part) => [part.partNumber, part]))
+    for (const line of input.lines) {
+      const part = partMap.get(line.partNumber)
+      if (!part) return res.status(400).json({ message: `Part ${line.partNumber} not found.` })
+      if (part.line !== 'Robot G' || !isEligibleWeeklyPlanPart(part, workAreas)) {
+        return res.status(400).json({
+          message: `Part ${line.partNumber} is not an eligible active Assy part with valid WorkArea and packaging.`,
+        })
+      }
+    }
+
+    const result = await editScheduledWeeklyPlanToQueue(
+      String(req.params.id),
+      req.user!.id,
+      req.user!.name,
+      input,
+    )
+    res.json({ ok: true, ...result })
+  } catch (error) {
+    if (error instanceof WeeklyPlanNumberImmutableError) {
+      return res.status(400).json({
+        code: 'WEEKLY_PLAN_NUMBER_IMMUTABLE',
+        message: error.message,
+      })
+    }
+    if (error instanceof WeeklyPlanPartReadinessError) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_PART_NOT_READY', message: error.message })
+    }
+    if (error instanceof WeeklyPlanQueueEditConflictError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_SCHEDULE_EDIT_CONFLICT',
+        message: error.message,
+        blockers: error.blockers,
+      })
+    }
+    if (error instanceof WeeklyPlanScheduleConflictError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_SCHEDULE_CONFLICT',
+        partNumber: error.partNumber,
+        productionDate: error.productionDate,
+        shift: error.shift,
+        message: error.message,
+      })
+    }
+    if (error instanceof WeeklyPlanScheduleReconciliationError) {
+      return res.status(409).json({
+        code: 'WEEKLY_PLAN_SCHEDULE_RECONCILIATION_REQUIRED',
+        message: error.message,
+      })
+    }
+    if (error instanceof WeeklyPlanRevisionConflictError) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_REVISION_CONFLICT', message: error.message })
+    }
+    if (error instanceof WeeklyPlanPreviewStaleError) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_PREVIEW_STALE', message: error.message })
+    }
+    if (error instanceof Stage4ReleaseReadinessError) return sendStage4NotReady(res, error.blockers)
+    if (error instanceof Error && error.message.includes('Only scheduled plans can be edited')) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_EDIT_SCOPE_INVALID', message: error.message })
+    }
+    if (error instanceof Error && error.message.includes('Only Robot G Assy plans can be edited')) {
+      return res.status(409).json({ code: 'WEEKLY_PLAN_EDIT_SCOPE_INVALID', message: error.message })
+    }
+    next(error)
+  }
+})
+
+function serializePlanningResult(
+  result: PlanningResult,
+  readinessBlockers: string[],
+  readinessDetails: unknown[],
+  persistResult: { daysUpdated: number; hasOverload: boolean } | null = null,
+) {
+  return {
+    previewFingerprint: result.previewFingerprint,
+    operationalReady: readinessBlockers.length === 0,
+    readinessBlockers,
+    readinessDetails,
+    persistResult,
+    plan: {
+      id: result.plan.id,
+      planNumber: result.plan.planNumber,
+      revision: result.plan.revision,
+      status: result.plan.status,
+      hasOverload: result.plan.hasOverload,
+      lines: result.plan.lines.filter((line) => line.active).map((line) => ({
+        id: line.id,
+        partNumber: line.partNumber,
+        model: line.model,
+        line: line.line,
+        customerCollectQty: line.customerCollectQty,
+        cycleTimeSeconds: line.part.cycleTime ?? null,
+        masterDataStatus: lineMasterDataStatus(line.part.cycleTime).status,
+        days: line.days.filter((day) => day.active).map((day) => ({
+          id: day.id,
+          collectDate: day.collectDate.toISOString().slice(0, 10),
+          customerCollectQty: day.customerCollectQty,
+        })),
+      })),
+    },
+    weeklySummary: result.weeklySummary,
+    dailyAllocations: result.dailyAllocations.map((alloc) => ({
+      collectDate: alloc.collectDate,
+      productionDate: alloc.productionDate,
+      totalMinutes: alloc.totalMinutes,
+      overloadMinutes: alloc.overloadMinutes,
+      allocationStatus: alloc.allocationStatus,
+      warnings: alloc.warnings,
+      masterDataIssues: alloc.masterDataIssues,
+      ...dailyAllocationCapacitySummary(alloc),
+      s1Units: alloc.s1Units.map((unit) => ({
+        partNumber: unit.partNumber,
+        sequence: unit.sequence,
+        pcs: unit.pcs,
+        durationMinutes: unit.durationMinutes,
+        isPartial: unit.isPartial,
+      })),
+      s2Units: alloc.s2Units.map((unit) => ({
+        partNumber: unit.partNumber,
+        sequence: unit.sequence,
+        pcs: unit.pcs,
+        durationMinutes: unit.durationMinutes,
+        isPartial: unit.isPartial,
+      })),
+      backlogUnits: alloc.backlogUnits.map((unit) => ({
+        partNumber: unit.partNumber,
+        sequence: unit.sequence,
+        pcs: unit.pcs,
+        durationMinutes: unit.durationMinutes,
+        isPartial: unit.isPartial,
+      })),
+      partShiftAllocations: alloc.partShiftAllocations.map((allocation) => ({
+        partNumber: allocation.partNumber,
+        shift: allocation.shift,
+        totalPcs: allocation.totalPcs,
+        totalMinutes: allocation.totalMinutes,
+        normalMinutes: allocation.normalMinutes,
+        overtimeMinutes: allocation.overtimeMinutes,
+      })),
+      lines: alloc.lines.map((line) => ({
+        lineId: line.lineId,
+        partNumber: line.partNumber,
+        roundedTargetPcs: line.roundedTargetPcs,
+        roundingPcs: line.roundingPcs,
+        plannedQtyPcs: line.plannedQtyPcs,
+        totalMinutes: line.totalMinutes,
+        cycleTimeSeconds: line.cycleTimeSeconds,
+        masterDataStatus: line.masterDataStatus,
+        s1Pcs: line.s1Pcs,
+        s2Pcs: line.s2Pcs,
+        backlogPcs: line.backlogPcs,
+        qtyPerKanban: line.qtyPerKanban,
+        fullKanbanCount: line.fullKanbanCount,
+        partialKanbanCount: line.partialKanbanCount,
+        packagingBacklogPcs: line.packagingBacklogPcs,
+      })),
+    })),
+  }
+}
+
 router.post('/:id/calculate', requireRole('admin'), guardStage4Calculation, async (req: AuthenticatedRequest, res, next) => {
   try {
     const planId = String(req.params.id)
@@ -569,94 +1102,12 @@ router.post('/:id/calculate', requireRole('admin'), guardStage4Calculation, asyn
       }
     }
 
-    res.json({
-      previewFingerprint,
-      operationalReady: readinessBlockers.length === 0,
+    res.json(serializePlanningResult(
+      { plan, previewFingerprint, dailyAllocations, weeklySummary, configWarnings, readinessDetails },
       readinessBlockers,
-      readinessDetails: responseReadinessDetails,
-      persistResult: persisted,
-      plan: {
-        id: plan.id,
-        planNumber: plan.planNumber,
-        revision: plan.revision,
-        status: plan.status,
-        hasOverload: (plan as { hasOverload?: boolean }).hasOverload ?? false,
-        lines: plan.lines.map(line => ({
-          id: line.id,
-          partNumber: line.partNumber,
-          model: line.model,
-          line: line.line,
-          customerCollectQty: line.customerCollectQty,
-          cycleTimeSeconds: line.part.cycleTime ?? null,
-          masterDataStatus: lineMasterDataStatus(line.part.cycleTime).status,
-          days: line.days.map(d => ({
-            id: d.id,
-            collectDate: d.collectDate.toISOString().slice(0, 10),
-            customerCollectQty: d.customerCollectQty,
-          })),
-        })),
-      },
-      weeklySummary,
-      dailyAllocations: dailyAllocations.map(alloc => {
-        const capacitySummary = dailyAllocationCapacitySummary(alloc)
-        return {
-          collectDate: alloc.collectDate,
-          productionDate: alloc.productionDate,
-          totalMinutes: alloc.totalMinutes,
-          overloadMinutes: alloc.overloadMinutes,
-          allocationStatus: alloc.allocationStatus,
-          warnings: alloc.warnings,
-          masterDataIssues: alloc.masterDataIssues,
-          ...capacitySummary,
-          s1Units: alloc.s1Units.map((u) => ({
-            partNumber: u.partNumber,
-            sequence: u.sequence,
-            pcs: u.pcs,
-            durationMinutes: u.durationMinutes,
-            isPartial: u.isPartial,
-          })),
-          s2Units: alloc.s2Units.map((u) => ({
-            partNumber: u.partNumber,
-            sequence: u.sequence,
-            pcs: u.pcs,
-            durationMinutes: u.durationMinutes,
-            isPartial: u.isPartial,
-          })),
-          backlogUnits: alloc.backlogUnits.map((u) => ({
-            partNumber: u.partNumber,
-            sequence: u.sequence,
-            pcs: u.pcs,
-            durationMinutes: u.durationMinutes,
-            isPartial: u.isPartial,
-          })),
-          partShiftAllocations: alloc.partShiftAllocations.map((psa) => ({
-            partNumber: psa.partNumber,
-            shift: psa.shift,
-            totalPcs: psa.totalPcs,
-            totalMinutes: psa.totalMinutes,
-            normalMinutes: psa.normalMinutes,
-            overtimeMinutes: psa.overtimeMinutes,
-          })),
-          lines: alloc.lines.map(l => ({
-            lineId: l.lineId,
-            partNumber: l.partNumber,
-            roundedTargetPcs: l.roundedTargetPcs,
-            roundingPcs: l.roundingPcs,
-            plannedQtyPcs: l.plannedQtyPcs,
-            totalMinutes: l.totalMinutes,
-            cycleTimeSeconds: l.cycleTimeSeconds,
-            masterDataStatus: l.masterDataStatus,
-            s1Pcs: l.s1Pcs,
-            s2Pcs: l.s2Pcs,
-            backlogPcs: l.backlogPcs,
-            qtyPerKanban: l.qtyPerKanban,
-            fullKanbanCount: l.fullKanbanCount,
-            partialKanbanCount: l.partialKanbanCount,
-            packagingBacklogPcs: l.packagingBacklogPcs,
-          })),
-        }
-      }),
-    })
+      responseReadinessDetails,
+      persisted,
+    ))
   } catch (error) {
     next(error)
   }
@@ -832,13 +1283,14 @@ router.post('/:id/release', requireRole('admin'), requireStage4Operations, async
     })
     if (!plan) return res.status(404).json({ message: 'Weekly production plan not found.' })
 
+    const activeLines = plan.lines.filter((line) => line.active)
     const isRobotGPilotLine = (line: typeof plan.lines[number]) =>
       line.line === 'Robot G' && line.part.type === 'Assy'
-    const hasRobotGPilotLine = plan.lines.some(isRobotGPilotLine)
-    const allRobotGPilotLines = plan.lines.length > 0 && plan.lines.every(isRobotGPilotLine)
-    const hasReleasedDays = plan.lines.some((line) => line.days.some((day) => day.releaseKey !== null))
-    const allDaysReleased = plan.lines.length > 0 &&
-      plan.lines.every((line) => line.days.length > 0 && line.days.every((day) => day.releaseKey !== null))
+    const hasRobotGPilotLine = activeLines.some(isRobotGPilotLine)
+    const allRobotGPilotLines = activeLines.length > 0 && activeLines.every(isRobotGPilotLine)
+    const hasReleasedDays = activeLines.some((line) => line.days.some((day) => day.releaseKey !== null))
+    const allDaysReleased = activeLines.length > 0 &&
+      activeLines.every((line) => line.days.length > 0 && line.days.every((day) => day.releaseKey !== null))
 
     if (hasRobotGPilotLine && !allDaysReleased) {
       if (allRobotGPilotLines && plan.status === 'draft' && !hasReleasedDays) {

@@ -1,6 +1,7 @@
 // Display helpers for Weekly Plan preview and Stage 4 status.
-import type { WeeklyPlanCalculateResponse, WeeklyPlanStatus } from '../types'
+import type { WeeklyPlanCalculateResponse, WeeklyPlanStatus, WeeklyProductionPlan } from '../types'
 import { planDayDemand } from './dailyAllocationView'
+import { activeWeeklyPlanLines } from './savedPlanView'
 import { formatNumber } from './utils'
 
 // Aggregated overload info from daily allocations (preview state).
@@ -62,6 +63,24 @@ export function getWeeklyPlanDetailTabs(stage4Enabled: boolean, hasSavedAllocati
     ...(stage4Enabled ? STAGE4_TABS : []),
     { value: 'history', label: 'History' },
   ]
+}
+
+export function isRobotGPilotPlan(plan: WeeklyProductionPlan | null | undefined): boolean {
+  const lines = plan ? activeWeeklyPlanLines(plan.lines) : []
+  return lines.length > 0 && lines.every((line) =>
+    line.line === 'Robot G' && (!line.part || line.part.type === 'Assy'),
+  )
+}
+
+export function canEditWeeklyPlan(
+  status: WeeklyPlanStatus,
+  isRobotGPilot: boolean,
+  hasSavedAllocation: boolean,
+  released: boolean,
+): boolean {
+  return status === 'draft' || (
+    status === 'approved' && isRobotGPilot && hasSavedAllocation && released
+  )
 }
 
 export function summarizeWeeklyPlanReadiness(
@@ -180,6 +199,7 @@ export function getWeeklyPlanScheduleStatus(input: {
   hasPreview: boolean
   hasSavedAllocation: boolean
   released: boolean
+  operationsEnabled: boolean | null
 }): { title: string; message: string; tone: 'info' | 'success' } | null {
   if (input.released) {
     return {
@@ -190,9 +210,17 @@ export function getWeeklyPlanScheduleStatus(input: {
   }
   if (input.planStatus === 'cancelled') return null
   if (input.hasPreview || input.hasSavedAllocation || input.planStatus === 'approved') {
+    if (input.operationsEnabled === null) return null
+    if (input.operationsEnabled) {
+      return {
+        title: 'Belum dijadwalkan',
+        message: 'Alokasi belum diterbitkan ke Antrean Assy.',
+        tone: 'info',
+      }
+    }
     return {
       title: 'Hasil hitung belum dikirim ke Antrean Assy',
-      message: 'Hasil preview tidak membuat pekerjaan antrean. Penjadwalan belum dibuka.',
+      message: 'Hasil preview tidak membuat pekerjaan antrean. Penjadwalan belum diaktifkan.',
       tone: 'info',
     }
   }

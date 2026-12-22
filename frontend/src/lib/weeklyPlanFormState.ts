@@ -1,7 +1,47 @@
 import type { ProductionPartRecord } from './masterApi'
 import type { ProductionCalendarSource } from './settingsApi'
-import type { WeeklyProductionPlan } from './weeklyPlanApi'
-import { collectDatesInPeriod, distributeDays, restoreDistributedDays, weeklyQtyFromSavedDays, type DistributedDay } from './weeklyPlanLib'
+import { ApiError } from './api'
+import type { WeeklyPlanCreateInput, WeeklyProductionPlan } from './weeklyPlanApi'
+import { activeWeeklyPlanDays, activeWeeklyPlanLineDemand, activeWeeklyPlanLines } from './savedPlanView'
+import { collectDatesInPeriod, distributeDays, restoreDistributedDays, type DistributedDay } from './weeklyPlanLib'
+
+export interface WeeklyPlanCreateRequest {
+  requestId: string
+  input: WeeklyPlanCreateInput
+}
+
+export function retainWeeklyPlanCreateRequest(
+  current: WeeklyPlanCreateRequest | null,
+  input: WeeklyPlanCreateInput,
+  createRequestId: () => string,
+): WeeklyPlanCreateRequest {
+  return current ?? { requestId: createRequestId(), input }
+}
+
+export function getWeeklyPlanCreateMode(
+  pending: WeeklyPlanCreateRequest | null,
+  currentInputIsPilot: boolean,
+  operationsEnabled: boolean | null,
+): 'scheduled' | 'draft' | 'blocked' {
+  if (pending) return 'scheduled'
+  if (!currentInputIsPilot) return 'draft'
+  return operationsEnabled === true ? 'scheduled' : 'blocked'
+}
+
+export function weeklyPlanCreateWasRejected(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  if (error.status === 400) return true
+  if (!error.details || typeof error.details !== 'object') return false
+  const code = Reflect.get(error.details, 'code')
+  if (error.status === 423) return code === 'STAGE4_OPERATIONS_DISABLED'
+  return error.status === 409 && [
+    'STAGE4_NOT_READY',
+    'WEEKLY_PLAN_CREATE_CONFLICT',
+    'WEEKLY_PLAN_NUMBER_CONFLICT',
+    'WEEKLY_PLAN_SCHEDULE_CONFLICT',
+    'WEEKLY_PLAN_SCHEDULE_RECONCILIATION_REQUIRED',
+  ].includes(String(code))
+}
 
 export interface WeeklyPlanFormLine {
   partNumber: string
@@ -34,12 +74,15 @@ export async function loadWeeklyPlanFormSnapshot(
 ) {
   const [plan, calendar] = await Promise.all([getPlan(id), getCalendar()])
   if (plan.id !== id) throw new Error('Rencana yang dimuat tidak sesuai dengan halaman ini.')
-  let dates = [...new Set(plan.lines.flatMap((line) => line.days.map((day) => day.collectDate.slice(0, 10))))].sort()
+  const activeLines = activeWeeklyPlanLines(plan.lines)
+  let dates = [...new Set(activeLines.flatMap((line) =>
+    activeWeeklyPlanDays(line.days).map((day) => day.collectDate.slice(0, 10))))].sort()
   if (dates.length === 0) {
     dates = collectDatesInPeriod(calendar, plan.periodStart.slice(0, 10), plan.periodEnd.slice(0, 10))
   }
-  const lines: WeeklyPlanFormLine[] = plan.lines.map((line) => {
-    const totalQty = weeklyQtyFromSavedDays(line.days, line.customerCollectQty)
+  const lines: WeeklyPlanFormLine[] = activeLines.map((line) => {
+    const days = activeWeeklyPlanDays(line.days)
+    const totalQty = activeWeeklyPlanLineDemand(line)
     return {
       partNumber: line.partNumber,
       part: parts.find((part) => part.partNumber === line.partNumber),
@@ -49,7 +92,7 @@ export async function loadWeeklyPlanFormSnapshot(
       masterDataIssues: line.masterDataIssues ?? [],
       weeklyTotalQty: String(totalQty),
       distributedDays: restoreDistributedDays(
-        line.days.map((day) => ({
+        days.map((day) => ({
           collectDate: day.collectDate.slice(0, 10),
           customerCollectQty: day.customerCollectQty,
         })),

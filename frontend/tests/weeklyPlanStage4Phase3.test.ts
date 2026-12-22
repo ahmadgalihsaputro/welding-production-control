@@ -177,7 +177,10 @@ test('shift cards render compact allocation columns and line subtotals', () => {
   }
   assert.ok(cards.includes('Subtotal line'), 'line subtotals must render')
   assert.ok(cards.includes('view.groupsByShift[shift][activeDate]'), 'cards must use selected shift and date')
-  assert.ok(page.includes('buildWeeklyShiftView(plan.lines, result)'), 'detail must build preview or saved shift view')
+  assert.ok(
+    page.includes('buildWeeklyShiftView(activePlanLines, released ? null : result)'),
+    'detail must use the preview only before release',
+  )
   const readiness = read('../src/lib/approvalReleaseView.ts')
   assert.ok(page.includes('summarizeWeeklyPlanReadiness'), 'readiness summary must render')
   assert.ok(readiness.includes('allocation.masterDataIssues'), 'backend master data issues must reach the summary')

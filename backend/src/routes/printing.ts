@@ -98,7 +98,7 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
         queueItem,
         req.user!.areas,
         req.user!.effectiveShift,
-        { partSkills: req.user!.partSkills },
+        { partSkills: req.user!.partSkills, workAreas: req.user!.workAreas },
       )
       if (!authorization.ok) {
         return res.status(authorization.status).json({ message: authorization.message })

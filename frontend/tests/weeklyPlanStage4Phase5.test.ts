@@ -2,7 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ApiError } from '../src/lib/api'
-import { isPersistedDay, savedDayRows, savedPlanDayTotals, savedPlanTotals } from '../src/lib/savedPlanView'
+import {
+  activeWeeklyPlanLineDemand,
+  isPersistedDay,
+  savedDayRows,
+  savedPlanDayTotals,
+  savedPlanTotals,
+} from '../src/lib/savedPlanView'
 import { describePersistError } from '../src/lib/weeklyPlanApi'
 import type { WeeklyPlanDay, WeeklyPlanLine } from '../src/types'
 
@@ -110,6 +116,17 @@ test('saved PN rows do not present daily shift totals as per-part hours', () => 
   assert.equal(rows[1].s1TotalMinutes, null)
   assert.equal(rows[1].s2TotalMinutes, null)
   assert.equal(rows[1].backlogPcs, 550)
+})
+
+test('saved allocation rows ignore inactive lines and days but include legacy rows', () => {
+  const inactiveLine = line([day({ ...savedDayA, active: true })], { active: false })
+  const inactiveDayLine = line([day({ ...savedDayA, active: false })])
+  const legacyLine = line([day({ ...savedDayA })])
+
+  assert.deepEqual(savedDayRows([inactiveLine, inactiveDayLine]), [])
+  assert.deepEqual(savedDayRows([legacyLine]).map((row) => row.key), ['day-a1'])
+  assert.equal(activeWeeklyPlanLineDemand(inactiveDayLine), 0)
+  assert.equal(activeWeeklyPlanLineDemand(line([])), 2200)
 })
 
 test('saved plan totals count daily allocation values once across PN rows', () => {
@@ -238,7 +255,10 @@ test('save and overwrite require explicit UAT opt-in and backend readiness', () 
   )
   assert.ok(page.includes('disabled={persistDisabled}'), 'disabled buttons missing')
   assert.ok(page.includes('stage4OperationsEnabled && ('), 'save controls must require the Stage 4 gate')
-  assert.ok(page.includes('stage4OperationsEnabled = STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true'), 'backend readiness must also gate operations')
+  assert.ok(
+    page.includes('stage4OperationsEnabled = !released && STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true'),
+    'backend readiness and release state must gate operations',
+  )
   assert.ok(!page.includes('A-02/A-06/A-08'), 'obsolete business blockers must not be shown')
 })
 

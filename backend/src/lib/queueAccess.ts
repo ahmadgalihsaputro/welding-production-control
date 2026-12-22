@@ -14,14 +14,22 @@ export interface PartSkillKey {
   partNumber: string
 }
 
+export interface WorkAreaKey {
+  line: string
+  type: string
+  process: string
+}
+
 export interface QueueAccessItem {
   line: string | null
   type: string
+  process?: string | null
   partNumber: string
   targetShift?: number | null
   productionDate?: Date | string | null
   planStatus?: string | null
   archived?: boolean
+  status?: string
 }
 
 export type AuthorizationResult = { ok: true } | { ok: false; status: number; message: string }
@@ -30,6 +38,7 @@ export type QueueScheduleState = 'scheduled' | 'active' | 'past' | 'invalid' | n
 export interface QueueAccessContext {
   effectiveShift?: 1 | 2 | null
   partSkills?: PartSkillKey[]
+  workAreas?: WorkAreaKey[]
   now?: Date
 }
 
@@ -83,6 +92,7 @@ export function authorizeQueueExecution(
   effectiveShift: 1 | 2 | null,
   partSkills: PartSkillKey[] = [],
   now = new Date(),
+  workAreas: WorkAreaKey[] = [],
 ): AuthorizationResult {
   if (!isRobotGPlannedQueueItem(item)) return { ok: true }
   const scheduleState = robotGQueueScheduleState(item, now)
@@ -111,6 +121,14 @@ export function authorizeQueueExecution(
     )
   ) {
     return denied('Operator belum memiliki User Skill untuk Part Number ini.')
+  }
+  if (
+    role !== 'leader' &&
+    !workAreas.some((area) =>
+      area.line === item.line && area.type === item.type && area.process === item.process,
+    )
+  ) {
+    return denied('Kanban ini berada di luar WorkArea operator.')
   }
   return { ok: true }
 }
@@ -163,8 +181,7 @@ export function visibleQueueItems<T extends QueueAccessItem>(
   areas: AreaKey[],
   context: QueueAccessContext = {},
 ): T[] {
-  if (role === 'admin' || role === 'leader') return items
-  if (role === 'management') {
+  if (role === 'admin' || role === 'leader' || role === 'management') {
     return items.filter((item) =>
       !isRobotGPlannedQueueItem(item) || robotGQueueScheduleState(item, context.now) === 'active',
     )
@@ -179,6 +196,7 @@ export function visibleQueueItems<T extends QueueAccessItem>(
       context.effectiveShift ?? null,
       context.partSkills,
       context.now,
+      context.workAreas,
     ).ok
   })
 }
@@ -188,7 +206,7 @@ export function authorizePrint(
   item: QueueAccessItem,
   areas: AreaKey[],
   effectiveShift: 1 | 2 | null,
-  context: Pick<QueueAccessContext, 'partSkills' | 'now'> = {},
+  context: Pick<QueueAccessContext, 'partSkills' | 'workAreas' | 'now'> = {},
 ): AuthorizationResult {
   if (!['operator_assy', 'operator_sub_assy', 'operator_both', 'leader', 'admin'].includes(role)) {
     return denied('Role ini tidak memiliki izin untuk mencetak kanban.')
@@ -196,7 +214,14 @@ export function authorizePrint(
   if (item.archived) {
     return denied('Antrean sudah dibatalkan dan tidak dapat dicetak.')
   }
-  const scheduleAccess = authorizeQueueExecution(role, item, effectiveShift, context.partSkills, context.now)
+  const scheduleAccess = authorizeQueueExecution(
+    role,
+    item,
+    effectiveShift,
+    context.partSkills,
+    context.now,
+    context.workAreas,
+  )
   if (!scheduleAccess.ok) return scheduleAccess
   // Admin is superuser: any area, any shift. Stock and status validation still run downstream.
   if (role === 'admin') return { ok: true }
@@ -228,6 +253,13 @@ export function authorizeQueueMutation(
     if (!privileged) return denied('Hanya admin atau leader yang dapat mengubah status.')
     if (
       isRobotGPlannedQueueItem(item) &&
+      context.nextStatus === 'waiting' &&
+      (item.status === 'running' || item.status === 'complete')
+    ) {
+      return denied('Pekerjaan Weekly Plan sudah dimulai atau selesai dan tidak dapat dikembalikan ke antrean.')
+    }
+    if (
+      isRobotGPlannedQueueItem(item) &&
       context.nextStatus !== 'waiting'
     ) {
       const scheduleAccess = authorizeQueueExecution(
@@ -236,6 +268,7 @@ export function authorizeQueueMutation(
         context.effectiveShift ?? null,
         context.partSkills,
         context.now,
+        context.workAreas,
       )
       if (!scheduleAccess.ok) return scheduleAccess
     }
@@ -247,6 +280,16 @@ export function authorizeQueueMutation(
   }
   if (!matchesOperatorArea(role, item, areas)) {
     return denied('Kanban ini berada di luar area kerja operator.')
+  }
+  if (isRobotGPlannedQueueItem(item)) {
+    return authorizeQueueExecution(
+      role,
+      item,
+      context.effectiveShift ?? null,
+      context.partSkills,
+      context.now,
+      context.workAreas,
+    )
   }
   return { ok: true }
 }

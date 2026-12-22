@@ -35,7 +35,8 @@ type HistoryPlan = {
   notes: string | null
   lines: Array<{
     partNumber: string
-    days: Array<{ collectDate: Date; customerCollectQty: number }>
+    active?: boolean
+    days: Array<{ collectDate: Date; customerCollectQty: number; active?: boolean }>
   }>
 }
 
@@ -62,8 +63,8 @@ function planFields(plan: HistoryPlan): Map<string, WeeklyPlanHistoryScalar> {
     ['periodEnd', dateValue(plan.periodEnd)],
     ['notes', plan.notes],
   ])
-  for (const line of plan.lines) {
-    for (const day of line.days) {
+  for (const line of plan.lines.filter((item) => item.active !== false)) {
+    for (const day of line.days.filter((item) => item.active !== false)) {
       fields.set(
         `lines.${line.partNumber}.days.${dateValue(day.collectDate)}.customerCollectQty`,
         day.customerCollectQty,
@@ -79,13 +80,19 @@ export function createWeeklyPlanHistoryChanges(plan: HistoryPlan): WeeklyPlanHis
     { field: 'periodEnd', before: null, after: dateValue(plan.periodEnd) },
   ]
   if (plan.notes !== null) fields.push({ field: 'notes', before: null, after: plan.notes })
-  const dayCount = plan.lines.reduce((sum, line) => sum + line.days.length, 0)
-  const customerCollectQty = plan.lines.reduce(
-    (sum, line) => sum + line.days.reduce((lineSum, day) => lineSum + day.customerCollectQty, 0),
+  const activeLines = plan.lines.filter((line) => line.active !== false)
+  const dayCount = activeLines.reduce(
+    (sum, line) => sum + line.days.filter((day) => day.active !== false).length,
+    0,
+  )
+  const customerCollectQty = activeLines.reduce(
+    (sum, line) => sum + line.days
+      .filter((day) => day.active !== false)
+      .reduce((lineSum, day) => lineSum + day.customerCollectQty, 0),
     0,
   )
   return {
-    summary: { lineCount: plan.lines.length, dayCount, customerCollectQty },
+    summary: { lineCount: activeLines.length, dayCount, customerCollectQty },
     fields,
   }
 }
@@ -95,8 +102,8 @@ export function editWeeklyPlanHistoryChanges(
   after: HistoryPlan,
 ): WeeklyPlanHistoryChanges {
   const fields = changedFields(planFields(before), planFields(after))
-  const beforeParts = new Set(before.lines.map((line) => line.partNumber))
-  const afterParts = new Set(after.lines.map((line) => line.partNumber))
+  const beforeParts = new Set(before.lines.filter((line) => line.active !== false).map((line) => line.partNumber))
+  const afterParts = new Set(after.lines.filter((line) => line.active !== false).map((line) => line.partNumber))
   return {
     summary: {
       addedParts: [...afterParts].filter((partNumber) => !beforeParts.has(partNumber)).length,

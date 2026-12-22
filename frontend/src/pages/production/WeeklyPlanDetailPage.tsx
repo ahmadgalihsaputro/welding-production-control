@@ -1,6 +1,6 @@
-import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
+import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Edit, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -12,8 +12,16 @@ import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { ApiError, describeApiError } from '../../lib/api'
 import { planDayDemand } from '../../lib/dailyAllocationView'
 import { backlogRows, buildWeeklyShiftView } from '../../lib/partShiftView'
-import { savedDayRows, savedPlanDayTotals, savedPlanTotals } from '../../lib/savedPlanView'
 import {
+  activeWeeklyPlanDays,
+  activeWeeklyPlanLineDemand,
+  activeWeeklyPlanLines,
+  savedDayRows,
+  savedPlanDayTotals,
+  savedPlanTotals,
+} from '../../lib/savedPlanView'
+import {
+  canEditWeeklyPlan,
   getWeeklyPlanDetailTabs,
   getOverloadInfo,
   getReleaseInfo,
@@ -21,6 +29,7 @@ import {
   hasOverload,
   summarizeWeeklyPlanReadiness,
   getWeeklyPlanScheduleStatus,
+  isRobotGPilotPlan,
 } from '../../lib/approvalReleaseView'
 import {
   approveWeeklyPlan,
@@ -32,6 +41,7 @@ import {
   getWeeklyPlanEligibleOperators,
   getWeeklyPlan,
   getWeeklyPlanHistory,
+  getWeeklyPlanOperationsStatus,
   releaseWeeklyPlanToQueue,
   scheduleWeeklyPlanToQueue,
   type WeeklyPlanApprovalInput,
@@ -89,12 +99,9 @@ function formatMinutesAsHours(minutes: number): string {
   return (minutes / 60).toFixed(2)
 }
 
-function isRobotGPilotPlan(plan: WeeklyProductionPlan | null): boolean {
-  return !!plan?.lines.length && plan.lines.every((line) => line.line === 'Robot G' && line.part?.type === 'Assy')
-}
-
 export function WeeklyPlanDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { confirm } = useConfirmation()
   const isAdmin = user?.role === 'admin'
@@ -113,6 +120,7 @@ export function WeeklyPlanDetailPage() {
   const [eligibleOperatorsLoading, setEligibleOperatorsLoading] = useState(false)
   const [eligibleOperatorsError, setEligibleOperatorsError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [operationsEnabled, setOperationsEnabled] = useState<boolean | null>(null)
   const [calculating, setCalculating] = useState(false)
   const calculationInFlightRef = useRef(false)
   const eligibleOperatorsLoadedPlanRef = useRef<string | null>(null)
@@ -182,6 +190,18 @@ export function WeeklyPlanDetailPage() {
   useEffect(() => {
     void loadPlan()
   }, [loadPlan])
+
+  useEffect(() => {
+    let active = true
+    void getWeeklyPlanOperationsStatus()
+      .then((status) => {
+        if (active) setOperationsEnabled(status.operationsEnabled)
+      })
+      .catch(() => {
+        if (active) setOperationsEnabled(false)
+      })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     eligibleOperatorsLoadedPlanRef.current = null
@@ -430,25 +450,34 @@ export function WeeklyPlanDetailPage() {
   const period = plan
     ? `${formatDateIndo(plan.periodStart)} – ${formatDateIndo(plan.periodEnd)}`
     : ''
-  const released = plan?.status === 'approved' && plan.lines.some((line) =>
-    line.days.some((day) => day.releaseKey || day.releasedAt))
+  const activePlanLines = plan ? activeWeeklyPlanLines(plan.lines) : []
+  const released = plan?.status === 'approved' && activePlanLines.some((line) =>
+    activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt))
   const hasSavedAllocation = plan ? savedDayRows(plan.lines).length > 0 : false
   const scheduleStatus = plan ? getWeeklyPlanScheduleStatus({
     planStatus: plan.status,
     hasPreview: result !== null,
     hasSavedAllocation,
     released,
+    operationsEnabled,
   }) : null
   const collectDates = plan
-    ? [...new Set(plan.lines.flatMap((line) => line.days.map((day) => day.collectDate.slice(0, 10))))].sort()
+    ? [...new Set(activePlanLines.flatMap((line) =>
+      activeWeeklyPlanDays(line.days).map((day) => day.collectDate.slice(0, 10))))].sort()
     : []
-  const collectLines = plan?.lines.filter((line) =>
+  const collectLines = activePlanLines.filter((line) =>
     line.partNumber.toLowerCase().includes(collectSearch.trim().toLowerCase())
     || line.line.toLowerCase().includes(collectSearch.trim().toLowerCase())) ?? []
   const collectPages = Math.max(1, Math.ceil(collectLines.length / 40))
   const readiness = result ? summarizeWeeklyPlanReadiness(result) : null
   const isRobotGPilot = isRobotGPilotPlan(plan)
-  const stage4OperationsEnabled = STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true
+  const canEditCurrentPlan = !!plan && canEditWeeklyPlan(
+    plan.status,
+    isRobotGPilot,
+    hasSavedAllocation,
+    released,
+  )
+  const stage4OperationsEnabled = !released && STAGE4_PERSIST_ACTIVATED && result?.operationalReady === true
   const detailTabs = getWeeklyPlanDetailTabs(
     stage4OperationsEnabled,
     plan ? savedDayRows(plan.lines).length > 0 : false,
@@ -497,19 +526,27 @@ export function WeeklyPlanDetailPage() {
                 <Calendar size={12} /> {period}
               </span>
               <span className="page-meta__item">
-                 {new Set(plan.lines.map((line) => line.partNumber)).size} part number • {new Set(plan.lines.map((line) => line.line)).size} line
+                  {new Set(activePlanLines.map((line) => line.partNumber)).size} part number • {new Set(activePlanLines.map((line) => line.line)).size} line
               </span>
               <span className="page-meta__item">
                 <Badge tone={plan.status === 'draft' ? 'orange' : plan.status === 'cancelled' ? 'danger' : 'success'}>
-                  {released ? 'Released' : plan.status === 'draft' ? 'Draft' : plan.status === 'approved' ? 'Disetujui' : 'Dibatalkan'}
+                  {released && isRobotGPilot
+                    ? 'Siap / Terjadwal'
+                    : released
+                      ? 'Released'
+                      : plan.status === 'draft'
+                        ? 'Draft'
+                        : plan.status === 'approved'
+                          ? 'Disetujui'
+                          : 'Dibatalkan'}
                 </Badge>
               </span>
             </>
           )
         }
-        actions={
-          isAdmin && plan?.status === 'draft' && (
-            <div className="weekly-plan-preview-actions">
+        actions={isAdmin && plan && (
+          <div className="weekly-plan-preview-actions">
+            {plan.status === 'draft' && (
               <Button
                 variant="primary"
                 leftIcon={<Calculator size={15} />}
@@ -518,9 +555,18 @@ export function WeeklyPlanDetailPage() {
               >
                 Hitung (Preview)
               </Button>
-            </div>
-          )
-        }
+            )}
+            {operationsEnabled && plan.status === 'approved' && canEditCurrentPlan && (
+              <Button
+                variant="secondary"
+                leftIcon={<Edit size={15} />}
+                onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
+              >
+                Edit Jadwal
+              </Button>
+            )}
+          </div>
+        )}
       />
 
       {scheduleStatus && (
@@ -532,7 +578,7 @@ export function WeeklyPlanDetailPage() {
       {notice && <Callout tone="info" title="Info">{notice}</Callout>}
       {loading && !plan && <Callout tone="info">Memuat data rencana…</Callout>}
 
-      {result && readiness && !readiness.productionReady && (
+      {result && !released && readiness && !readiness.productionReady && (
         <Callout tone="warning" role="status" title="Prasyarat produksi perlu ditinjau">
           <div className="cell-stack">
             {readiness.masterDataIssues.map((issue) => <span className="cell-sub" key={issue}>{issue}</span>)}
@@ -573,12 +619,12 @@ export function WeeklyPlanDetailPage() {
           </div>
         </Callout>
       )}
-      {result && readiness?.productionReady && (
+      {result && !released && readiness?.productionReady && (
         <Callout tone="success" title="Prasyarat produksi terpenuhi">
           Cycle Time, packaging, kapasitas shift, dan kalender lolos pemeriksaan kalkulasi.
         </Callout>
       )}
-      {result && result.weeklySummary.daysWithOverload > 0 && (
+      {result && !released && result.weeklySummary.daysWithOverload > 0 && (
         <Callout tone="danger" title="Overload terdeteksi">
           <AlertTriangle size={13} /> {result.weeklySummary.daysWithOverload} hari melebihi kapasitas
           ({formatMinutesAsHours(totals?.overloadMinutes ?? 0)} jam kelebihan).
@@ -590,9 +636,9 @@ export function WeeklyPlanDetailPage() {
 
       {plan && (
         <div className="weekly-plan-overview">
-          <StatCard label="Total Demand (pcs)" value={formatNumber(plan.lines.reduce((sum, line) => sum + line.customerCollectQty, 0))} icon={ClipboardList} tone="orange" />
-          <StatCard label="Jumlah Line" value={formatNumber(new Set(plan.lines.map((line) => line.line)).size)} icon={Layers} tone="sky" />
-          <StatCard label="Jumlah PN" value={formatNumber(new Set(plan.lines.map((line) => line.partNumber)).size)} icon={Activity} tone="purple" />
+          <StatCard label="Total Demand (pcs)" value={formatNumber(activePlanLines.reduce((sum, line) => sum + activeWeeklyPlanLineDemand(line), 0))} icon={ClipboardList} tone="orange" />
+          <StatCard label="Jumlah Line" value={formatNumber(new Set(activePlanLines.map((line) => line.line)).size)} icon={Layers} tone="sky" />
+          <StatCard label="Jumlah PN" value={formatNumber(new Set(activePlanLines.map((line) => line.partNumber)).size)} icon={Activity} tone="purple" />
         </div>
       )}
       <Tabs
@@ -634,9 +680,9 @@ export function WeeklyPlanDetailPage() {
                   <tr key={line.id}>
                   <th scope="row" className="mono">{line.partNumber}</th><td>{line.line}</td>
                     {collectDates.map((date) => <td className="num mono" key={date}>
-                      {line.days.find((day) => day.collectDate.slice(0, 10) === date)?.customerCollectQty ?? '—'}
+                      {activeWeeklyPlanDays(line.days).find((day) => day.collectDate.slice(0, 10) === date)?.customerCollectQty ?? '—'}
                     </td>)}
-                    <td className="num mono strong">{formatNumber(line.customerCollectQty)}</td>
+                    <td className="num mono strong">{formatNumber(activeWeeklyPlanLineDemand(line))}</td>
                   </tr>
                 ))}
                 {collectLines.length === 0 && <tr><td colSpan={collectDates.length + 3}>Tidak ada Part Number sesuai pencarian.</td></tr>}
@@ -653,13 +699,40 @@ export function WeeklyPlanDetailPage() {
 
       {visibleTab === 'ringkasan' && (
         <section className="card" style={{ display: 'grid', gap: 16 }}>
-          {!result && (
+          {!result && !released && (
             <Callout tone="info" title="Belum dihitung">
               Klik <strong>Hitung (Preview)</strong> untuk melihat alokasi produksi. Kalkulasi
               preview tidak menulis ke database.
             </Callout>
           )}
-          {result && totals && (
+          {released && plan && !hasSavedAllocation && (
+            <Callout tone="warning" role="status" title="Alokasi terbit belum tersedia">
+              Jadwal sudah diterbitkan, tetapi snapshot alokasi tidak tersedia. Hubungi Admin.
+            </Callout>
+          )}
+          {released && hasSavedAllocation && plan && (() => {
+            const savedTotals = savedPlanTotals(savedDayRows(plan.lines))
+            return (
+              <>
+                <div className="stat-grid">
+                  <StatCard label="Hari tersimpan" value={formatNumber(savedTotals.savedDayCount)} icon={Calendar} tone="orange" />
+                  <StatCard label="Planned tersimpan (pcs)" value={formatNumber(savedTotals.plannedPcs)} icon={Activity} tone="sky" />
+                  {savedTotals.backlogPcs > 0 && (
+                    <StatCard label="Backlog tersimpan (pcs)" value={formatNumber(savedTotals.backlogPcs)} icon={PackageX} tone="red" />
+                  )}
+                </div>
+                <WeeklyPlanShiftCards
+                  view={buildWeeklyShiftView(activePlanLines, null)}
+                  showEligibleOperators={isAdmin}
+                  eligibleOperators={eligibleOperators}
+                  eligibleOperatorsLoading={eligibleOperatorsLoading}
+                  eligibleOperatorsError={eligibleOperatorsError}
+                  onLoadEligibleOperators={() => void loadEligibleOperators()}
+                />
+              </>
+            )
+          })()}
+          {result && !released && totals && (
             <>
               <div className="stat-grid">
                 <StatCard label="Total Demand (pcs)" value={formatNumber(totals.demandPcs)} icon={ClipboardList} tone="orange" />
@@ -724,7 +797,7 @@ export function WeeklyPlanDetailPage() {
           )}
           {(!calculating || result) && (
             <WeeklyPlanShiftCards
-              view={buildWeeklyShiftView(plan.lines, result)}
+              view={buildWeeklyShiftView(activePlanLines, released ? null : result)}
               showEligibleOperators={isAdmin}
               eligibleOperators={eligibleOperators}
               eligibleOperatorsLoading={eligibleOperatorsLoading}
@@ -1347,7 +1420,7 @@ export function WeeklyPlanDetailPage() {
             <div><dt>Dibuat</dt><dd>{formatDateIndo(plan.createdAt)} oleh {plan.createdByName}</dd></div>
             <div><dt>Perubahan terakhir</dt><dd>{formatDateIndo(plan.updatedAt)} • revisi {plan.revision}</dd></div>
             {plan.approvedAt && <div><dt>Disetujui</dt><dd>{formatDateIndo(plan.approvedAt)} oleh {plan.approvedByName ?? '—'}{plan.approvalReason ? ` • ${plan.approvalReason}` : ''}</dd></div>}
-            {released && <div><dt>Dirilis</dt><dd>{plan.lines.flatMap((line) => line.days).filter((day) => day.releasedAt).length} baris tanggal telah dirilis.</dd></div>}
+            {released && <div><dt>Dirilis</dt><dd>{activePlanLines.flatMap((line) => activeWeeklyPlanDays(line.days)).filter((day) => day.releasedAt).length} baris tanggal telah dirilis.</dd></div>}
             {plan.cancelledAt && <div><dt>Dibatalkan</dt><dd>{formatDateIndo(plan.cancelledAt)} oleh {plan.cancelledByName ?? '—'}{plan.cancelReason ? ` • ${plan.cancelReason}` : ''}</dd></div>}
           </dl>
           {isAdmin && (

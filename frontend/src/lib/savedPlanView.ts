@@ -44,6 +44,20 @@ export interface SavedPlanTotals {
   overloadMinutes: number
 }
 
+export function activeWeeklyPlanLines(lines: readonly WeeklyPlanLine[]): WeeklyPlanLine[] {
+  return lines.filter((line) => line.active !== false)
+}
+
+export function activeWeeklyPlanDays(days: readonly WeeklyPlanDay[]): WeeklyPlanDay[] {
+  return days.filter((day) => day.active !== false)
+}
+
+export function activeWeeklyPlanLineDemand(line: WeeklyPlanLine): number {
+  return line.days.length > 0
+    ? activeWeeklyPlanDays(line.days).reduce((sum, day) => sum + day.customerCollectQty, 0)
+    : line.customerCollectQty
+}
+
 export function isPersistedDay(day: WeeklyPlanDay): boolean {
   return day.allocationStatus !== null
 }
@@ -132,8 +146,8 @@ function savedShiftPcs(day: WeeklyPlanDay, line: WeeklyPlanLine) {
 
 export function savedDayRows(lines: WeeklyPlanLine[]): SavedDayRow[] {
   const rows: SavedDayRow[] = []
-  for (const line of lines) {
-    for (const day of line.days) {
+  for (const line of activeWeeklyPlanLines(lines)) {
+    for (const day of activeWeeklyPlanDays(line.days)) {
       if (!isPersistedDay(day)) continue
       const snapshot = savedShiftPcs(day, line)
       rows.push({

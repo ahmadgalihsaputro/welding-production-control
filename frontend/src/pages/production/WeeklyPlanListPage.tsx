@@ -10,7 +10,21 @@ import { SearchInput } from '../../components/ui/SearchInput'
 import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { describeApiError } from '../../lib/api'
-import { cancelWeeklyPlan, listWeeklyPlans, type WeeklyPlanListResponse, type WeeklyProductionPlan, type WeeklyPlanStatus } from '../../lib/weeklyPlanApi'
+import {
+  cancelWeeklyPlan,
+  getWeeklyPlanOperationsStatus,
+  listWeeklyPlans,
+  type WeeklyPlanListResponse,
+  type WeeklyProductionPlan,
+  type WeeklyPlanStatus,
+} from '../../lib/weeklyPlanApi'
+import { canEditWeeklyPlan, isRobotGPilotPlan } from '../../lib/approvalReleaseView'
+import {
+  activeWeeklyPlanDays,
+  activeWeeklyPlanLineDemand,
+  activeWeeklyPlanLines,
+  savedDayRows,
+} from '../../lib/savedPlanView'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
 import type { Tone } from '../../types'
 
@@ -38,6 +52,7 @@ export function WeeklyPlanListPage() {
   const [loading, setLoading] = useState(true)
   const [cancelling, setCancelling] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [operationsEnabled, setOperationsEnabled] = useState(false)
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('active')
@@ -46,6 +61,18 @@ export function WeeklyPlanListPage() {
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void getWeeklyPlanOperationsStatus()
+      .then((status) => {
+        if (active) setOperationsEnabled(status.operationsEnabled)
+      })
+      .catch(() => {
+        if (active) setOperationsEnabled(false)
+      })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1) }, 250)
@@ -130,19 +157,19 @@ export function WeeklyPlanListPage() {
       key: 'lineCount',
       header: 'Jumlah Line',
       align: 'right',
-      render: (plan) => formatNumber(new Set(plan.lines.map((line) => line.line)).size),
+      render: (plan) => formatNumber(new Set(activeWeeklyPlanLines(plan.lines).map((line) => line.line)).size),
     },
     {
       key: 'partCount',
       header: 'Jumlah PN',
       align: 'right',
-      render: (plan) => formatNumber(new Set(plan.lines.map((line) => line.partNumber)).size),
+      render: (plan) => formatNumber(new Set(activeWeeklyPlanLines(plan.lines).map((line) => line.partNumber)).size),
     },
     {
       key: 'demand',
       header: 'Total Demand',
       align: 'right',
-      render: (plan) => <strong className="mono">{formatNumber(plan.lines.reduce((sum, line) => sum + line.customerCollectQty, 0))} pcs</strong>,
+      render: (plan) => <strong className="mono">{formatNumber(activeWeeklyPlanLines(plan.lines).reduce((sum, line) => sum + activeWeeklyPlanLineDemand(line), 0))} pcs</strong>,
     },
     {
       key: 'createdAt',
@@ -159,12 +186,15 @@ export function WeeklyPlanListPage() {
       header: 'Status',
       render: (plan) => {
         const config = statusConfig[plan.status]
-        const isReleased = plan.status === 'approved' && plan.lines.some((line) =>
-          line.days.some((day) => day.releaseKey || day.releasedAt),
+        const isReleased = plan.status === 'approved' && activeWeeklyPlanLines(plan.lines).some((line) =>
+          activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt),
         )
+        const isScheduledPilot = isReleased && isRobotGPilotPlan(plan)
         return (
           <div className="cell-stack">
-            <Badge tone={isReleased ? 'sky' : config.tone}>{isReleased ? 'Released' : config.label}</Badge>
+            <Badge tone={isScheduledPilot ? 'success' : isReleased ? 'sky' : config.tone}>
+              {isScheduledPilot ? 'Siap / Terjadwal' : isReleased ? 'Released' : config.label}
+            </Badge>
           </div>
         )
       },
@@ -173,8 +203,18 @@ export function WeeklyPlanListPage() {
       key: 'actions',
       header: 'Aksi',
       align: 'center' as const,
-      render: (plan) => (
-        <div className="action-buttons">
+      render: (plan) => {
+        const isReleased = plan.status === 'approved' && activeWeeklyPlanLines(plan.lines).some((line) =>
+          activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt),
+        )
+        const editable = canEditWeeklyPlan(
+          plan.status,
+          isRobotGPilotPlan(plan),
+          savedDayRows(plan.lines).length > 0,
+          isReleased,
+        ) && (plan.status === 'draft' || operationsEnabled)
+        return (
+          <div className="action-buttons">
           <Button
             variant="ghost"
             size="sm"
@@ -188,9 +228,9 @@ export function WeeklyPlanListPage() {
             size="sm"
             leftIcon={<Edit size={14} />}
             onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
-            disabled={!isAdmin || plan.status !== 'draft' || cancelling === plan.id}
+            disabled={!isAdmin || !editable || cancelling === plan.id}
             aria-label={`Edit ${plan.planNumber}`}
-            title={plan.status !== 'draft' ? 'Hanya draft yang bisa diedit' : 'Edit rencana'}
+            title={editable ? plan.status === 'draft' ? 'Edit rencana' : 'Edit jadwal' : 'Jadwal tidak dapat diedit saat ini'}
           />
           {isAdmin && plan.status === 'draft' && (
             <Button
@@ -203,8 +243,9 @@ export function WeeklyPlanListPage() {
               title="Batalkan rencana"
             />
           )}
-        </div>
-      ),
+          </div>
+        )
+      },
     },
   ]
 

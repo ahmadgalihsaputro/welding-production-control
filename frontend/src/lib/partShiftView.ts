@@ -73,8 +73,10 @@ export function buildWeeklyShiftView(
   lines: WeeklyPlanLine[],
   preview: WeeklyPlanCalculateResponse | null,
 ): WeeklyShiftView {
-  const plannedDates = [...new Set(lines.flatMap((line) => line.days.map((day) => dateOnly(day.collectDate))))].sort()
-  const planByPart = new Map(lines.map((line) => [line.partNumber, line]))
+  const activeLines = lines.filter((line) => line.active !== false)
+  const plannedDates = [...new Set(activeLines.flatMap((line) =>
+    line.days.filter((day) => day.active !== false).map((day) => dateOnly(day.collectDate))))].sort()
+  const planByPart = new Map(activeLines.map((line) => [line.partNumber, line]))
 
   if (preview) {
     const plannedDateSet = new Set(plannedDates)
@@ -177,7 +179,7 @@ export function buildWeeklyShiftView(
     }
   }
 
-  const savedRows = savedDayRows(lines)
+  const savedRows = savedDayRows(activeLines)
   const savedCollectDates = new Set(savedRows.map((row) => row.collectDate))
   const dates = [...new Set([
     ...savedRows.map((row) => row.productionDate ?? row.collectDate),
