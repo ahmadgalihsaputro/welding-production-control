@@ -4,7 +4,7 @@ import { test } from 'node:test'
 
 
 const { prisma } = await import('../../src/shared/prisma.js')
-const { defaultScanProcessDeps, processScanRequest } = await import('../../src/lib/scanProcess.js')
+const { defaultScanProcessDeps, processScanRequest } = await import('../../src/modules/scan/scanProcess.js')
 import { queueEventBus } from '../../src/shared/scanEvents.js'
 import type { ScanEvent } from '../../src/shared/scanEvents.js'
 

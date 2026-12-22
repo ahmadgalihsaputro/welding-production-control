@@ -1,5 +1,5 @@
-import { prisma } from '../shared/prisma.js'
-import type { ScanEvent } from '../shared/scanEvents.js'
+import { prisma } from '../../shared/prisma.js'
+import type { ScanEvent } from '../../shared/scanEvents.js'
 
 export interface ScanPendingCounts {
   assy: number

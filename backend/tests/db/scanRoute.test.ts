@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-const source = readFileSync(new URL('../../src/routes/scan.ts', import.meta.url), 'utf8')
-const processor = readFileSync(new URL('../../src/lib/scanProcess.ts', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../src/modules/scan/scan.ts', import.meta.url), 'utf8')
+const processor = readFileSync(new URL('../../src/modules/scan/scanProcess.ts', import.meta.url), 'utf8')
 
 test('supplier scan derives an idempotency key when client omits one', () => {
   assert.ok(processor.includes('deriveHidIdempotencyKey'))

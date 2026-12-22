@@ -164,7 +164,7 @@ test('plain part number scan of active production part returns partType for prod
 })
 
 test('scan processor uses the resolved code and resolves before authorization', () => {
-  const process = readFileSync(new URL('../../src/lib/scanProcess.ts', import.meta.url), 'utf8')
+  const process = readFileSync(new URL('../../src/modules/scan/scanProcess.ts', import.meta.url), 'utf8')
   assert.ok(process.includes('deps.createProduction(resolved.code, actor, new Date(input.now))'))
   assert.ok(process.indexOf('deps.resolveCode(') < process.indexOf('deps.authorize('))
 })
@@ -175,7 +175,7 @@ test('supplier helper marks both existing-row replay paths', () => {
 })
 
 test('scan route resolves the code before role authorization', () => {
-  const source = readFileSync(new URL('../../src/routes/scan.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/scan/scan.ts', import.meta.url), 'utf8')
   const lib = readFileSync(new URL('../../src/shared/scan.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('processScanRequest'))
   assert.ok(lib.includes('resolveKanbanScanCode'))

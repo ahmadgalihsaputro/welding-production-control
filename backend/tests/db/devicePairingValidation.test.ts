@@ -34,6 +34,6 @@ test('users.ts uses the normalizer in saveDevice', () => {
 })
 
 test('scan.ts /devices restricts full pairing codes to leader and admin', () => {
-  const scanSource = readFileSync(new URL('../../src/routes/scan.ts', import.meta.url), 'utf8')
+  const scanSource = readFileSync(new URL('../../src/modules/scan/scan.ts', import.meta.url), 'utf8')
   assert.ok(scanSource.includes("router.get('/devices', authenticate, requireRole('leader', 'admin')"))
 })
