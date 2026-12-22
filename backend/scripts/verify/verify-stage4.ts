@@ -12,7 +12,7 @@ import {
   loadLevelingDays,
   type KanbanUnit,
   type ActiveShiftConfig,
-} from './src/lib/kanbanAllocation.js'
+} from '../../src/lib/kanbanAllocation.js'
 
 const BOTH: ActiveShiftConfig = { s1Active: true, s2Active: true }
 const S1_ONLY: ActiveShiftConfig = { s1Active: true, s2Active: false }

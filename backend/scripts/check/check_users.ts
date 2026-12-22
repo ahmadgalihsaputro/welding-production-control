@@ -1,4 +1,4 @@
-import { prisma } from './src/lib/prisma.js'
+import { prisma } from '../../src/lib/prisma.js'
 
 const users = await prisma.user.findMany({
   select: { id: true, username: true, employeeId: true, name: true, role: true, roleLabel: true, status: true }
