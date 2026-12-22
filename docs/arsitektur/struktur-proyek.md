@@ -11,7 +11,7 @@ Inventaris workspace WPC. Revisi struktur: 22 Desember 2026. Dokumen ini menjela
 | [`docs/`](../) | Indeks, arsitektur, riwayat pekerjaan, dan bukti pengujian. |
 | [`data/`](../../data/) | Workbook komposisi Robot G. |
 | [`_archive/`](../../_archive/) | Catatan arsip dan berkas yang menunggu keputusan. |
-| [`tmp/`](../../tmp/) | Lokasi sementara yang masih berisi skrip pemeriksaan lama. |
+| `tmp/` | Folder kerja lokal lama; tidak perlu ada di checkout baru. |
 
 Lihat [peta perpindahan file](peta-perpindahan-file.md) untuk mencari nama atau lokasi lama.
 
@@ -47,7 +47,7 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 | [`.superpowers/sdd/`](../../.superpowers/sdd/) | Catatan kerja: progres conformance P1–P3 dan laporan pemrosesan scan realtime. |
 | `.git/`, `node_modules/` | Metadata Git lokal dan dependensi npm yang terpasang di root. |
 | `audit.log` | Log audit lokal. |
-| [`tmp/check-db.mjs`](../../tmp/check-db.mjs) | Skrip pemeriksaan database yang tersimpan di area kerja sementara proyek. |
+| [Arsip skrip lama](../../_archive/README.md) | Catatan skrip pemeriksaan database yang tidak lagi dipakai. |
 | [`backend/scripts/sql/check_cal.sql`](../../backend/scripts/sql/check_cal.sql), [`check_seq.sql`](../../backend/scripts/sql/check_seq.sql), [`check_shift.sql`](../../backend/scripts/sql/check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
 | [`backend/scripts/sql/check_parts.sql`](../../backend/scripts/sql/check_parts.sql), [`check_parts2.sql`](../../backend/scripts/sql/check_parts2.sql), [`check_parts3.sql`](../../backend/scripts/sql/check_parts3.sql), [`check_parts4.sql`](../../backend/scripts/sql/check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
 | [`data/komposisi_robot_g.xlsx`](../../data/komposisi_robot_g.xlsx) | Workbook komposisi Robot G. Skrip seed masih mencari `KOMPOSISI RB.G.xlsx`, nama yang dikecualikan oleh `.gitignore` baris 16. |
