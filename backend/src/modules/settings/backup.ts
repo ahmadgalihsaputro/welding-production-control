@@ -5,13 +5,13 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import { env } from '../config/env.js'
-import { prisma } from '../shared/prisma.js'
+import { env } from '../../config/env.js'
+import { prisma } from '../../shared/prisma.js'
 
 const execFileAsync = promisify(execFile)
 
 const here = dirname(fileURLToPath(import.meta.url))
-export const backupDir = resolve(here, '../../backups')
+export const backupDir = resolve(here, '../../../backups')
 
 export const BACKUP_TIMEZONE = 'Asia/Jakarta'
 

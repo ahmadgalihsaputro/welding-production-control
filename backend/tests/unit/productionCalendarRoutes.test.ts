@@ -30,12 +30,12 @@ const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.endsWith('/prisma.js')) return { url: prismaMock, shortCircuit: true }
     if (specifier.endsWith('/middleware/auth.js')) return { url: authMock, shortCircuit: true }
-    if (specifier.endsWith('/lib/backup.js')) return { url: backupMock, shortCircuit: true }
+    if (specifier === './backup.js') return { url: backupMock, shortCircuit: true }
     if (specifier.endsWith('/shared/printingSettings.js')) return { url: printingMock, shortCircuit: true }
     return nextResolve(specifier, context)
   },
 })
-const { default: router } = await import('../../src/routes/settings.js')
+const { default: router } = await import('../../src/modules/settings/settings.js')
 const app = express()
 app.use(express.json())
 app.use('/api/settings', router)

@@ -2,7 +2,7 @@ import '../helpers/testDbGuard.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-const { backupConnectionArgs, isBackupDue } = await import('../../src/lib/backup.js')
+const { backupConnectionArgs, isBackupDue } = await import('../../src/modules/settings/backup.js')
 
 const settings = { automatic: true, schedule: '02:00', retentionDays: 30 }
 
@@ -39,7 +39,7 @@ test('pg_dump receives the password through PGPASSWORD, never through argv', () 
 })
 
 test('backup writes a temp file and prunes only after a successful dump', () => {
-  const source = readFileSync(new URL('../../src/lib/backup.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/settings/backup.ts', import.meta.url), 'utf8')
   const runStart = source.indexOf('export async function runBackup')
   const block = source.slice(runStart, source.indexOf('export function startBackupScheduler', runStart))
   assert.ok(block.includes('.tmp'), 'dump must target a temporary file')
@@ -50,7 +50,7 @@ test('backup writes a temp file and prunes only after a successful dump', () => 
 test('scheduler is started by the server and cannot crash it', () => {
   const server = readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8')
   assert.ok(server.includes('startBackupScheduler'), 'server must start the backup scheduler')
-  const source = readFileSync(new URL('../../src/lib/backup.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/settings/backup.ts', import.meta.url), 'utf8')
   assert.ok(source.includes('pg_try_advisory_lock'), 'scheduler must take a cross-process lock')
   assert.ok(source.includes('withBackupLock'), 'manual and automatic runs must share one lock')
   const start = source.indexOf('export function startBackupScheduler')
@@ -59,7 +59,7 @@ test('scheduler is started by the server and cannot crash it', () => {
 })
 
 test('backup download is Admin only', () => {
-  const source = readFileSync(new URL('../../src/routes/settings.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../src/modules/settings/settings.ts', import.meta.url), 'utf8')
   const start = source.indexOf("'/backups/:file/download'")
   const route = source.slice(start, source.indexOf("router.post('/backups/cleanup'", start))
   assert.ok(route.includes("requireRole('admin')"), 'backup download must be admin only')
