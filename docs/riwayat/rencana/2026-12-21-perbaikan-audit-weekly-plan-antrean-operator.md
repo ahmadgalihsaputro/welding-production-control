@@ -8,7 +8,7 @@
 
 **Teknologi:** TypeScript, Express, Prisma/PostgreSQL, React, `node:test`.
 
-**Spesifikasi:** [Alur Task 1–4](2026-12-21-weekly-plan-siap-dan-antrean-operator.md) dan [desain pilot Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
+**Spesifikasi:** [Alur Task 1–4](2026-12-21-weekly-plan-siap-dan-antrean-operator.md) dan [desain pilot Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
 
 ## Keputusan desain untuk ditinjau
 

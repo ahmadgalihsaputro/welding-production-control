@@ -10,7 +10,7 @@
 
 **Tech Stack:** TypeScript, React, Express, Prisma/PostgreSQL, `node:test`.
 
-**Spec:** [Aturan pembagian order](../specs/2026-12-19-weekly-schedule-order-box-shift-balance-design.md), [desain pilot Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md), dan [rencana Tahap 1–5](2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md). Usulan ini mengubah prioritas hasil harian dan cara konfirmasi rilis pada dokumen lama jika disetujui.
+**Spec:** [Aturan pembagian order](../spesifikasi/2026-12-19-weekly-schedule-order-box-shift-balance-design.md), [desain pilot Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md), dan [rencana Tahap 1–5](2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md). Usulan ini mengubah prioritas hasil harian dan cara konfirmasi rilis pada dokumen lama jika disetujui.
 
 ## Apa yang terjadi sekarang
 

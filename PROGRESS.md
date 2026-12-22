@@ -1,8 +1,8 @@
 # Progress & Safety Status
 
 ## Pilot Weekly Schedule Assy — Robot G (2026-12-19)
-- **Eksekusi remediasi 2026-12-20:** Task 0–8 selesai untuk cakupan uji terisolasi sesuai [rencana audit](docs/superpowers/plans/2026-12-20-weekly-schedule-remediasi-audit.md). [Serah terima laptop kantor](NEXT-STEP.md#serah-terima-laptop-kantor--weekly-schedule-robot-g-2026-12-20) merangkum hasil dan langkah validasi salinan DB.
-- **Rencana Tahap 1–5 terdokumentasi:** [Rencana dan pengujian pilot](docs/superpowers/plans/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md) memuat skenario tes, kriteria lulus, dan keputusan sebelum aktivasi. [Rincian teknis Tahap 1](docs/superpowers/plans/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1.md) tetap menjadi panduan UI.
+- **Eksekusi remediasi 2026-12-20:** Task 0–8 selesai untuk cakupan uji terisolasi sesuai [rencana audit](docs/riwayat/rencana/2026-12-20-weekly-schedule-remediasi-audit.md). [Serah terima laptop kantor](NEXT-STEP.md#serah-terima-laptop-kantor--weekly-schedule-robot-g-2026-12-20) merangkum hasil dan langkah validasi salinan DB.
+- **Rencana Tahap 1–5 terdokumentasi:** [Rencana dan pengujian pilot](docs/riwayat/rencana/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md) memuat skenario tes, kriteria lulus, dan keputusan sebelum aktivasi. [Rincian teknis Tahap 1](docs/riwayat/rencana/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1.md) tetap menjadi panduan UI.
 - **Keputusan:** pilot Robot G memakai hasil rencana per tanggal/shift/PN dan kelayakan operator dari User Skill. Operator bisa berpindah line; penetapan kapasitas operator per line ditunda.
 - **Audit lokal baca-saja:** kedua shift aktif, masing-masing 1 operator. Shift 1 lembur 150 menit; kalkulasi menandai perbedaan dengan angka 200. Kalender masih `default`; gate rilis nonaktif. Draft terbaru `WPP-261219-3OOQ` tidak memiliki PN berdemand dengan Cycle Time atau packaging kosong/tidak valid.
 - **User Skill:** lima PN Assy Robot G aktif ditemukan; belum ada skill PN eksplisit dari akun operator Assy aktif untuk kelimanya. Tidak ada skill yang ditambahkan.

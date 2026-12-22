@@ -5,7 +5,7 @@ Frontend aplikasi **Welding Production Control (WPC)** berbasis **React + TypeSc
 dan dark mode**. Seluruh modul pada blueprint `fe/WPC_Application_Menu_UI_Blueprint.html` sudah
 direpresentasikan sebagai halaman terpisah dengan data demo yang saling terhubung.
 
-![Dashboard WPC](docs/screenshots/dashboard-light.png)
+![Dashboard WPC](../docs/bukti-qa/frontend-screenshots/dashboard-light.png)
 
 ---
 
@@ -32,13 +32,13 @@ direpresentasikan sebagai halaman terpisah dengan data demo yang saling terhubun
 
 | Login | Dark mode |
 | --- | --- |
-| ![Login](docs/screenshots/login.png) | ![Dashboard dark](docs/screenshots/dashboard-dark.png) |
+| ![Login](../docs/bukti-qa/frontend-screenshots/login.png) | ![Dashboard dark](../docs/bukti-qa/frontend-screenshots/dashboard-dark.png) |
 
 | Master Data | Reports |
 | --- | --- |
-| ![Master data](docs/screenshots/master-data.png) | ![NG report](docs/screenshots/reports-ng.png) |
+| ![Master data](../docs/bukti-qa/frontend-screenshots/master-data.png) | ![NG report](../docs/bukti-qa/frontend-screenshots/reports-ng.png) |
 
-![Tampilan mobile](docs/screenshots/mobile.png)
+![Tampilan mobile](../docs/bukti-qa/frontend-screenshots/mobile.png)
 
 ---
 

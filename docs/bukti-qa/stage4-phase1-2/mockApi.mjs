@@ -1,5 +1,5 @@
 // QA-only mock API for Stage 4 Phase 1 & 2 visual QA. Not app source.
-// Usage: node docs/qa/stage4-phase1-2/mockApi.mjs  (binds 127.0.0.1:4400)
+// Usage: node docs/bukti-qa/stage4-phase1-2/mockApi.mjs  (binds 127.0.0.1:4400)
 // Fixtures are isolated; no database is touched.
 import { createServer } from 'node:http'
 

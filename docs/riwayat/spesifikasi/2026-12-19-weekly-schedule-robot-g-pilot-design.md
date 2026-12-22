@@ -1,6 +1,6 @@
 # Pilot Weekly Schedule Assy — Robot G
 
-Status: perencanaan saja. [Rencana Tahap 1–5 dan pengujian](../plans/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md) serta [rincian teknis Tahap 1](../plans/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1.md) sudah tersedia. Belum ada izin eksekusi atau perubahan aplikasi/data.
+Status: perencanaan saja. [Rencana Tahap 1–5 dan pengujian](../rencana/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md) serta [rincian teknis Tahap 1](../rencana/2026-12-19-weekly-schedule-robot-g-pilot-tahap-1.md) sudah tersedia. Belum ada izin eksekusi atau perubahan aplikasi/data.
 
 ## Tujuan dan cakupan
 

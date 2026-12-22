@@ -10,7 +10,7 @@
 
 **Tech Stack:** React, TypeScript, CSS proyek, `node:test`, dan `tsx` yang sudah dipakai proyek.
 
-**Spec:** [Pilot Weekly Schedule Assy — Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
+**Spec:** [Pilot Weekly Schedule Assy — Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
 
 ## Global Constraints
 

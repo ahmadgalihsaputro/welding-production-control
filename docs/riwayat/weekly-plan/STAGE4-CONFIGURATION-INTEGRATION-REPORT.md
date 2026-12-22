@@ -13,7 +13,7 @@ holiday, lalu workday; override ikut dipakai load leveling. Cuti bersama tetap
 kandidat. Kalender fallback tidak sah untuk readiness. Keputusan A-02, A-06,
 A-08 dan cycle time provisional masih memblokir operasi.
 
-[Laporan hard gate](docs/superpowers/weekly-production-planning/STAGE4-BACKEND-HARD-GATE-REPORT.md)
+[Laporan hard gate](STAGE4-BACKEND-HARD-GATE-REPORT.md)
 memuat hasil terbaru (backend 296/296, frontend 268/268, typecheck/build lulus).
 Hasil DB historis di bawah tidak diulang; env test tidak tersedia.
 

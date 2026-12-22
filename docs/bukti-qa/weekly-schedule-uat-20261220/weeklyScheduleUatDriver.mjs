@@ -27,7 +27,7 @@ const employeeIds = ['UATLD01', 'UATOP01', 'UATNS01']
 const phase = process.argv[2]
 
 if (!['before', 'at'].includes(phase)) {
-  throw new Error('Usage: node --import=tsx docs/qa/weekly-schedule-uat-20261220/weeklyScheduleUatDriver.mjs before|at')
+  throw new Error('Usage: node --import=tsx docs/bukti-qa/weekly-schedule-uat-20261220/weeklyScheduleUatDriver.mjs before|at')
 }
 
 mkdirSync(output, { recursive: true })

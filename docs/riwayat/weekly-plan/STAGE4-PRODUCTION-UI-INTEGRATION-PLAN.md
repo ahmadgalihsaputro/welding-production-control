@@ -307,7 +307,7 @@ Setiap fase kecil, teruji, dan tidak menyentuh backend:
    0 console error; frontend test 252/252, backend 280/280, typecheck, build lulus.
    Cakupan baru: role non-Admin, rencana cancelled, state sebelum kalkulasi, dan
    tidak ada request persist/overwrite/approval/release dari UI.
-   Bukti: [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md),
+   Bukti: [docs/qa/stage4-phase1-2/README.md](../../bukti-qa/stage4-phase1-2/README.md),
    [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRESSION-REPORT.md).
 
 Hasil implementasi fase 1 & 2:

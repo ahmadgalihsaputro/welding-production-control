@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Express, Prisma/PostgreSQL, React, `node:test`.
 
-**Spec:** [Alur yang disepakati](#alur-yang-disepakati) di bawah. [Desain pilot Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md) tetap menjadi acuan untuk stok, akses kerja, dan aktivasi. Alur satu klik menggantikan langkah rilis manual pada desain lama untuk lingkup ini.
+**Spec:** [Alur yang disepakati](#alur-yang-disepakati) di bawah. [Desain pilot Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md) tetap menjadi acuan untuk stok, akses kerja, dan aktivasi. Alur satu klik menggantikan langkah rilis manual pada desain lama untuk lingkup ini.
 
 ## Alur yang disepakati
 

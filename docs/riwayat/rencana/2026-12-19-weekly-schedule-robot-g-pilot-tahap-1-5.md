@@ -10,7 +10,7 @@
 
 **Tech Stack:** TypeScript, React, Express, Prisma/PostgreSQL, `node:test`, dan runtime UAT yang sudah ada.
 
-**Spec:** [Desain pilot Weekly Schedule Assy — Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
+**Spec:** [Desain pilot Weekly Schedule Assy — Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md).
 
 ## Ketentuan bersama
 

@@ -2,7 +2,7 @@
 
 ## Serah terima laptop kantor — Weekly Schedule Robot G (2026-12-20)
 
-**Posisi terakhir:** Task 0–8 pada [rencana remediasi](docs/superpowers/plans/2026-12-20-weekly-schedule-remediasi-audit.md) selesai untuk cakupan uji terisolasi di Linux. Mulai dari verifikasi salinan database kantor. Migrasi live dan aktivasi pilot masih menunggu persetujuan tertulis terpisah.
+**Posisi terakhir:** Task 0–8 pada [rencana remediasi](docs/riwayat/rencana/2026-12-20-weekly-schedule-remediasi-audit.md) selesai untuk cakupan uji terisolasi di Linux. Mulai dari verifikasi salinan database kantor. Migrasi live dan aktivasi pilot masih menunggu persetujuan tertulis terpisah.
 
 | Task | Hasil |
 |---|---|
@@ -16,7 +16,7 @@
 | 7 — Scan dan stok | Retry tidak menggandakan ledger. Koreksi transaksi stock-only tetap melalui rekonsiliasi manual. |
 | 8 — UAT | Draft sampai antrean, cetak dengan stub, scan, dan ledger diuji. Satu cetak `+25`, satu pickup `−25`, saldo neto `0`. |
 
-**Bukti Linux:** backend 381/381, frontend 372/372, DB terisolasi 315/315 tanpa skip. Typecheck dan build kedua sisi lulus. Browser UAT 72/72 (57 sebelum shift, 15 saat shift). Lihat [bukti UAT](docs/qa/weekly-schedule-uat-20261220/evidence.json) dan [bukti UI responsif](docs/qa/weekly-schedule-responsive-20261220/task-6-evidence.md). Replay setelah Master Data `process`/`type` berubah juga lolos regresi. Detail kuantitas awal per PN/tanggal pada event Create History masih ditunda.
+**Bukti Linux:** backend 381/381, frontend 372/372, DB terisolasi 315/315 tanpa skip. Typecheck dan build kedua sisi lulus. Browser UAT 72/72 (57 sebelum shift, 15 saat shift). Lihat [bukti UAT](docs/bukti-qa/weekly-schedule-uat-20261220/evidence.json) dan [bukti UI responsif](docs/bukti-qa/weekly-schedule-responsive-20261220/task-6-evidence.md). Replay setelah Master Data `process`/`type` berubah juga lolos regresi. Detail kuantitas awal per PN/tanggal pada event Create History masih ditunda.
 
 ### 1. Ambil kode dari GitHub
 
@@ -47,7 +47,7 @@ Gunakan konfigurasi kantor sebagai acuan untuk `backend/.env` dan konfigurasi fr
    - `20261220130000_weekly_plan_release_slots`
    - `20261220140000_weekly_plan_history_events`
 
-   Migrasi ini menambah kolom nullable, tabel, dan indeks tanpa mengisi ulang data historis. Jika riwayat berbeda, ada migrasi gagal, atau objek pending sudah ada, berhenti dan cek riwayat serta struktur database. Audit lama pernah menemukan perbedaan schema; lihat [runbook rekonsiliasi](docs/superpowers/weekly-production-planning/STAGE4-PRODUCTION-DEPLOYMENT-RUNBOOK.md). Status migrasi saja tidak membuktikan struktur aktual cocok.
+   Migrasi ini menambah kolom nullable, tabel, dan indeks tanpa mengisi ulang data historis. Jika riwayat berbeda, ada migrasi gagal, atau objek pending sudah ada, berhenti dan cek riwayat serta struktur database. Audit lama pernah menemukan perbedaan schema; lihat [runbook rekonsiliasi](docs/riwayat/weekly-plan/STAGE4-PRODUCTION-DEPLOYMENT-RUNBOOK.md). Status migrasi saja tidak membuktikan struktur aktual cocok.
 4. Setelah riwayat dan schema **salinan** cocok dengan baseline, terapkan migrasi pending pada salinan. Jika status sudah terbaru dan struktur cocok, lewati `migrate deploy`. Pastikan status akhir terbaru sebelum menyalakan aplikasi.
 
    ```sh
@@ -272,7 +272,7 @@ Nilai di bawah berasal dari pemeriksaan lama, bukan pembacaan kondisi sekarang. 
 
 ## Manual UAT checkpoint (2026-12-17)
 - Browser UAT status: **BLOCKED / PENDING**. Agent has no browser session/DOMShell executor; no visual or authenticated live-data checks were performed.
-- User-fillable checklist: [STAGE4-MANUAL-UAT-CHECKLIST.md](./docs/superpowers/weekly-production-planning/STAGE4-MANUAL-UAT-CHECKLIST.md).
+- User-fillable checklist: [STAGE4-MANUAL-UAT-CHECKLIST.md](./docs/riwayat/weekly-plan/STAGE4-MANUAL-UAT-CHECKLIST.md).
 - Checklist covers modal, exact Master Data part identifiers/values, allocation/backlog comparison, ShiftConfig, ProductionCalendar, existing Weekly Plan allocation/readiness, findings, and optional screenshots.
 - No assumed results were filled. Keep Stage 4 NO-GO until manual checks and blockers are resolved.
 

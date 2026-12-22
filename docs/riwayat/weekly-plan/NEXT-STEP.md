@@ -256,7 +256,7 @@ Laporan regresi akhir: [STAGE4-FINAL-REGRESSION-REPORT.md](./STAGE4-FINAL-REGRES
 - QA browser headless Edge (CDP) + API mock: Fase 1–2 46/46, Fase 3 35/35,
   Fase 4 31/31, Fase 5 27/27, Fase 6–7 42/42. Total 181/181 check lulus,
   0 console error. Bukti, fixture, dan cara ulang:
-  [docs/qa/stage4-phase1-2/README.md](../../qa/stage4-phase1-2/README.md).
+  [docs/qa/stage4-phase1-2/README.md](../../bukti-qa/stage4-phase1-2/README.md).
 - Frontend test 252/252 lulus. Typecheck dan build frontend lulus.
 - Backend test 280/280 dan typecheck lulus. Backend/algoritma tidak diubah.
 - Verifikasi integrasi persistence (2026-12-15) **lulus**: preflight

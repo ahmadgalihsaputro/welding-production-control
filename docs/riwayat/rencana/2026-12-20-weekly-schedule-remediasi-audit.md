@@ -10,7 +10,7 @@
 
 **Tech Stack:** TypeScript, React, Express, Prisma/PostgreSQL, `node:test`, Chromium.
 
-**Spec:** [Aturan Qty Collect dan antrean 20 Desember](2026-12-20-weekly-schedule-qty-collect-dan-antrean-assy.md), [pilot Robot G](../specs/2026-12-19-weekly-schedule-robot-g-pilot-design.md), dan [Tahap 2B, 3, 4, 5](2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md). Status tahap pada dokumen lama tidak menggantikan bukti di checklist ini.
+**Spec:** [Aturan Qty Collect dan antrean 20 Desember](2026-12-20-weekly-schedule-qty-collect-dan-antrean-assy.md), [pilot Robot G](../spesifikasi/2026-12-19-weekly-schedule-robot-g-pilot-design.md), dan [Tahap 2B, 3, 4, 5](2026-12-19-weekly-schedule-robot-g-pilot-tahap-1-5.md). Status tahap pada dokumen lama tidak menggantikan bukti di checklist ini.
 
 ## Batas dan pilihan desain
 
