@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { weeklyPlanListWhere } from '../../src/lib/weeklyPlanList'
+import { weeklyPlanListWhere } from '../../src/modules/weekly-plan/weeklyPlanList'
 
 test('searches WPP, notes and part numbers across all pages before pagination', () => {
   assert.deepEqual(weeklyPlanListWhere(undefined, '  WPP-261217  '), {

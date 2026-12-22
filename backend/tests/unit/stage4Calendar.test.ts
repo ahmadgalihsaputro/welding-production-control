@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { computePlanAllocations } from '../../src/lib/productionPlanningCore.js'
+import { computePlanAllocations } from '../../src/modules/weekly-plan/productionPlanningCore.js'
 import {
   DEFAULT_PRODUCTION_CALENDAR,
   isWorkingDate,

@@ -198,7 +198,7 @@ Object.assign(globalThis, { weeklyPlanScheduledEditFixture: client })
 const prismaMock = 'data:text/javascript,export const Prisma = { JsonNull: null, join: (values) => values, TransactionIsolationLevel: { Serializable: "Serializable", RepeatableRead: "RepeatableRead" } }; export class PrismaClient { constructor() { return globalThis.weeklyPlanScheduledEditFixture } }'
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@prisma/client' && context.parentURL?.endsWith('/services/productionPlanning.service.ts')) {
+    if (specifier === '@prisma/client' && context.parentURL?.endsWith('/modules/weekly-plan/productionPlanning.service.ts')) {
       return { url: prismaMock, shortCircuit: true }
     }
     return nextResolve(specifier)
@@ -211,7 +211,7 @@ const {
   WeeklyPlanPreviewStaleError,
   WeeklyPlanScheduleReconciliationError,
   WeeklyPlanScheduleConflictError,
-} = await import('../../src/services/productionPlanning.service.js')
+} = await import('../../src/modules/weekly-plan/productionPlanning.service.js')
 
 after(() => {
   hook.deregister()

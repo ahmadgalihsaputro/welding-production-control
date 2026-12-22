@@ -14,7 +14,7 @@
 
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
-import type { ActiveShiftConfig } from '../lib/kanbanAllocation.js'
+import type { ActiveShiftConfig } from './kanbanAllocation.js'
 import {
   SHIFT_CAPACITY_S1,
   SHIFT_CAPACITY_S2,
@@ -26,11 +26,11 @@ import {
   type DailyAllocation,
   type PartShiftAllocation,
   type PlanningLineInput,
-} from '../lib/productionPlanningCore.js'
-import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../shared/productionCalendar.js'
-import { allocateQueueNo } from '../shared/queue.js'
-import { appendWeeklyPlanHistoryEvent, editWeeklyPlanHistoryChanges } from '../lib/weeklyPlanHistory.js'
-import { buildReleaseSnapshot, lockWeeklyPlan, readReleaseSnapshot } from '../lib/weeklyPlanReleaseSnapshot.js'
+} from './productionPlanningCore.js'
+import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../../shared/productionCalendar.js'
+import { allocateQueueNo } from '../../shared/queue.js'
+import { appendWeeklyPlanHistoryEvent, editWeeklyPlanHistoryChanges } from './weeklyPlanHistory.js'
+import { buildReleaseSnapshot, lockWeeklyPlan, readReleaseSnapshot } from './weeklyPlanReleaseSnapshot.js'
 import {
   editCollectDates,
   distributeDays,
@@ -38,13 +38,13 @@ import {
   lineMasterDataStatus,
   mapDailyCollectQuantities,
   type WeeklyPlanPatchInput,
-} from '../lib/weeklyPlan.js'
+} from './weeklyPlan.js'
 import {
   reconcileWeeklyPlanQueue,
   type ScheduledQueueItem,
   type ScheduledQueueUnit,
   type WeeklyPlanQueueEditBlocker,
-} from '../lib/weeklyPlanQueueReconciliation.js'
+} from './weeklyPlanQueueReconciliation.js'
 
 export {
   SHIFT_CAPACITY_S1,
@@ -54,7 +54,7 @@ export {
   resolveCapMinutes,
   type DailyAllocation,
   type PartShiftAllocation,
-} from '../lib/productionPlanningCore.js'
+} from './productionPlanningCore.js'
 
 export function dailyAllocationCapacitySummary(alloc: DailyAllocation) {
   const shifts = [alloc.s1Allocation, alloc.s2Allocation].filter((shift) => shift !== null)

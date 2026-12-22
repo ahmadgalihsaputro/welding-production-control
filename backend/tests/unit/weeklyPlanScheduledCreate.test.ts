@@ -272,7 +272,7 @@ const serviceMock = 'data:text/javascript,export const calculatePlanProduction =
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.endsWith('/prisma.js')) return { url: prismaMock, shortCircuit: true }
-    if (specifier.endsWith('/services/productionPlanning.service.js')) {
+    if (specifier === './productionPlanning.service.js') {
       return { url: serviceMock, shortCircuit: true }
     }
     if (specifier === '../config/env.js' && context.parentURL?.endsWith('/middleware/auth.ts')) {
@@ -281,7 +281,7 @@ const hook = registerHooks({
     return nextResolve(specifier, context)
   },
 })
-const { default: router } = await import('../../src/routes/weeklyPlan.js')
+const { default: router } = await import('../../src/modules/weekly-plan/weeklyPlanRoutes.js')
 const app = express()
 app.use(express.json())
 app.use('/api/weekly-plan', router)

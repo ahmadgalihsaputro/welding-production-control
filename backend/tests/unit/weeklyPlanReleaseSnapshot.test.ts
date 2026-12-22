@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { computePlanAllocations } from '../../src/lib/productionPlanningCore.js'
-import { buildReleaseSnapshot, readReleaseSnapshot } from '../../src/lib/weeklyPlanReleaseSnapshot.js'
+import { computePlanAllocations } from '../../src/modules/weekly-plan/productionPlanningCore.js'
+import { buildReleaseSnapshot, readReleaseSnapshot } from '../../src/modules/weekly-plan/weeklyPlanReleaseSnapshot.js'
 
 const line = {
   planId: 'plan-1',

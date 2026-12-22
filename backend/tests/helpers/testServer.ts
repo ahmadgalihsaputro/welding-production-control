@@ -33,7 +33,7 @@ export async function startTestServer(options: { simulateStage4BusinessApproval?
     const hook = options.simulateStage4BusinessApproval ? registerHooks({
       resolve(specifier, context, nextResolve) {
         if (specifier !== '../middleware/stage4Operations.js' ||
-            !context.parentURL?.endsWith('/routes/weeklyPlan.ts')) {
+            !context.parentURL?.endsWith('/modules/weekly-plan/weeklyPlanRoutes.ts')) {
           return nextResolve(specifier, context)
         }
         const { url } = nextResolve(specifier, context)

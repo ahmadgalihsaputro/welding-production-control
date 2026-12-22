@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   calculateScheduledWeeklyPlanEditPreview,
   WeeklyPlanRevisionConflictError,
-} from '../../src/services/productionPlanning.service.js'
+} from '../../src/modules/weekly-plan/productionPlanning.service.js'
 
 test('scheduled edit preview rejects a non-Robot G plan before reading replacement parts', async () => {
   let replacementPartsRead = false

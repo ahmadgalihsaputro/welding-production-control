@@ -6,7 +6,7 @@
  * Replace this single file when real cycle times are approved.
  */
 
-import { isEligibleAssyPart } from '../lib/weeklyPlan.js'
+import { isEligibleAssyPart } from '../modules/weekly-plan/weeklyPlan.js'
 
 export const DEMO_LABEL = 'DEMO DATA — BUKAN DATA AKTUAL PRODUKSI'
 export const DEMO_SOURCE = 'DEMO_ONLY'

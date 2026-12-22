@@ -1,10 +1,10 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
-import { prisma } from '../shared/prisma.js'
-import { weeklyPlanListWhere } from '../lib/weeklyPlanList.js'
-import { weeklyPlanCreateFingerprint } from '../lib/weeklyPlanCreateIdempotency.js'
-import { authenticate, type AuthenticatedRequest, requireRole } from '../middleware/auth.js'
+import { prisma } from '../../shared/prisma.js'
+import { weeklyPlanListWhere } from './weeklyPlanList.js'
+import { weeklyPlanCreateFingerprint } from './weeklyPlanCreateIdempotency.js'
+import { authenticate, type AuthenticatedRequest, requireRole } from '../../middleware/auth.js'
 import {
   guardStage4Calculation,
   requestsStage4Overwrite,
@@ -12,7 +12,7 @@ import {
   requireStage4Operations,
   sendStage4NotReady,
   stage4ReadinessBlockers,
-} from '../middleware/stage4Operations.js'
+} from '../../middleware/stage4Operations.js'
 import {
   collectDatesInPeriod,
   editCollectDates,
@@ -27,7 +27,7 @@ import {
   type PlanCalendar,
   type WeeklyPlanCreateInput,
   type WeeklyPlanPatchInput,
-} from '../lib/weeklyPlan.js'
+} from './weeklyPlan.js'
 import {
   calculatePlanProduction,
   persistProductionAllocation,
@@ -52,14 +52,14 @@ import {
   WeeklyPlanPartReadinessError,
   calculateScheduledWeeklyPlanEditPreview,
   type PlanningResult,
-} from '../services/productionPlanning.service.js'
-import { loadProductionCalendar } from '../shared/productionCalendar.js'
-import { lockWeeklyPlan, readReleaseSnapshot } from '../lib/weeklyPlanReleaseSnapshot.js'
+} from './productionPlanning.service.js'
+import { loadProductionCalendar } from '../../shared/productionCalendar.js'
+import { lockWeeklyPlan, readReleaseSnapshot } from './weeklyPlanReleaseSnapshot.js'
 import {
   appendWeeklyPlanHistoryEvent,
   createWeeklyPlanHistoryChanges,
   editWeeklyPlanHistoryChanges,
-} from '../lib/weeklyPlanHistory.js'
+} from './weeklyPlanHistory.js'
 
 const router = Router()
 

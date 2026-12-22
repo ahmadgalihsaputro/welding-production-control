@@ -16,7 +16,7 @@ import {
   KanbanUnit,
   ShiftAllocation,
 } from './kanbanAllocation.js'
-import { DEFAULT_PRODUCTION_CALENDAR, isWorkingDate } from '../shared/productionCalendar.js'
+import { DEFAULT_PRODUCTION_CALENDAR, isWorkingDate } from '../../shared/productionCalendar.js'
 
 /**
  * Shift capacity configuration from database.

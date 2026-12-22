@@ -15,7 +15,7 @@ import {
   mapDailyCollectQuantities,
   hasPersistedAllocationData,
   type PlanCalendar,
-} from '../../src/lib/weeklyPlan.js'
+} from '../../src/modules/weekly-plan/weeklyPlan.js'
 
 const calendar: PlanCalendar = {
   workdays: [1, 2, 3, 4, 5, 6],

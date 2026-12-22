@@ -3,8 +3,8 @@ import { describe, test } from 'node:test'
 import {
   computePlanAllocations,
   type PlanningLineInput,
-} from '../../src/lib/productionPlanningCore.js'
-import { distributeDays } from '../../src/lib/weeklyPlan.js'
+} from '../../src/modules/weekly-plan/productionPlanningCore.js'
+import { distributeDays } from '../../src/modules/weekly-plan/weeklyPlan.js'
 
 function line(
   id: string,

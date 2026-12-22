@@ -8,13 +8,13 @@
 
 import express from 'express'
 import { pathToFileURL } from 'node:url'
-import { collectDatesInPeriod, distributeDays } from '../lib/weeklyPlan.js'
+import { collectDatesInPeriod, distributeDays } from '../modules/weekly-plan/weeklyPlan.js'
 import {
   computePlanAllocations,
   type DailyAllocation,
   type PlanningLineInput,
   type WeeklySummary,
-} from '../lib/productionPlanningCore.js'
+} from '../modules/weekly-plan/productionPlanningCore.js'
 import {
   DEMO_LABEL,
   DEMO_PARTS,

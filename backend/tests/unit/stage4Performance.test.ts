@@ -13,7 +13,7 @@ import {
   selectBacklogDP,
   loadLevelingDays,
   type KanbanUnit,
-} from '../../src/lib/kanbanAllocation.js'
+} from '../../src/modules/weekly-plan/kanbanAllocation.js'
 
 const BOTH = { s1Active: true, s2Active: true }
 

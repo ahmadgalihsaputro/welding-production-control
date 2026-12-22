@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import {
   getStage4AllocationBlockers,
   type DailyAllocation,
-} from '../../src/services/productionPlanning.service.js'
-import { computePlanAllocations } from '../../src/lib/productionPlanningCore.js'
+} from '../../src/modules/weekly-plan/productionPlanning.service.js'
+import { computePlanAllocations } from '../../src/modules/weekly-plan/productionPlanningCore.js'
 
 test('zero releasable units block publication before persistence', () => {
   const allocation = {

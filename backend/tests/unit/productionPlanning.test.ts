@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import {
   calculateShiftBalance,
   calculateSpares,
-} from '../../src/services/productionPlanning.service.js'
+} from '../../src/modules/weekly-plan/productionPlanning.service.js'
 
 describe('Production Planning Engine — Shift Balancing', () => {
   describe('calculateShiftBalance() — Normal phase M <= 900', () => {

@@ -15,9 +15,9 @@ import {
   SHIFT_CAPACITY_S1,
   SHIFT_CAPACITY_S2,
   type DailyAllocation,
-} from '../../src/services/productionPlanning.service.js'
-import { computePlanAllocations } from '../../src/lib/productionPlanningCore.js'
-import type { KanbanUnit } from '../../src/lib/kanbanAllocation.js'
+} from '../../src/modules/weekly-plan/productionPlanning.service.js'
+import { computePlanAllocations } from '../../src/modules/weekly-plan/productionPlanningCore.js'
+import type { KanbanUnit } from '../../src/modules/weekly-plan/kanbanAllocation.js'
 
 function mkUnit(partNumber: string, pcs: number, seconds: number): KanbanUnit {
   return {

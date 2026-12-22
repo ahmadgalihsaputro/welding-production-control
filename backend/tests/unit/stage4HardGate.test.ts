@@ -55,7 +55,7 @@ const prismaMock = 'data:text/javascript,export const prisma = globalThis.stage4
 const hook = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.endsWith('/prisma.js') ||
-        (specifier === '@prisma/client' && context.parentURL?.endsWith('/services/productionPlanning.service.ts'))) {
+        (specifier === '@prisma/client' && context.parentURL?.endsWith('/modules/weekly-plan/productionPlanning.service.ts'))) {
       return { url: prismaMock, shortCircuit: true }
     }
     if (specifier === '../config/env.js' && context.parentURL?.endsWith('/middleware/auth.ts')) {
@@ -67,8 +67,8 @@ const hook = registerHooks({
     return nextResolve(specifier, context)
   },
 })
-const { default: router } = await import('../../src/routes/weeklyPlan.js')
-const { evaluateShiftConfig } = await import('../../src/services/productionPlanning.service.js')
+const { default: router } = await import('../../src/modules/weekly-plan/weeklyPlanRoutes.js')
+const { evaluateShiftConfig } = await import('../../src/modules/weekly-plan/productionPlanning.service.js')
 
 const app = express()
 app.use(express.json())

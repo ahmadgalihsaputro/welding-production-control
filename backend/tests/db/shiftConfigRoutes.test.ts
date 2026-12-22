@@ -7,7 +7,7 @@ import { PrismaClient } from '@prisma/client'
 import { startTestServer, type TestServer } from '../helpers/testServer.js'
 import { planningFixtures } from '../helpers/planningFixtures.js'
 import { TEST_JWT_SECRET } from '../helpers/testDbGuard.js'
-import { evaluateShiftConfig } from '../../src/services/productionPlanning.service.js'
+import { evaluateShiftConfig } from '../../src/modules/weekly-plan/productionPlanning.service.js'
 
 const prisma = new PrismaClient()
 const config = planningFixtures(prisma)

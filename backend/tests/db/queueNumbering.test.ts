@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { after, before, describe, test } from 'node:test'
 import { allocateQueueNo, createCollectQueueItem, queueOrderPhases } from '../../src/shared/queue.js'
 import { cleanupWeeklyPlans, createFixtureScope } from '../helpers/fixtureScope.js'
-const { releasePlanToQueue } = await import('../../src/services/productionPlanning.service.js')
+const { releasePlanToQueue } = await import('../../src/modules/weekly-plan/productionPlanning.service.js')
 const { PrismaClient } = await import('@prisma/client')
 
 const prisma = new PrismaClient()
@@ -129,7 +129,7 @@ test('each queue creation path uses the one shared number allocator', () => {
   const collectBody = queueSource.slice(collectStart, queueSource.indexOf('return tx.queueItem.create', collectStart))
   assert.ok(collectBody.includes('allocateQueueNo'), 'collect must use the shared allocator')
 
-  const planSource = readSource('../../src/services/productionPlanning.service.ts')
+  const planSource = readSource('../../src/modules/weekly-plan/productionPlanning.service.ts')
   const releaseStart = planSource.indexOf('export async function releasePlanToQueue')
   const releaseBody = planSource.slice(releaseStart)
   assert.ok(releaseBody.includes('allocateQueueNo'), 'release must use the shared allocator')

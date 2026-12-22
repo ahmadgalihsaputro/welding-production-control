@@ -9,7 +9,7 @@ import {
   loadLevelingDays,
   ActiveShiftConfig,
   DayAllocationDetail,
-} from '../../src/lib/kanbanAllocation.js'
+} from '../../src/modules/weekly-plan/kanbanAllocation.js'
 
 const ACTIVE_BOTH: ActiveShiftConfig = { s1Active: true, s2Active: true }
 const ACTIVE_S1_ONLY: ActiveShiftConfig = { s1Active: true, s2Active: false }

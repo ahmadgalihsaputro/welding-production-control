@@ -9,7 +9,7 @@ const {
   calculatePlanProduction,
   persistProductionAllocation,
   DuplicateAllocationError,
-} = await import('../../src/services/productionPlanning.service.js')
+} = await import('../../src/modules/weekly-plan/productionPlanning.service.js')
 const { PrismaClient } = await import('@prisma/client')
 
 const prisma = new PrismaClient()

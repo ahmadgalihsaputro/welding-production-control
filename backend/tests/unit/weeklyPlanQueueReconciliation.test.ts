@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   reconcileWeeklyPlanQueue,
   type ScheduledQueueItem,
-} from '../../src/lib/weeklyPlanQueueReconciliation.js'
+} from '../../src/modules/weekly-plan/weeklyPlanQueueReconciliation.js'
 
 const now = new Date('2026-12-21T02:00:00.000Z')
 const item = (id: string, changes: Record<string, unknown> = {}) => ({

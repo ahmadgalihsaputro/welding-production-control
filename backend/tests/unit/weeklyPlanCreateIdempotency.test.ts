@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { weeklyPlanCreateFingerprint } from '../../src/lib/weeklyPlanCreateIdempotency.js'
+import { weeklyPlanCreateFingerprint } from '../../src/modules/weekly-plan/weeklyPlanCreateIdempotency.js'
 
 test('creation fingerprint ignores line and day ordering but detects changed demand', () => {
   const input = {

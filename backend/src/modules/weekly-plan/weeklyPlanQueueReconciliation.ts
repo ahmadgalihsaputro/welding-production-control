@@ -1,4 +1,4 @@
-import { robotGQueueScheduleState } from '../shared/queueAccess.js'
+import { robotGQueueScheduleState } from '../../shared/queueAccess.js'
 
 export interface ScheduledQueueUnit {
   partNumber: string

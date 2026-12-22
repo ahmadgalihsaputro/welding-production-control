@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { editWeeklyPlanHistoryChanges } from '../../src/lib/weeklyPlanHistory.js'
+import { editWeeklyPlanHistoryChanges } from '../../src/modules/weekly-plan/weeklyPlanHistory.js'
 
 const periodStart = new Date('2027-01-04T00:00:00.000Z')
 const periodEnd = new Date('2027-01-07T00:00:00.000Z')
