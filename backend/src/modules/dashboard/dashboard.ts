@@ -1,7 +1,7 @@
 import { Router } from 'express'
-import { prisma } from '../shared/prisma.js'
-import { authenticate } from '../middleware/auth.js'
-import { jakartaDateKey } from '../shared/userShift.js'
+import { prisma } from '../../shared/prisma.js'
+import { authenticate } from '../../middleware/auth.js'
+import { jakartaDateKey } from '../../shared/userShift.js'
 
 const router = Router()
 
