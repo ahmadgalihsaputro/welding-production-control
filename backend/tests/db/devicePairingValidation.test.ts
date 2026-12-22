@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 
-const { normalizeStoredPairingCode } = await import('../../src/routes/users.js')
+const { normalizeStoredPairingCode } = await import('../../src/modules/users/users.js')
 
 test('normalizeStoredPairingCode trims and uppercases a valid eight-character code', () => {
   assert.equal(normalizeStoredPairingCode(' scn-d5885f64 '), 'SCN-D5885F64')
@@ -26,7 +26,7 @@ test('normalizeStoredPairingCode returns null for nonconforming values', () => {
 })
 
 test('users.ts uses the normalizer in saveDevice', () => {
-  const usersSource = readFileSync(new URL('../../src/routes/users.ts', import.meta.url), 'utf8')
+  const usersSource = readFileSync(new URL('../../src/modules/users/users.ts', import.meta.url), 'utf8')
   const saveDeviceStart = usersSource.indexOf('async function saveDevice')
   assert.ok(saveDeviceStart >= 0, 'saveDevice must exist')
   const saveDeviceBody = usersSource.slice(saveDeviceStart, usersSource.indexOf('router.post', saveDeviceStart))

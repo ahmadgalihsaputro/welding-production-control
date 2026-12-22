@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 
-const { deviceSchema, deviceTypeIssues } = await import('../../src/routes/users')
+const { deviceSchema, deviceTypeIssues } = await import('../../src/modules/users/users')
 
 const printer = { name: 'Printer Line 1', type: 'Printer', location: 'Line 1' } as const
 

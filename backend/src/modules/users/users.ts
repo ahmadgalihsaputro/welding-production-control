@@ -3,15 +3,15 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { z, ZodError } from 'zod'
 import type { Prisma } from '@prisma/client'
-import { prisma } from '../shared/prisma.js'
-import { normalizePairingCode } from '../shared/scanPrincipal.js'
-import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
+import { prisma } from '../../shared/prisma.js'
+import { normalizePairingCode } from '../../shared/scanPrincipal.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js'
 import {
   isOperatorRole,
   nonOperatorAreaMessage,
   workAreaMismatchForRole,
-} from '../shared/workAreas.js'
-import { currentUserShift } from '../shared/userShift.js'
+} from '../../shared/workAreas.js'
+import { currentUserShift } from '../../shared/userShift.js'
 
 const router = Router()
 
