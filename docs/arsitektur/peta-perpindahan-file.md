@@ -1,6 +1,6 @@
 # Peta perpindahan file
 
-Daftar 279 file berasal dari `git diff -M100% --name-status` untuk commit `4f93c40` dan `9791fd7`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024` dan `709e4a5`.
+Daftar 290 file berasal dari `git diff -M --name-status` untuk commit `4f93c40`, `9791fd7`, dan `dc24070`. Folder ditulis satu baris jika seluruh file terlacak ikut dipindah. Tautan dan jalur pemanggilan diperbarui di `d468024`, `709e4a5`, dan `17c6a84`.
 
 | Lama | Baru | Alasan | Commit |
 |---|---|---|---|
@@ -52,6 +52,22 @@ Daftar 279 file berasal dari `git diff -M100% --name-status` untuk commit `4f93c
 | `backend/verify_seed.ts` | `backend/scripts/verify/verify_seed.ts` | Verifikasi baca saja. | `9791fd7` |
 | `komposisi_robot_g.xlsx` | `data/komposisi_robot_g.xlsx` | Simpan workbook tanpa mengganti nama. | `9791fd7` |
 
+## Skrip yang diarsipkan
+
+| Lama | Baru | Alasan | Commit |
+|---|---|---|---|
+| `backend/apply-fixes-remaining.ts` | `_archive/skrip-lama/apply-fixes-remaining.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/apply-fixes.ts` | `_archive/skrip-lama/apply-fixes.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/apply-schedule.ts` | `_archive/skrip-lama/apply-schedule.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/audit-final.ts` | `_archive/skrip-lama/audit-final.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `tmp/check-db.mjs` | `_archive/skrip-lama/check-db.mjs` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/check_all_data.ts` | `_archive/skrip-lama/check_all_data.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/check_data_raw.ts` | `_archive/skrip-lama/check_data_raw.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/check_full.ts` | `_archive/skrip-lama/check_full.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/check_schemas.ts` | `_archive/skrip-lama/check_schemas.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/read_excel_full.ts` | `_archive/skrip-lama/read_excel_full.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+| `backend/verify-final.ts` | `_archive/skrip-lama/verify-final.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+
 ## Artefak yang tetap ada secara lokal
 
 `frontend-build.txt`, `repomix-output.xml`, dan `backend/tsconfig.tsbuildinfo` berhenti dilacak di `283139e`. Ketiga file tetap di disk dan diabaikan Git.
@@ -60,11 +76,4 @@ Daftar 279 file berasal dari `git diff -M100% --name-status` untuk commit `4f93c
 
 | File | Target | Alasan ditunda |
 |---|---|---|
-| `backend/apply-fixes-remaining.ts`, `backend/apply-fixes.ts`, `backend/apply-schedule.ts` | `backend/scripts/fix-data/` | Sudah gagal pemeriksaan tipe sebelum pemindahan. |
-| `backend/audit-final.ts` | `backend/scripts/audit/` | Sudah gagal pemeriksaan tipe sebelum pemindahan. |
-| `backend/check_all_data.ts` | `backend/scripts/check/` | `prisma.stockLedger` tidak ada pada Prisma Client saat ini; perubahan impor saja tidak cukup. |
-| `backend/check_data_raw.ts`, `backend/check_full.ts`, `backend/check_schemas.ts` | `backend/scripts/check/` | Sudah gagal pemeriksaan tipe sebelum pemindahan. |
-| `backend/check_users.ts`, `backend/verify-stage4.ts` | `backend/scripts/check/`, `backend/scripts/verify/` | Keduanya lulus simulasi pemeriksaan tipe dengan impor yang diperbarui. Commit pemindahan murni akan memutus impor dan menggagalkan G6. |
-| `backend/read_excel_full.ts` | `backend/scripts/excel/` | Sudah gagal pemeriksaan tipe sebelum pemindahan. |
-| `backend/verify-final.ts` | `backend/scripts/verify/` | Sudah gagal pemeriksaan tipe sebelum pemindahan. |
-| `tmp/check-db.mjs` | `_archive/` | Tidak mengimpor kode backend; gagal resolusi `@prisma/client` dan pemeriksaan tipe sebelum pemindahan. |
+| `backend/check_users.ts`, `backend/verify-stage4.ts` | `backend/scripts/check/`, `backend/scripts/verify/` | Keduanya lulus simulasi pemeriksaan tipe. Dengan perubahan hanya pada impor, Git melaporkan kemiripan 82% dan 99%. Pasangan belum memenuhi syarat minimal 90% per file. |

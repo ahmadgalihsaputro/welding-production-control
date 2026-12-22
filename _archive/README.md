@@ -1,9 +1,8 @@
 # Arsip
 
-Belum ada file yang dipindahkan ke arsip pada penataan 22 Desember 2026.
-
-| Asal | Alasan diusulkan untuk arsip | Tanggal | Status |
+| Asal | Tujuan dan alasan | Tanggal | Status |
 |---|---|---|---|
-| `tmp/check-db.mjs` | Mengimpor Prisma langsung tanpa mengimpor kode backend. | 22 Desember 2026 | Masih di lokasi asal; pemeriksaan tipe belum lulus. |
+| Sepuluh skrip lepas di `backend/` | [Skrip lama](skrip-lama/README.md); gagal pemeriksaan tipe dan tidak punya pemanggil aktif. | 22 Desember 2026 | Diarsipkan tanpa perubahan isi di `dc24070`. |
+| `tmp/check-db.mjs` | [Skrip lama](skrip-lama/README.md); gagal pemeriksaan tipe dan tidak mengimpor kode backend. | 22 Desember 2026 | Diarsipkan tanpa perubahan isi di `dc24070`. Folder `tmp/` tetap ada secara lokal. |
 
 File arsip hanya aman dihapus setelah pemilik proyek memberi konfirmasi.

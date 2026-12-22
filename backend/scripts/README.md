@@ -14,4 +14,4 @@ Skrip di sini terpisah dari layanan backend. Untuk perintah yang memang sudah di
 
 Skrip baca saja tetap bisa tersambung ke database sesuai konfigurasi. Periksa target dan persetujuan sebelum menjalankan. Peluncur di `dev/` bukan bagian dari `npm test` unit.
 
-Beberapa skrip lama masih berada langsung di `backend/` karena pemeriksaan tipe gagal atau impor relatif perlu dipindahkan dan diperbaiki bersama. Daftarnya ada di [peta perpindahan file](../../docs/arsitektur/peta-perpindahan-file.md).
+Sebelas skrip yang gagal pemeriksaan tipe sudah masuk [arsip skrip lama](../../_archive/skrip-lama/README.md). `check_users.ts` dan `verify-stage4.ts` tetap berada langsung di `backend/`; pasangan pemindahannya belum memenuhi syarat kemiripan Git. Lihat [peta perpindahan file](../../docs/arsitektur/peta-perpindahan-file.md).

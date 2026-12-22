@@ -144,7 +144,7 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 | [`scripts/audit/`](../../backend/scripts/audit/), [`scripts/check/`](../../backend/scripts/check/), [`scripts/verify/`](../../backend/scripts/verify/) | Alat pemeriksaan database, BOM, stok, kalender, shift, pengguna, kaitan data, seed, dan Stage 4. |
 | [`scripts/fix-data/`](../../backend/scripts/fix-data/) | Utilitas yang dapat mengubah data: koreksi data, jadwal, shift, dan seed pengguna. |
 | [`scripts/excel/`](../../backend/scripts/excel/), [`scripts/dev/`](../../backend/scripts/dev/) | Pembacaan workbook dan skrip PowerShell untuk percobaan tes/bootstrap/debug lokal. |
-| [Skrip lama yang belum dipindah](peta-perpindahan-file.md#pemindahan-yang-ditunda) | Skrip yang masih berada di `backend/` atau `tmp/` karena pemeriksaan tipe belum lulus atau aturan commit belum bisa dipenuhi. |
+| [Skrip lama yang belum dipindah](peta-perpindahan-file.md#pemindahan-yang-ditunda) | Dua skrip masih berada di `backend/` karena aturan kemiripan Git belum terpenuhi. |
 | `backups/`, `dist/`, `node_modules/`, `tsconfig.tsbuildinfo`, `audit.log` | Dump database lokal, output build, dependensi, cache TypeScript, dan log audit. |
 
 ### Peta API
