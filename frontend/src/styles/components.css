@@ -85,17 +85,20 @@
 .toast-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 9px 10px;
+  gap: 10px;
+  padding: 12px 14px;
   color: var(--text);
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-border);
   border-left: 3px solid;
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-pop);
-  backdrop-filter: blur(26px) saturate(160%);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
   animation: toastIn 200ms ease-out;
+}
+
+.toast-item__message {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .toast-item--success { --toast-color: #1e7e34; }

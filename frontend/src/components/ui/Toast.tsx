@@ -85,13 +85,13 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: string) =
 
   return (
     <div
-      className={`toast-item toast-item--${toast.tone}`}
+      className={`toast-item toast-item--${toast.tone} glass glass--strong`}
       style={{
         borderLeftColor: style.border,
       }}
     >
       <div style={{ flexShrink: 0, marginTop: 2 }}>{style.icon}</div>
-      <div style={{ flex: 1, minWidth: 0, fontSize: '0.8rem', lineHeight: 1.35, overflowWrap: 'anywhere' }}>{toast.message}</div>
+      <div className="toast-item__message">{toast.message}</div>
       <button
         type="button"
         aria-label="Close notification / Tutup notifikasi"
