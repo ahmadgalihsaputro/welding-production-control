@@ -2,11 +2,11 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import { authenticate, requireRole, type AuthenticatedRequest } from '../middleware/auth.js'
-import { prisma } from '../shared/prisma.js'
-import { env } from '../config/env.js'
-import { effectiveShiftForUser } from '../shared/effectiveShift.js'
-import { loginLimiter } from '../middleware/rateLimit.js'
+import { authenticate, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js'
+import { prisma } from '../../shared/prisma.js'
+import { env } from '../../config/env.js'
+import { effectiveShiftForUser } from '../../shared/effectiveShift.js'
+import { loginLimiter } from '../../middleware/rateLimit.js'
 
 const router = Router()
 
