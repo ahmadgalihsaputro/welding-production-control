@@ -14,7 +14,7 @@
     "db:start": "/usr/lib/postgresql/16/bin/pg_ctl -D .pgdata -o \"-p 5433 -k /tmp\" -l /tmp/wpc-pg.log start",
     "db:stop": "/usr/lib/postgresql/16/bin/pg_ctl -D .pgdata stop",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test tests/unit/*.test.ts",
+    "test": "node --import=tsx --import=./tests/helpers/unitEnv.ts --test tests/unit/*.test.ts",
     "test:db": "node --import=tsx --import=./tests/helpers/bootstrap.ts --experimental-test-coverage --test --test-concurrency=1 tests/db/*.test.ts",
     "test:db:preflight": "node --import=tsx --import=./tests/helpers/bootstrap.ts tests/helpers/printTestDb.ts",
     "demo:stage4": "tsx src/demo/stage4DemoServer.ts",

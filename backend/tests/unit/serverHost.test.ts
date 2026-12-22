@@ -9,6 +9,11 @@ const backendReadme = readFileSync(new URL('backend/README.md', repoRoot), 'utf8
 const frontendReadme = readFileSync(new URL('frontend/README.md', repoRoot), 'utf8')
 
 test('env reads HOST with default 127.0.0.1 as env.host', () => {
+  assert.ok(
+    process.env.DATABASE_URL === 'postgresql://unit:unit@127.0.0.1:1/wpc_unit_dummy',
+    'Unit tests must use the dummy DATABASE_URL. Run via npm test.',
+  )
+  assert.notEqual(process.env.STAGE4_OPERATIONS_ENABLED, 'true', 'Unit tests must start with Stage 4 disabled.')
   assert.ok(envSource.includes('process.env.HOST'), 'env.ts must read HOST')
   assert.ok(envSource.includes("'127.0.0.1'"), 'env.host must default to 127.0.0.1')
   assert.ok(envSource.includes('host:'), 'env must expose host')
