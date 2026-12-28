@@ -60,6 +60,13 @@ import {
   createWeeklyPlanHistoryChanges,
   editWeeklyPlanHistoryChanges,
 } from './weeklyPlanHistory.js'
+import { deleteWeeklyPlanWithQueue } from './weeklyPlanDelete.js'
+import { cancelWeeklyPlanWithQueue, WeeklyPlanQueueChangedError } from './weeklyPlanCancel.js'
+import {
+  cancelWeeklyPlanItems,
+  WeeklyPlanCancelItemsConflictError,
+} from './weeklyPlanCancelItems.js'
+import { buildWeeklyPlanProgress, type QueueItemForProgress } from './weeklyPlanProgress.js'
 
 const router = Router()
 
@@ -453,7 +460,7 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
     const take = Math.max(1, Math.min(Number(req.query.take) || 20, 100))
     const skip = (page - 1) * take
 
-    if (status && !['active', 'draft', 'approved', 'released', 'cancelled'].includes(status)) {
+    if (status && !['active', 'draft', 'approved', 'released', 'cancelled', 'history'].includes(status)) {
       return res.status(400).json({ message: 'Invalid weekly plan status.' })
     }
     const where = weeklyPlanListWhere(status, typeof req.query.search === 'string' ? req.query.search : '')
@@ -503,6 +510,87 @@ router.get('/:id', async (req: AuthenticatedRequest, res, next) => {
     })
     if (!plan) return res.status(404).json({ message: 'Weekly production plan not found.' })
     res.json(plan)
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.get('/:id/progress', requireRole('admin', 'leader'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const plan = await prisma.weeklyProductionPlan.findUnique({
+      where: { id: String(req.params.id) },
+      select: {
+        id: true,
+        status: true,
+        lines: {
+          select: {
+            active: true,
+            days: {
+              select: {
+                active: true,
+                releaseKey: true,
+                releasedAt: true,
+                releaseSlots: {
+                  select: {
+                    queueItems: {
+                      select: {
+                        id: true,
+                        no: true,
+                        partNumber: true,
+                        model: true,
+                        line: true,
+                        targetShift: true,
+                        productionDate: true,
+                        taken: true,
+                        printedQty: true,
+                        printedKanbans: true,
+                        printStatus: true,
+                        status: true,
+                        archived: true,
+                        stock: true,
+                        scanEventId: true,
+                        kanbanId: true,
+                        collectPlanId: true,
+                        kanban: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    if (!plan) return res.status(404).json({ message: 'Plan not found.' })
+
+    const queueItems: QueueItemForProgress[] = plan.lines.flatMap((line) =>
+      line.days.flatMap((day) =>
+        day.releaseSlots.flatMap((slot) => slot.queueItems))).map((item) => ({
+      id: item.id,
+      no: item.no,
+      partNumber: item.partNumber,
+      model: item.model,
+      line: item.line,
+      targetShift: item.targetShift,
+      productionDate: item.productionDate,
+      taken: item.taken,
+      printedQty: item.printedQty,
+      printedKanbans: item.printedKanbans,
+      printStatus: item.printStatus,
+      status: item.status,
+      archived: item.archived,
+      stock: item.stock,
+      scanEventId: item.scanEventId,
+      kanbanId: item.kanbanId,
+      collectPlanId: item.collectPlanId,
+      kanban: item.kanban,
+    }))
+
+    const released = plan.status === 'approved' && plan.lines.some((line) =>
+      line.active !== false && line.days.some((day) =>
+        day.active !== false && (day.releaseKey !== null || day.releasedAt !== null)))
+    res.json(buildWeeklyPlanProgress(plan.id, released, queueItems))
   } catch (error) {
     next(error)
   }
@@ -1179,42 +1267,89 @@ router.post('/:id/schedule', requireRole('admin'), requireStage4Operations, asyn
   }
 })
 
+const cancelItemsSchema = z.object({
+  targetShift: z.union([z.literal(1), z.literal(2)]),
+  queueItemIds: z.array(z.string().trim().min(1)).max(500).optional()
+    .refine((ids) => !ids || new Set(ids).size === ids.length, {
+      message: 'queueItemIds tidak boleh duplikat.',
+    }),
+  reason: z.string().trim().max(500).optional(),
+})
+
+router.post('/:id/cancel-items', requireRole('admin', 'leader'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const parsed = cancelItemsSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({
+        message: 'Data pembatalan sebagian tidak valid.',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      })
+    }
+    const result = await cancelWeeklyPlanItems(
+      String(req.params.id),
+      parsed.data,
+      { id: req.user!.id, name: req.user!.name },
+    )
+    if (result.kind === 'not-found') {
+      return res.status(404).json({ message: 'Rencana produksi mingguan tidak ditemukan.' })
+    }
+    if (result.kind === 'invalid-status') {
+      return res.status(400).json({ message: 'Hanya rencana draft atau approved yang dapat membatalkan antrean.' })
+    }
+    if (result.kind === 'blocked') {
+      return res.status(409).json({
+        message: 'Sebagian item antrean tidak dapat dibatalkan.',
+        blockers: result.blockers,
+      })
+    }
+    if (result.kind === 'no-candidates') {
+      return res.status(409).json({
+        message: 'Tidak ada item belum tercetak yang dapat dibatalkan pada shift ini.',
+        preserved: result.preserved,
+      })
+    }
+    res.json(result.response)
+  } catch (error) {
+    if (error instanceof WeeklyPlanCancelItemsConflictError) {
+      return res.status(409).json({ message: error.message })
+    }
+    next(error)
+  }
+})
+
 router.post('/:id/cancel', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
   try {
     const body = weeklyPlanCancelSchema.parse(req.body)
-    const result = await prisma.$transaction(async (tx) => {
-      const planId = String(req.params.id)
-      await lockWeeklyPlan(tx, planId)
-      const existingPlan = await tx.weeklyProductionPlan.findUnique({ where: { id: planId } })
-      if (!existingPlan) return { missing: true as const }
-      if (existingPlan.status !== 'draft') return { notDraft: true as const }
-      const updated = await tx.weeklyProductionPlan.update({
-        where: { id: planId },
-        data: {
-          status: 'cancelled',
-          revision: { increment: 1 },
-          cancelReason: body.reason ?? null,
-          cancelledAt: new Date(),
-          cancelledByName: req.user!.name,
-        },
-      })
-      await appendWeeklyPlanHistoryEvent(tx, {
-        planId,
-        revision: updated.revision,
-        action: 'cancel',
-        actorId: req.user!.id,
-        actorName: req.user!.name,
-        changes: {
-          summary: { reason: body.reason?.trim() || null },
-          fields: [{ field: 'status', before: existingPlan.status, after: updated.status }],
-        },
-      })
-      return { plan: updated }
-    })
-
-    if ('missing' in result) return res.status(404).json({ message: 'Weekly production plan not found.' })
-    if ('notDraft' in result) return res.status(400).json({ message: 'Only draft plans can be cancelled.' })
+    const result = await cancelWeeklyPlanWithQueue(
+      String(req.params.id), { id: req.user!.id, name: req.user!.name }, body.reason,
+    )
+    if (result.kind === 'not-found') return res.status(404).json({ message: 'Weekly production plan not found.' })
+    if (result.kind === 'invalid-status') return res.status(400).json({ message: 'Only draft or approved plans can be cancelled.' })
+    if (result.kind === 'blocked') return res.status(409).json({ message: 'Antrean sudah diproses, dicetak, atau dipindai. Rencana tidak dapat dibatalkan.' })
     res.json(result.plan)
+  } catch (error) {
+    if (error instanceof WeeklyPlanQueueChangedError) {
+      return res.status(409).json({ message: 'Antrean berubah saat dibatalkan. Muat ulang dan coba lagi.' })
+    }
+    next(error)
+  }
+})
+
+router.delete('/:id', requireRole('admin'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const result = await deleteWeeklyPlanWithQueue(String(req.params.id))
+    if (result === 'not-found') return res.status(404).json({ message: 'Weekly production plan not found.' })
+    if (result === 'not-eligible') return res.status(409).json({ message: 'Rencana ini tidak dapat dihapus.' })
+    if (result === 'has-dependencies') {
+      return res.status(409).json({ message: 'Rencana memiliki revisi terkait dan tidak dapat dihapus.' })
+    }
+    if (result === 'has-production-evidence') {
+      return res.status(409).json({ message: 'Antrean sudah dicetak, dipindai, atau diproses. Rencana tidak dapat dihapus.' })
+    }
+    return res.status(204).end()
   } catch (error) {
     next(error)
   }

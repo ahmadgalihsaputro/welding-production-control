@@ -3,11 +3,11 @@ import { z, ZodError } from 'zod'
 import { prisma } from '../../shared/prisma.js'
 import { authorizePrint } from '../../shared/queueAccess.js'
 import { getKanbanQuantity, getStoreLocation } from '../../shared/kanbanConfig.js'
-import { PrintDeviceNotAllowedError, requirePrintDevice } from './printRegistration.js'
+import { PrintDeviceNotAllowedError, PrinterNotReadyError, requirePrintDevice } from './printRegistration.js'
 import { getPrintingSettings } from '../../shared/printingSettings.js'
 import { listWindowsPrinters, printTestPageToPrinter, spoolPngToPrinter } from './printSpool.js'
 import { publishQueueEvent, queueEventCategory } from '../../shared/scanEvents.js'
-import { finalizeQueuePrint } from './queuePrint.js'
+import { failQueuePrintBeforeSpool, finalizeQueuePrint } from './queuePrint.js'
 import { PrintRecoveryError, recoverQueuePrint, type PrintRecoveryAction } from './printRecovery.js'
 import { authenticate, requireRole, type AuthenticatedRequest } from '../../middleware/auth.js'
 import { printLimiter } from '../../middleware/rateLimit.js'
@@ -223,6 +223,18 @@ router.post('/spool', requireRole('operator_assy', 'operator_sub_assy', 'operato
     if (error instanceof PrintDeviceNotAllowedError) {
       return res.status(400).json({ message: error.message })
     }
+    if (error instanceof PrinterNotReadyError) {
+      if (printJob) {
+        try {
+          await prisma.$transaction((tx) =>
+            failQueuePrintBeforeSpool(tx, { jobId: printJob!.id, reason: error.message }),
+          )
+        } catch (recordError) {
+          console.error('Failed to record rejected spool job', recordError)
+        }
+      }
+      return res.status(409).json({ message: error.message })
+    }
     console.error('Failed to spool label', error)
     if (printJob && queueItem) {
       try {
@@ -316,6 +328,9 @@ router.post('/test-print', requireRole('admin', 'leader'), printLimiter, async (
     if (error instanceof ZodError) return next(error)
     if (error instanceof PrintDeviceNotAllowedError) {
       return res.status(400).json({ message: error.message })
+    }
+    if (error instanceof PrinterNotReadyError) {
+      return res.status(409).json({ message: error.message })
     }
     console.error('Failed to send test print', error)
     return res.status(502).json({ message: 'Test print gagal dikirim ke printer.' })

@@ -2,9 +2,11 @@ import type { Role } from '../types'
 import { ALL_ROLES, findLeafByPath, navigation, type NavLeaf } from '../data/navigation'
 
 const openPaths = new Set(['/settings/profile', '/settings/preferences', '/settings/notifications'])
+const weeklyPlanAdminOnlyPaths = /^\/production\/weekly-plan\/(?:new|create|edit)(?:\/|$)/
 
 export function rolesForPath(pathname: string): Role[] {
   if (openPaths.has(pathname)) return ALL_ROLES
+  if (weeklyPlanAdminOnlyPaths.test(pathname)) return ['admin']
   const leaf = findLeafForPath(pathname)
   if (leaf) return leaf.roles
   const direct = navigation.find((group) => group.path === pathname)

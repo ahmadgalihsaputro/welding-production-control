@@ -42,10 +42,11 @@ function minimalResponse(overrides: Partial<WeeklyPlanCalculateResponse> = {}): 
 test('rolesForPath guards weekly plan detail routes by the list menu roles', async () => {
   const { rolesForPath } = await import('../src/config/access')
 
-  assert.deepStrictEqual(rolesForPath('/production/weekly-plan'), ['admin'])
-  assert.deepStrictEqual(rolesForPath('/production/weekly-plan/plan-saved'), ['admin'])
+  assert.deepStrictEqual(rolesForPath('/production/weekly-plan'), ['admin', 'leader'])
+  assert.deepStrictEqual(rolesForPath('/production/weekly-plan/plan-saved'), ['admin', 'leader'])
   assert.deepStrictEqual(rolesForPath('/production/weekly-plan/edit/plan-saved'), ['admin'])
-  assert.ok(!rolesForPath('/production/weekly-plan/plan-saved').includes('leader'))
+  assert.deepStrictEqual(rolesForPath('/production/weekly-plan/new'), ['admin'])
+  assert.ok(rolesForPath('/production/weekly-plan/plan-saved').includes('leader'))
 })
 
 test('hasOverload returns false for null/undefined response', () => {

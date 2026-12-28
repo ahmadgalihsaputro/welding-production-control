@@ -709,7 +709,7 @@ describe('Weekly Plan API — Admin CRUD', () => {
     // Try to cancel again
     const { status, data } = await request('POST', `/${created.id}/cancel`, { reason: 'Second cancel ok' }, adminToken)
     assert.equal(status, 400)
-    assert.equal(data.message, 'Only draft plans can be cancelled.')
+    assert.equal(data.message, 'Only draft or approved plans can be cancelled.')
   })
 
   test('POST /api/weekly-plan/:id/cancel — rejects short reason', async () => {

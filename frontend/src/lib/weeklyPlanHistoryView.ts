@@ -34,6 +34,12 @@ const summaryLabels: Record<string, string> = {
   reason: 'Alasan',
   batch: 'Batch',
   approvedOverload: 'Overload disetujui',
+  targetShift: 'Shift',
+  mode: 'Mode',
+  cancelledCount: 'Item dibatalkan',
+  preservedCount: 'Item dipertahankan',
+  cancelledItemIds: 'ID dibatalkan',
+  preservedItems: 'Detail dipertahankan',
 }
 
 function showValue(value: string | number | boolean | null): string {
@@ -41,6 +47,18 @@ function showValue(value: string | number | boolean | null): string {
   if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak'
   if (value === '') return '(kosong)'
   return String(value)
+}
+
+function showSummaryValue(key: string, value: string | number | boolean | null): string {
+  if (key === 'targetShift') return `Shift ${showValue(value)}`
+  if (key === 'mode') {
+    if (value === 'all') return 'Semua sisa belum tercetak'
+    if (value === 'selected') return 'Item terpilih'
+  }
+  if (key === 'cancelledCount' || key === 'preservedCount') {
+    return `${showValue(value)} item`
+  }
+  return showValue(value)
 }
 
 export function formatWeeklyPlanHistoryTime(value: string): string {
@@ -62,6 +80,6 @@ export function formatWeeklyPlanHistoryChange(
 
 export function formatWeeklyPlanHistorySummary(summary: WeeklyPlanHistoryEvent['changes']['summary']): string {
   return Object.entries(summary)
-    .map(([key, value]) => `${summaryLabels[key] ?? key}: ${showValue(value)}`)
+    .map(([key, value]) => `${summaryLabels[key] ?? key}: ${showSummaryValue(key, value)}`)
     .join(' · ')
 }

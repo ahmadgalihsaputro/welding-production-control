@@ -1,4 +1,10 @@
 export class PrintDeviceNotAllowedError extends Error {}
+export class PrinterNotReadyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PrinterNotReadyError'
+  }
+}
 
 export function requirePrintDevice(
   device: { type: string; status: string; windowsPrinterName: string | null } | null,

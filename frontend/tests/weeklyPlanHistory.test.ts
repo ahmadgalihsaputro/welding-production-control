@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { getWeeklyPlanHistory } from '../src/lib/weeklyPlanApi'
-import { formatWeeklyPlanHistoryChange, formatWeeklyPlanHistoryTime } from '../src/lib/weeklyPlanHistoryView'
+import {
+  formatWeeklyPlanHistoryChange,
+  formatWeeklyPlanHistorySummary,
+  formatWeeklyPlanHistoryTime,
+} from '../src/lib/weeklyPlanHistoryView'
 
 const detail = readFileSync(new URL('../src/pages/production/WeeklyPlanDetailPage.tsx', import.meta.url), 'utf8')
 const viewPath = new URL('../src/lib/weeklyPlanHistoryView.ts', import.meta.url)
@@ -52,6 +56,28 @@ test('history diff preserves null versus zero and timestamps use Jakarta time', 
     'Catatan: — → Catatan baru',
   )
   assert.equal(formatWeeklyPlanHistoryTime('2026-12-20T23:30:00.000Z'), '21 Des 2026, 06.30')
+})
+
+test('cancel-queue-items history summary reads shift, counts, and reason', () => {
+  assert.equal(
+    formatWeeklyPlanHistorySummary({
+      targetShift: 2,
+      mode: 'all',
+      reason: 'Sisa belum dicetak',
+      cancelledCount: 2,
+      cancelledItemIds: 'q1,q2',
+      preservedCount: 1,
+      preservedItems: 'q3:Antrean sudah dicetak.',
+    }),
+    'Shift: Shift 2 · Mode: Semua sisa belum tercetak · Alasan: Sisa belum dicetak · '
+      + 'Item dibatalkan: 2 item · ID dibatalkan: q1,q2 · Item dipertahankan: 1 item · '
+      + 'Detail dipertahankan: q3:Antrean sudah dicetak.',
+  )
+  assert.equal(
+    formatWeeklyPlanHistorySummary({ targetShift: 1, mode: 'selected', reason: null, cancelledCount: 1, preservedCount: 0 }),
+    'Shift: Shift 1 · Mode: Item terpilih · Alasan: — · Item dibatalkan: 1 item · Item dipertahankan: 0 item',
+  )
+  assert.match(detail, /'cancel-queue-items': 'Antrean dibatalkan sebagian'/)
 })
 
 test('Admin history tab loads on activation and exposes retry and paging states', () => {

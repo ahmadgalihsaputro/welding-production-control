@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { LabelSize, PrintMode } from '../../shared/printingSettings.js'
+import { PrinterNotReadyError } from './printRegistration.js'
 
 export type SpoolRunner = (command: string, args: string[]) => Promise<void>
 export type CommandOutputRunner = (command: string, args: string[]) => Promise<{ stdout: string }>
@@ -44,6 +45,34 @@ function psQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
+// Windows still spools jobs into an offline queue, so check the printer itself before printing.
+function printerReadyCheckLines(printer: string): string[] {
+  return [
+    `  $printerState = Get-CimInstance Win32_Printer | Where-Object { $_.Name -eq ${psQuote(printer)} } | Select-Object -First 1`,
+    "  if (-not $printerState) { throw 'WPC_PRINTER_UNAVAILABLE' }",
+    "  if ($printerState.WorkOffline -or $printerState.PrinterStatus -eq 7 -or $printerState.ExtendedPrinterStatus -in 7, 9, 11, 19, 23) { throw 'WPC_PRINTER_OFFLINE' }",
+  ]
+}
+
+function commandOutput(error: unknown): string {
+  if (!error || typeof error !== 'object') return String(error ?? '')
+  const value = error as { message?: unknown; stdout?: unknown; stderr?: unknown }
+  return [value.message, value.stdout, value.stderr]
+    .filter((part): part is string => typeof part === 'string')
+    .join('\n')
+}
+
+function toPrinterNotReadyError(printer: string, error: unknown): Error {
+  const output = commandOutput(error)
+  if (!output.includes('WPC_PRINTER_')) return error instanceof Error ? error : new Error(String(error))
+  if (output.includes('WPC_PRINTER_UNAVAILABLE')) {
+    return new PrinterNotReadyError(`Printer ${printer} tidak ditemukan di Windows. Periksa pendaftaran printer.`)
+  }
+  return new PrinterNotReadyError(
+    `Printer ${printer} sedang offline atau tidak terhubung. Periksa kabel/koneksi printer lalu coba lagi.`,
+  )
+}
+
 // Sends a real page through the Windows spooler. Success means the job was spooled, not that paper came out.
 export async function printTestPageToPrinter(
   printer: string,
@@ -51,7 +80,8 @@ export async function printTestPageToPrinter(
 ): Promise<void> {
   const script = [
     "$ErrorActionPreference = 'Stop'",
-    'Add-Type -AssemblyName System.Drawing',
+    ...printerReadyCheckLines(printer),
+    '  Add-Type -AssemblyName System.Drawing',
     '  $doc = New-Object System.Drawing.Printing.PrintDocument',
     `  $doc.PrinterSettings.PrinterName = ${psQuote(printer)}`,
     "  if (-not $doc.PrinterSettings.IsValid) { throw 'Printer tidak tersedia' }",
@@ -70,7 +100,13 @@ export async function printTestPageToPrinter(
     '  $doc.Dispose()',
   ].join('\n')
 
-  await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+  try {
+    await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+  } catch (error) {
+    const mapped = toPrinterNotReadyError(printer, error)
+    if (mapped instanceof PrinterNotReadyError) throw mapped
+    throw error
+  }
 }
 
 export interface SpoolInput {
@@ -109,6 +145,7 @@ export async function spoolPngToPrinter(
 
   const script = [
     "$ErrorActionPreference = 'Stop'",
+    ...printerReadyCheckLines(input.printer),
     'Add-Type -AssemblyName System.Drawing',
     `$script:labelImage = [System.Drawing.Image]::FromFile(${psQuote(pngPath)})`,
     'try {',
@@ -133,6 +170,10 @@ export async function spoolPngToPrinter(
 
   try {
     await runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
+  } catch (error) {
+    const mapped = toPrinterNotReadyError(input.printer, error)
+    if (mapped instanceof PrinterNotReadyError) throw mapped
+    throw error
   } finally {
     await unlink(pngPath).catch(() => {})
   }

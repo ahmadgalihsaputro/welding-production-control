@@ -41,22 +41,22 @@
 - Produces: `deleteDraftWeeklyPlan(id: string): Promise<'deleted' | 'not-found' | 'not-draft' | 'has-dependencies'>`.
 - Endpoint: `DELETE /weekly-plan/:id`; success returns `204`, missing plan returns `404`, and unsafe state returns `409`.
 
-- [ ] **Step 1: Write failing unit tests**
+- [x] **Step 1: Write failing unit tests**
 
 Test successful draft deletion order: days, lines, plan. Test missing plan, non-draft status, both revision-link directions, release references, and propagated transaction failure. Assert rejected cases perform no delete calls and the route requires Admin.
 
-- [ ] **Step 2: Run focused tests and verify RED**
+- [x] **Step 2: Run focused tests and verify RED**
 
 Run from `backend/`:
 `node --import=tsx --import=./tests/helpers/unitEnv.ts --test tests/unit/weeklyPlanDelete.test.ts`
 
 Expected: Tests fail because deletion service and route do not exist.
 
-- [ ] **Step 3: Implement the transaction service and route**
+- [x] **Step 3: Implement the transaction service and route**
 
 Wrap all reads and writes in `prisma.$transaction`. Lock the plan before checking it. Reject any non-draft plan, revision-chain reference, or production-release reference. Delete eligible draft days, then lines, then the plan. Keep the existing cancel route unchanged.
 
-- [ ] **Step 4: Run focused tests and verify GREEN**
+- [x] **Step 4: Run focused tests and verify GREEN**
 
 Run from `backend/`:
 `node --import=tsx --import=./tests/helpers/unitEnv.ts --test tests/unit/weeklyPlanDelete.test.ts`
@@ -74,22 +74,22 @@ Expected: All safe-delete, guard, and transaction-failure tests pass.
 - Produces: `deleteWeeklyPlan(id: string): Promise<void>` calling `DELETE /weekly-plan/${encodeURIComponent(id)}`.
 - UI: Keep Batalkan; show Hapus only to Admin for draft plans.
 
-- [ ] **Step 1: Write failing frontend contract tests**
+- [x] **Step 1: Write failing frontend contract tests**
 
 Assert Hapus uses the new API, appears only for Admin draft rows, confirms permanent removal of the plan and History, and leaves Batalkan available. Assert success shows a notice and reloads the list; API failure keeps the row and shows an error.
 
-- [ ] **Step 2: Run focused test and verify RED**
+- [x] **Step 2: Run focused test and verify RED**
 
 Run from `frontend/`:
 `node ../backend/node_modules/tsx/dist/cli.mjs --test tests/weeklyPlanDelete.test.ts`
 
 Expected: Assertions for the new API and Hapus action fail.
 
-- [ ] **Step 3: Add API call and UI flow**
+- [x] **Step 3: Add API call and UI flow**
 
 Use the existing `Button` and `useConfirmation`. Show the plan number and irreversible History removal in confirmation copy. Keep cancel as the safe focused action. On success, show notice and reload the list; on error, keep the row and show the API error. Use `XCircle` for Batalkan and `Trash2` for Hapus so icons do not imply the same action.
 
-- [ ] **Step 4: Run focused test and verify GREEN**
+- [x] **Step 4: Run focused test and verify GREEN**
 
 Run from `frontend/`:
 `node ../backend/node_modules/tsx/dist/cli.mjs --test tests/weeklyPlanDelete.test.ts`
@@ -98,11 +98,11 @@ Expected: All UI contract assertions pass.
 
 ### Task 3: Run regression gates
 
-- [ ] **Step 1: Run backend unit tests, typecheck, and build**
+- [x] **Step 1: Run backend unit tests, typecheck, and build**
 
 Run from `backend/`: `npm test`, `npm run typecheck`, and `npm run build`.
 
-- [ ] **Step 2: Run frontend tests, typecheck, and build**
+- [x] **Step 2: Run frontend tests, typecheck, and build**
 
 Run from `frontend/`: `npm test`, `npm run typecheck`, and `npm run build`.
 

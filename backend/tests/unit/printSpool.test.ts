@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { paperSizeFor, printTestPageToPrinter, spoolPngToPrinter } from '../../src/modules/printing/printSpool'
+import { PrinterNotReadyError } from '../../src/modules/printing/printRegistration'
 
 test('does not reject a printer by name alone', async () => {
   let called = false
@@ -94,6 +95,44 @@ test('clamps copies to the allowed range', async () => {
   assert.ok(calls[0].args[3].includes('$doc.PrinterSettings.Copies = 10'))
 })
 
+test('rejects an offline Windows printer before spooling a label', async () => {
+  const calls: Array<{ command: string; args: string[] }> = []
+  await assert.rejects(
+    () => spoolPngToPrinter(
+      { printer: 'EPSON L360 Series', pngBase64: 'iVBORw0KGgo=' },
+      async (command, args) => {
+        calls.push({ command, args })
+        throw new Error('Command failed: WPC_PRINTER_OFFLINE')
+      },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof PrinterNotReadyError)
+      assert.match(error.message, /offline atau tidak terhubung/)
+      return true
+    },
+  )
+  const script = calls[0].args[3]
+  assert.ok(script.includes('Get-CimInstance Win32_Printer'))
+  assert.ok(script.includes('$printerState.WorkOffline'))
+  assert.ok(script.includes("throw 'WPC_PRINTER_OFFLINE'"))
+  assert.equal(script.includes("throw 'WPC_PRINTER_OFFLINE'"), true)
+  assert.ok(script.indexOf('WPC_PRINTER_OFFLINE') < script.indexOf('$doc.Print()'))
+})
+
+test('rejects a printer missing from Windows spooler registration', async () => {
+  await assert.rejects(
+    () => spoolPngToPrinter(
+      { printer: 'EPSON L360 Series', pngBase64: 'iVBORw0KGgo=' },
+      async () => { throw new Error('WPC_PRINTER_UNAVAILABLE') },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof PrinterNotReadyError)
+      assert.match(error.message, /tidak ditemukan di Windows/)
+      return true
+    },
+  )
+})
+
 test('sends a real test page to the exact Windows printer', async () => {
   const calls: Array<{ command: string; args: string[] }> = []
   await printTestPageToPrinter('Zebra ZT230', async (command, args) => { calls.push({ command, args }) })
@@ -103,6 +142,8 @@ test('sends a real test page to the exact Windows printer', async () => {
   assert.ok(script.includes('add_PrintPage('))
   assert.ok(script.includes('WPC TEST PRINT'))
   assert.ok(script.includes("if (-not $doc.PrinterSettings.IsValid) { throw 'Printer tidak tersedia' }"))
+  assert.ok(script.includes('Get-CimInstance Win32_Printer'))
+  assert.ok(script.indexOf('WPC_PRINTER_OFFLINE') < script.indexOf('$doc.Print()'))
 })
 
 test('maps thermal sizes from millimetres to hundredths of an inch', () => {

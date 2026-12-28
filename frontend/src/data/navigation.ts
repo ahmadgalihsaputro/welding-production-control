@@ -166,9 +166,9 @@ export const navigation: NavGroup[] = [
     label: 'Rencana Mingguan',
     icon: Calendar,
     section: 'admin',
-    roles: ['admin'],
+    roles: ['admin', 'leader'],
     items: [
-      { label: 'Daftar Rencana', path: '/production/weekly-plan', roles: ['admin'] },
+      { label: 'Daftar Rencana', path: '/production/weekly-plan', roles: ['admin', 'leader'] },
     ],
   },
   {

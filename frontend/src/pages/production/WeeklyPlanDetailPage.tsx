@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Calculator, Calendar, ClipboardList, Clock, Edit, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
+import { Activity, AlertTriangle, Ban, Calculator, Calendar, ClipboardList, Clock, Edit, Layers, PackageX, RefreshCw, Save, CheckCircle, PlayCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '../../components/ui/Badge'
@@ -42,6 +42,7 @@ import {
   getWeeklyPlan,
   getWeeklyPlanHistory,
   getWeeklyPlanOperationsStatus,
+  getWeeklyPlanProgress,
   releaseWeeklyPlanToQueue,
   scheduleWeeklyPlanToQueue,
   type WeeklyPlanApprovalInput,
@@ -54,16 +55,20 @@ import {
   type WeeklyPlanHistoryResponse,
   type WeeklyPlanEligibleOperatorsResponse,
   type WeeklyProductionPlan,
+  type WeeklyPlanProgressResponse,
+  type WeeklyPlanCancelItemsResponse,
 } from '../../lib/weeklyPlanApi'
 import {
   formatWeeklyPlanHistoryChange,
   formatWeeklyPlanHistorySummary,
   formatWeeklyPlanHistoryTime,
 } from '../../lib/weeklyPlanHistoryView'
+import { formatProgressPercent } from '../../lib/weeklyPlanProgressView'
 import { formatNumber, formatDateIndo } from '../../lib/utils'
 import { isWeeklyPlanUatGateEnabled } from '../../lib/weeklyPlanUatGate'
 import { runOneShotPreview } from '../../lib/weeklyPlanLib'
 import { WeeklyPlanShiftCards } from './WeeklyPlanShiftCards'
+import { CancelWeeklyPlanItemsDialog } from '../../components/weekly-plan/CancelWeeklyPlanItemsDialog'
 import type { AllocationStatus, Tone } from '../../types'
 
 const statusTone: Record<AllocationStatus, Tone> = {
@@ -90,6 +95,7 @@ const historyActionLabels: Record<string, string> = {
   approve: 'Rencana disetujui',
   release: 'Rencana dirilis',
   cancel: 'Rencana dibatalkan',
+  'cancel-queue-items': 'Antrean dibatalkan sebagian',
 }
 
 // Keep Stage 4 operations closed until separately approved for activation.
@@ -105,9 +111,11 @@ export function WeeklyPlanDetailPage() {
   const { user } = useAuth()
   const { confirm } = useConfirmation()
   const isAdmin = user?.role === 'admin'
+  const isLeader = user?.role === 'leader'
 
   const [plan, setPlan] = useState<WeeklyProductionPlan | null>(null)
   const [result, setResult] = useState<WeeklyPlanCalculateResponse | null>(null)
+  const [progress, setProgress] = useState<WeeklyPlanProgressResponse | null>(null)
   const [activeTab, setActiveTab] = useState('ringkasan')
   const [collectSearch, setCollectSearch] = useState('')
   const [collectPage, setCollectPage] = useState(1)
@@ -119,6 +127,8 @@ export function WeeklyPlanDetailPage() {
   const [eligibleOperators, setEligibleOperators] = useState<WeeklyPlanEligibleOperatorsResponse | null>(null)
   const [eligibleOperatorsLoading, setEligibleOperatorsLoading] = useState(false)
   const [eligibleOperatorsError, setEligibleOperatorsError] = useState('')
+  const [progressLoading, setProgressLoading] = useState(false)
+  const [cancelItemsOpen, setCancelItemsOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [operationsEnabled, setOperationsEnabled] = useState<boolean | null>(null)
   const [calculating, setCalculating] = useState(false)
@@ -130,6 +140,9 @@ export function WeeklyPlanDetailPage() {
   } | null>(null)
   const activePlanIdRef = useRef(id)
   activePlanIdRef.current = id
+  const activePlanLines = plan ? activeWeeklyPlanLines(plan.lines) : []
+  const released = plan?.status === 'approved' && activePlanLines.some((line) =>
+    activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt))
   const [persisting, setPersisting] = useState(false)
   const [approving, setApproving] = useState(false)
   const [releasing, setReleasing] = useState(false)
@@ -187,9 +200,43 @@ export function WeeklyPlanDetailPage() {
     }
   }, [id, isAdmin])
 
+  const loadProgress = useCallback(async () => {
+    if (!id) return
+    const planId = id
+    setProgressLoading(true)
+    try {
+      const data = await getWeeklyPlanProgress(planId)
+      if (activePlanIdRef.current === planId) setProgress(data)
+    } catch (progressError) {
+      // Progress is optional; don't show errors
+    } finally {
+      if (activePlanIdRef.current === planId) setProgressLoading(false)
+    }
+  }, [id])
+
   useEffect(() => {
     void loadPlan()
   }, [loadPlan])
+
+  const handleItemsCancelled = useCallback((response: WeeklyPlanCancelItemsResponse) => {
+    setProgress(response.progress)
+    setNotice(`${response.cancelled.length} item antrean dibatalkan.`)
+    setError('')
+    setHistoryRetry((retry) => retry + 1)
+    void loadPlan()
+    void loadProgress()
+  }, [loadPlan, loadProgress])
+
+  useEffect(() => {
+    setProgress(null)
+    setProgressLoading(false)
+    setCancelItemsOpen(false)
+  }, [id])
+
+  useEffect(() => {
+    if (!plan) return
+    void loadProgress()
+  }, [plan, loadProgress])
 
   useEffect(() => {
     let active = true
@@ -450,9 +497,6 @@ export function WeeklyPlanDetailPage() {
   const period = plan
     ? `${formatDateIndo(plan.periodStart)} – ${formatDateIndo(plan.periodEnd)}`
     : ''
-  const activePlanLines = plan ? activeWeeklyPlanLines(plan.lines) : []
-  const released = plan?.status === 'approved' && activePlanLines.some((line) =>
-    activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt))
   const hasSavedAllocation = plan ? savedDayRows(plan.lines).length > 0 : false
   const scheduleStatus = plan ? getWeeklyPlanScheduleStatus({
     planStatus: plan.status,
@@ -471,6 +515,8 @@ export function WeeklyPlanDetailPage() {
   const collectPages = Math.max(1, Math.ceil(collectLines.length / 40))
   const readiness = result ? summarizeWeeklyPlanReadiness(result) : null
   const isRobotGPilot = isRobotGPilotPlan(plan)
+  const canCancelPartial = (isAdmin || isLeader) && plan?.status === 'approved' && released &&
+    !!progress?.released && progress.totals.plannedUnits > 0
   const canEditCurrentPlan = !!plan && canEditWeeklyPlan(
     plan.status,
     isRobotGPilot,
@@ -544,9 +590,9 @@ export function WeeklyPlanDetailPage() {
             </>
           )
         }
-        actions={isAdmin && plan && (
+        actions={(isAdmin || isLeader) && plan && (
           <div className="weekly-plan-preview-actions">
-            {plan.status === 'draft' && (
+            {isAdmin && plan.status === 'draft' && (
               <Button
                 variant="primary"
                 leftIcon={<Calculator size={15} />}
@@ -556,13 +602,22 @@ export function WeeklyPlanDetailPage() {
                 Hitung (Preview)
               </Button>
             )}
-            {operationsEnabled && plan.status === 'approved' && canEditCurrentPlan && (
+            {isAdmin && operationsEnabled && plan.status === 'approved' && canEditCurrentPlan && (
               <Button
                 variant="secondary"
                 leftIcon={<Edit size={15} />}
                 onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
               >
                 Edit Jadwal
+              </Button>
+            )}
+            {canCancelPartial && (
+              <Button
+                variant="danger"
+                leftIcon={<Ban size={15} />}
+                onClick={() => setCancelItemsOpen(true)}
+              >
+                Batalkan Sebagian Antrean
               </Button>
             )}
           </div>
@@ -727,6 +782,7 @@ export function WeeklyPlanDetailPage() {
                   eligibleOperators={eligibleOperators}
                   eligibleOperatorsLoading={eligibleOperatorsLoading}
                   eligibleOperatorsError={eligibleOperatorsError}
+                  progress={progress ?? undefined}
                   onLoadEligibleOperators={() => void loadEligibleOperators()}
                 />
               </>
@@ -795,6 +851,58 @@ export function WeeklyPlanDetailPage() {
               Kalkulasi preview sedang berjalan. Hasil belum tersimpan ke database.
             </Callout>
           )}
+          {progress?.released && (
+            <section className="card weekly-plan-progress-summary" aria-labelledby="weekly-plan-progress-heading">
+              <div className="weekly-plan-section-head">
+                <div>
+                  <h2 id="weekly-plan-progress-heading">Progress Kanban Tercetak</h2>
+                  <span className="cell-sub">
+                    Basis: Kanban tercetak pada antrean rilis, bukan status produksi selesai atau stok.
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<RefreshCw size={14} />}
+                  loading={progressLoading}
+                  onClick={() => void loadProgress()}
+                >
+                  Muat ulang progress
+                </Button>
+              </div>
+              <div className="stat-grid">
+                <StatCard
+                  label="Kanban tercetak"
+                  value={`${formatNumber(progress.totals.printedUnits)} / ${formatNumber(progress.totals.plannedUnits)}`}
+                  icon={CheckCircle}
+                  tone="green"
+                />
+                <StatCard
+                  label="Progress"
+                  value={formatProgressPercent(progress.totals.percent)}
+                  icon={Activity}
+                  tone="sky"
+                />
+                <StatCard
+                  label="Sisa belum tercetak"
+                  value={formatNumber(progress.totals.remainingUnits)}
+                  icon={Clock}
+                  tone="orange"
+                />
+                <StatCard
+                  label="Dibatalkan"
+                  value={formatNumber(progress.totals.cancelledUnits)}
+                  icon={PackageX}
+                  tone="red"
+                />
+              </div>
+              {progress.totals.cancelableUnits > 0 && (
+                <span className="cell-sub">
+                  {formatNumber(progress.totals.cancelableUnits)} Kanban sisa memenuhi syarat pembatalan sebagian.
+                </span>
+              )}
+            </section>
+          )}
           {(!calculating || result) && (
             <WeeklyPlanShiftCards
               view={buildWeeklyShiftView(activePlanLines, released ? null : result)}
@@ -802,6 +910,7 @@ export function WeeklyPlanDetailPage() {
               eligibleOperators={eligibleOperators}
               eligibleOperatorsLoading={eligibleOperatorsLoading}
               eligibleOperatorsError={eligibleOperatorsError}
+              progress={progress ?? undefined}
               onLoadEligibleOperators={() => { void loadEligibleOperators() }}
             />
           )}
@@ -1494,6 +1603,15 @@ export function WeeklyPlanDetailPage() {
           Rencana ini dibatalkan{plan.cancelReason ? `: ${plan.cancelReason}` : ''} oleh {plan.cancelledByName ?? '—'} pada {plan.cancelledAt ? formatDateIndo(plan.cancelledAt) : '—'}. Kalkulasi tidak tersedia.
           <Layers size={12} /> <Activity size={12} />
         </Callout>
+      )}
+      {plan && progress?.released && (
+        <CancelWeeklyPlanItemsDialog
+          open={cancelItemsOpen}
+          planId={plan.id}
+          progress={progress}
+          onClose={() => setCancelItemsOpen(false)}
+          onCancelled={handleItemsCancelled}
+        />
       )}
     </div>
   )

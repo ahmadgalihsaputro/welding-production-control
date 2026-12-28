@@ -75,3 +75,38 @@ export async function finalizeQueuePrint(
 
   return tx.queuePrintJob.findUniqueOrThrow({ where: { id: input.printJob.id } })
 }
+
+export interface FailQueuePrintBeforeSpoolInput {
+  jobId: string
+  reason: string
+}
+
+/**
+ * Records a pre-print rejection (for example an offline printer).
+ * Windows never received the job, so the item returns to pending without touching stock or printed quantities.
+ */
+export async function failQueuePrintBeforeSpool(
+  tx: Prisma.TransactionClient,
+  input: FailQueuePrintBeforeSpoolInput,
+) {
+  const job = await tx.queuePrintJob.findUnique({ where: { id: input.jobId } })
+  if (!job || job.spoolStatus !== 'sending') return null
+  const reason = input.reason.slice(0, 500)
+  await tx.queuePrintJob.update({
+    where: { id: job.id },
+    data: { spoolStatus: 'failed', failureReason: reason },
+  })
+  await tx.queueItem.updateMany({
+    where: { id: job.queueItemId, printStatus: 'printing' },
+    data: { printStatus: 'pending' },
+  })
+  await tx.auditLog.create({
+    data: {
+      title: `Cetak Kanban ${job.partNumber} gagal: printer tidak aktif`,
+      detail: `Queue Item ${job.queueItemId} · ${job.printerName} · ${reason} · tidak ada Kanban yang dianggap tercetak.`,
+      type: job.type,
+      line: job.line,
+    },
+  })
+  return job
+}

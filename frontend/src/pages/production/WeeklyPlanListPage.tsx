@@ -11,7 +11,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useConfirmation } from '../../contexts/ConfirmationContext'
 import { describeApiError } from '../../lib/api'
 import {
-  cancelWeeklyPlan,
+  deleteWeeklyPlan,
   getWeeklyPlanOperationsStatus,
   listWeeklyPlans,
   type WeeklyPlanListResponse,
@@ -39,6 +39,7 @@ const statusOptions = [
   { value: 'draft', label: 'Draft' },
   { value: 'approved', label: 'Disetujui' },
   { value: 'released', label: 'Released' },
+  { value: 'history', label: 'Riwayat' },
   { value: 'cancelled', label: 'Dibatalkan' },
 ]
 
@@ -50,7 +51,7 @@ export function WeeklyPlanListPage() {
 
   const [plans, setPlans] = useState<WeeklyProductionPlan[]>([])
   const [loading, setLoading] = useState(true)
-  const [cancelling, setCancelling] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [operationsEnabled, setOperationsEnabled] = useState(false)
   const [notice, setNotice] = useState('')
@@ -103,32 +104,32 @@ export function WeeklyPlanListPage() {
     void loadData()
   }, [loadData])
 
-  const handleCancel = async (plan: WeeklyProductionPlan) => {
+  const handleDelete = async (plan: WeeklyProductionPlan) => {
     if (!isAdmin) {
-      setError('Hanya Admin yang boleh membatalkan rencana.')
+      setError('Hanya Admin yang boleh menghapus rencana.')
       return
     }
     const confirmed = await confirm({
-      title: 'Batalkan rencana',
-      message: `Batalkan draft ${plan.planNumber}? Rencana tetap tersimpan di History.`,
-      confirmLabel: 'Batalkan',
-      cancelLabel: 'Simpan rencana',
+      title: 'Hapus permanen rencana',
+      message: `Hapus permanen ${plan.planNumber}? Rencana, History, dan seluruh antrean ASSY terkait akan dihapus dan tidak dapat dipulihkan.`,
+      confirmLabel: 'Hapus permanen',
+      cancelLabel: 'Jangan hapus',
       tone: 'danger',
     })
     if (!confirmed) return
 
-    setCancelling(plan.id)
+    setDeleting(plan.id)
     setError('')
     setNotice('')
 
     try {
-      await cancelWeeklyPlan(plan.id, {})
-      setNotice(`Rencana ${plan.planNumber} berhasil dibatalkan.`)
+      await deleteWeeklyPlan(plan.id)
+      setNotice(`Rencana ${plan.planNumber} berhasil dihapus.`)
       await loadData()
-    } catch (cancelError) {
-      setError(describeApiError(cancelError, 'Gagal membatalkan rencana.'))
+    } catch (deleteError) {
+      setError(describeApiError(deleteError, 'Gagal menghapus rencana.'))
     } finally {
-      setCancelling(null)
+      setDeleting(null)
     }
   }
 
@@ -202,7 +203,7 @@ export function WeeklyPlanListPage() {
     {
       key: 'actions',
       header: 'Aksi',
-      align: 'center' as const,
+      align: 'right' as const,
       render: (plan) => {
         const isReleased = plan.status === 'approved' && activeWeeklyPlanLines(plan.lines).some((line) =>
           activeWeeklyPlanDays(line.days).some((day) => day.releaseKey || day.releasedAt),
@@ -215,34 +216,34 @@ export function WeeklyPlanListPage() {
         ) && (plan.status === 'draft' || operationsEnabled)
         return (
           <div className="action-buttons">
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<Layers size={14} />}
-            onClick={() => navigate(`/production/weekly-plan/${plan.id}`)}
-            aria-label={`Detail ${plan.planNumber}`}
-            title="Detail & kalkulasi rencana"
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<Edit size={14} />}
-            onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
-            disabled={!isAdmin || !editable || cancelling === plan.id}
-            aria-label={`Edit ${plan.planNumber}`}
-            title={editable ? plan.status === 'draft' ? 'Edit rencana' : 'Edit jadwal' : 'Jadwal tidak dapat diedit saat ini'}
-          />
-          {isAdmin && plan.status === 'draft' && (
             <Button
-              variant="danger"
+              variant="ghost"
               size="sm"
-              leftIcon={<Trash2 size={14} />}
-              loading={cancelling === plan.id}
-              onClick={() => handleCancel(plan)}
-              aria-label={`Batalkan ${plan.planNumber}`}
-              title="Batalkan rencana"
+              leftIcon={<Layers size={14} />}
+              onClick={() => navigate(`/production/weekly-plan/${plan.id}`)}
+              aria-label={`Detail ${plan.planNumber}`}
+              title="Detail & kalkulasi rencana"
             />
-          )}
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Edit size={14} />}
+              onClick={() => navigate(`/production/weekly-plan/edit/${plan.id}`)}
+              disabled={!isAdmin || !editable || deleting === plan.id}
+              aria-label={`Edit ${plan.planNumber}`}
+              title={editable ? plan.status === 'draft' ? 'Edit rencana' : 'Edit jadwal' : 'Jadwal tidak dapat diedit saat ini'}
+            />
+            {isAdmin && ['draft', 'approved', 'cancelled'].includes(plan.status) && (
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon={<Trash2 size={14} />}
+                loading={deleting === plan.id}
+                onClick={() => handleDelete(plan)}
+                aria-label={`Hapus permanen ${plan.planNumber}`}
+                title="Hapus rencana dan History permanen"
+              />
+            )}
           </div>
         )
       },
@@ -295,7 +296,6 @@ export function WeeklyPlanListPage() {
             <div className="select-wrap">
               <select
                 className="select"
-                style={{ minWidth: 180 }}
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value)

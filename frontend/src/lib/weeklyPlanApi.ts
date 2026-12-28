@@ -14,6 +14,12 @@ import type {
   WeeklyPlanReleaseResponse,
   WeeklyPlanScheduleInput,
 } from '../types'
+import type {
+  WeeklyPlanProgressResponse,
+  WeeklyPlanProgressSummary,
+  WeeklyPlanProgressRow,
+  WeeklyPlanProgressQueueItem,
+} from './weeklyPlanProgressView'
 
 export async function listWeeklyPlans(params?: {
   status?: string
@@ -31,6 +37,10 @@ export async function listWeeklyPlans(params?: {
 
 export async function getWeeklyPlan(id: string): Promise<WeeklyProductionPlan> {
   return api.get<WeeklyProductionPlan>(`/weekly-plan/${id}`)
+}
+
+export async function getWeeklyPlanProgress(id: string): Promise<WeeklyPlanProgressResponse> {
+  return api.get<WeeklyPlanProgressResponse>(`/weekly-plan/${id}/progress`)
 }
 
 export type WeeklyPlanHistoryScalar = string | number | boolean | null
@@ -160,6 +170,48 @@ export function isWeeklyPlanRevisionConflict(error: unknown): boolean {
 
 export async function cancelWeeklyPlan(id: string, input: WeeklyPlanCancelInput = {}): Promise<WeeklyProductionPlan> {
   return api.post<WeeklyProductionPlan>(`/weekly-plan/${id}/cancel`, input)
+}
+
+export interface WeeklyPlanCancelItemsInput {
+  targetShift: 1 | 2
+  queueItemIds?: string[]
+  reason?: string
+}
+
+export interface WeeklyPlanCancelItemsCancelled {
+  id: string
+  partNumber: string
+  productionDate: string
+  pcs: number
+}
+
+export interface WeeklyPlanCancelItemsPreserved {
+  id: string
+  partNumber: string
+  productionDate: string
+  reason: string
+}
+
+export interface WeeklyPlanCancelItemsResponse {
+  planId: string
+  targetShift: 1 | 2
+  cancelled: WeeklyPlanCancelItemsCancelled[]
+  preserved: WeeklyPlanCancelItemsPreserved[]
+  progress: WeeklyPlanProgressResponse
+}
+
+export async function cancelWeeklyPlanItems(
+  id: string,
+  input: WeeklyPlanCancelItemsInput,
+): Promise<WeeklyPlanCancelItemsResponse> {
+  return api.post<WeeklyPlanCancelItemsResponse>(
+    `/weekly-plan/${encodeURIComponent(id)}/cancel-items`,
+    input,
+  )
+}
+
+export async function deleteWeeklyPlan(id: string): Promise<void> {
+  return api.delete<void>(`/weekly-plan/${encodeURIComponent(id)}`)
 }
 
 export interface WeeklyPlanCalculateOptions {
@@ -293,4 +345,8 @@ export type {
   WeeklyPlanReleaseInput,
   WeeklyPlanReleaseResponse,
   WeeklyPlanScheduleInput,
+  WeeklyPlanProgressResponse,
+  WeeklyPlanProgressSummary,
+  WeeklyPlanProgressRow,
+  WeeklyPlanProgressQueueItem,
 }

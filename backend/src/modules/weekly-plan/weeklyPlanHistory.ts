@@ -19,6 +19,7 @@ export type WeeklyPlanHistoryAction =
   | 'approve'
   | 'release'
   | 'cancel'
+  | 'cancel-queue-items'
 
 interface WeeklyPlanHistoryEventInput {
   planId: string

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   PrintFinalizeConflictError,
+  failQueuePrintBeforeSpool,
   finalizeQueuePrint,
   type FinalizeQueuePrintInput,
 } from '../../src/modules/printing/queuePrint.js'
@@ -113,4 +114,61 @@ test('concurrent queue item change aborts before stock movement', async () => {
 test('missing stock item rejects the finalization instead of silently skipping stock', async () => {
   const { tx } = makeTx({ stockMissing: true })
   await assert.rejects(() => finalizeQueuePrint(tx, input()), /tidak ditemukan/)
+})
+
+test('pre-print rejection returns item to pending without changing printed qty or stock', async () => {
+  let jobUpdate: { spoolStatus: string; failureReason: string } | undefined
+  let itemUpdate: { where: Record<string, unknown>; data: Record<string, unknown> } | undefined
+  const tx = {
+    queuePrintJob: {
+      findUnique: async () => ({
+        id: 'job-1',
+        queueItemId: 'qi-1',
+        spoolStatus: 'sending',
+        partNumber: 'PN-1',
+        printerName: 'EPSON L360 Series',
+        type: 'Assy',
+        line: 'Robot G',
+      }),
+      update: async ({ data }: { data: { spoolStatus: string; failureReason: string } }) => {
+        jobUpdate = data
+        return { id: 'job-1' }
+      },
+    },
+    queueItem: {
+      updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        itemUpdate = args
+        return { count: 1 }
+      },
+    },
+    auditLog: {
+      create: async () => ({ id: 'audit-1' }),
+    },
+  }
+  const result = await failQueuePrintBeforeSpool(
+    tx as unknown as Parameters<typeof failQueuePrintBeforeSpool>[0],
+    { jobId: 'job-1', reason: 'Printer sedang offline.' },
+  )
+  assert.equal(result?.id, 'job-1')
+  assert.equal(jobUpdate?.spoolStatus, 'failed')
+  assert.equal(itemUpdate?.where.printStatus, 'printing')
+  assert.deepEqual(itemUpdate?.data, { printStatus: 'pending' })
+})
+
+test('pre-print rejection ignores an already finalized job', async () => {
+  let updated = false
+  const tx = {
+    queuePrintJob: {
+      findUnique: async () => ({ id: 'job-1', spoolStatus: 'spooled' }),
+      update: async () => { updated = true },
+    },
+    queueItem: { updateMany: async () => { updated = true } },
+    auditLog: { create: async () => { updated = true } },
+  }
+  const result = await failQueuePrintBeforeSpool(
+    tx as unknown as Parameters<typeof failQueuePrintBeforeSpool>[0],
+    { jobId: 'job-1', reason: 'Printer sedang offline.' },
+  )
+  assert.equal(result, null)
+  assert.equal(updated, false)
 })
