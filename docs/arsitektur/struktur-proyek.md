@@ -38,14 +38,10 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 
 | Path | Keterangan |
 |---|---|
-| [`README.md`](../../README.md), [`AGENTS.md`](../../AGENTS.md) | Pintasan untuk pengguna baru dan aturan kerja proyek. |
+| [`README.md`](../../README.md), [`agent/AGENTS.md`](../../agent/AGENTS.md) | Panduan tunggal proyek dan aturan kerja agen. |
 | [`docs/arsitektur/struktur-proyek.md`](struktur-proyek.md) | Peta proyek dan indeks dokumentasi ini. |
 | [`frontend/`](../../frontend/), [`backend/`](../../backend/), [`docs/`](../) | Antarmuka, layanan API, serta dokumentasi dan bukti QA. |
-| [`package.json`](../../package.json), [`package-lock.json`](../../package-lock.json) | Dependensi dan lockfile npm tingkat root. Frontend dan backend punya manifest serta lockfile sendiri. |
 | [`.gitignore`](../../.gitignore) | Aturan pengecualian Git, termasuk `.env` aktual, dependensi terpasang, build, log, dump, dan profil browser QA. |
-| [`.superpowers/sdd/`](../../.superpowers/sdd/) | Catatan kerja: progres conformance P1–P3 dan laporan pemrosesan scan realtime. |
-| `.git/`, `node_modules/` | Metadata Git lokal dan dependensi npm yang terpasang di root. |
-| `audit.log` | Log audit lokal. |
 | [`backend/scripts/sql/check_cal.sql`](../../backend/scripts/sql/check_cal.sql), [`check_seq.sql`](../../backend/scripts/sql/check_seq.sql), [`check_shift.sql`](../../backend/scripts/sql/check_shift.sql) | Skrip pemeriksaan kalender, sequence, dan shift. |
 | [`backend/scripts/sql/check_parts.sql`](../../backend/scripts/sql/check_parts.sql), [`check_parts2.sql`](../../backend/scripts/sql/check_parts2.sql), [`check_parts3.sql`](../../backend/scripts/sql/check_parts3.sql), [`check_parts4.sql`](../../backend/scripts/sql/check_parts4.sql) | Kumpulan skrip pemeriksaan data part. |
 | [`data/komposisi_robot_g.xlsx`](../../data/komposisi_robot_g.xlsx) | Workbook komposisi Robot G. Skrip seed masih mencari `KOMPOSISI RB.G.xlsx`, nama yang dikecualikan oleh `.gitignore` baris 16. |
@@ -71,7 +67,6 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 
 | Path di `frontend/` | Keterangan |
 |---|---|
-| [`README.md`](../../frontend/README.md) | Panduan frontend: setup, teknologi, rute, daftar fitur, dan integrasi. |
 | [`index.html`](../../frontend/index.html), [`src/main.tsx`](../../frontend/src/main.tsx), [`src/App.tsx`](../../frontend/src/App.tsx) | Halaman awal HTML, titik masuk React, susunan provider, dan rute aplikasi. |
 | [`vite.config.ts`](../../frontend/vite.config.ts) | Plugin React, dev server, dan proxy `/api` untuk mode dev maupun preview. |
 | [`package.json`](../../frontend/package.json), [`package-lock.json`](../../frontend/package-lock.json) | Dependensi dan skrip dev, build, preview, typecheck, serta tes frontend. Runner tes memakai `tsx` dari dependensi backend. |
@@ -80,7 +75,7 @@ WPC mendukung operasi produksi welding: perencanaan, antrean operator, scan QR/K
 | [`public/`](../../frontend/public/), [`src/assets/`](../../frontend/src/assets/) | Aset statis publik, logo ASKA, ikon welding, dan ikon api. |
 | [`src/config/access.ts`](../../frontend/src/config/access.ts) | Aturan akses halaman berdasarkan peran. |
 | [`src/contexts/`](../../frontend/src/contexts/) | State bersama untuk login, preferensi, tema, dialog konfirmasi, konfigurasi shift, dan antrean. |
-| [`src/data/`](../../frontend/src/data/) | Definisi menu, mock, akun contoh, data lini, dan data pendukung BOM, komposisi Robot G, produksi, shift, serta area kerja. |
+| [`src/data/`](../../frontend/src/data/) | Definisi menu, mock, akun contoh, data lini, komposisi Robot G, produksi, dan shift. |
 | [`src/hooks/`](../../frontend/src/hooks/) | Penerimaan scan global, respons terhadap ukuran layar, dan deteksi klik di luar elemen. |
 | [`src/styles/`](../../frontend/src/styles/) | `index.css` sebagai penggabung style; `tokens.css` untuk token tema; `layout.css`, `components.css`, dan `pages.css` untuk tampilan. |
 | [`src/types/index.ts`](../../frontend/src/types/index.ts) | Tipe data frontend untuk API dan domain WPC. |
@@ -125,7 +120,6 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 
 | Path di `backend/` | Keterangan |
 |---|---|
-| [`README.md`](../../backend/README.md) | Panduan setup backend, workbooks, API, dan skrip. |
 | [`docs/riwayat/audit/AUDIT_REPORT.md`](../riwayat/audit/AUDIT_REPORT.md) | Laporan audit database dan master data. |
 | [`src/server.ts`](../../backend/src/server.ts), [`src/app.ts`](../../backend/src/app.ts) | Startup server, registrasi middleware dan rute API, serta endpoint health check. |
 | [`src/config/env.ts`](../../backend/src/config/env.ts) | Membaca environment proses dan `.env`, menetapkan default, serta memvalidasi variabel wajib. |
@@ -136,14 +130,14 @@ Path di bawah relatif ke [`frontend/src/pages/`](../../frontend/src/pages/).
 | [`src/verify-cycle-times-readonly.mjs`](../../backend/src/verify-cycle-times-readonly.mjs) | Pemeriksaan cycle time yang memakai target baca saja. |
 | [`prisma/schema.prisma`](../../backend/prisma/schema.prisma), [`prisma/migrations/`](../../backend/prisma/migrations/) | Definisi model PostgreSQL dan riwayat perubahan skema. Mencakup inisialisasi, master data, scan, stok, printer, antrean, dan Weekly Plan. Keberadaan migrasi di repo tidak menunjukkan status penerapannya pada database. |
 | [`prisma/seed.ts`](../../backend/prisma/seed.ts) | Pengisian awal data serta sinkronisasi data dari workbook Robot G. |
-| [`tests/unit/`](../../backend/tests/unit/), [`tests/db/`](../../backend/tests/db/), [`tests/helpers/`](../../backend/tests/helpers/) | Unit test, tes integrasi DB/HTTP, serta fixture, bootstrap, dan pemeriksaan target DB tes. `tests/debug-prisma.ts` adalah alat debug Prisma. |
+| [`tests/unit/`](../../backend/tests/unit/), [`tests/db/`](../../backend/tests/db/), [`tests/helpers/`](../../backend/tests/helpers/) | Unit test, tes integrasi DB/HTTP, serta fixture, bootstrap, dan pemeriksaan target DB tes. |
 | [`package.json`](../../backend/package.json), [`package-lock.json`](../../backend/package-lock.json), [`tsconfig.json`](../../backend/tsconfig.json) | Dependensi, skrip server, build, Prisma, dan tes, serta konfigurasi TypeScript. |
 | [`.env.example`](../../backend/.env.example), `.env`, [`.gitignore`](../../backend/.gitignore) | Contoh konfigurasi, konfigurasi lokal aktif, dan aturan pengecualian Git. |
 | [`scripts/audit/`](../../backend/scripts/audit/), [`scripts/check/`](../../backend/scripts/check/), [`scripts/verify/`](../../backend/scripts/verify/) | Alat pemeriksaan database, BOM, stok, kalender, shift, pengguna, kaitan data, seed, dan Stage 4. |
 | [`scripts/fix-data/`](../../backend/scripts/fix-data/) | Utilitas yang dapat mengubah data: koreksi data, jadwal, shift, dan seed pengguna. |
-| [`scripts/excel/`](../../backend/scripts/excel/), [`scripts/dev/`](../../backend/scripts/dev/) | Pembacaan workbook dan skrip PowerShell untuk percobaan tes/bootstrap/debug lokal. |
+| [`scripts/excel/`](../../backend/scripts/excel/) | Pembacaan workbook. |
 | [`scripts/check/check_users.ts`](../../backend/scripts/check/check_users.ts), [`scripts/verify/verify-stage4.ts`](../../backend/scripts/verify/verify-stage4.ts) | Pemeriksaan data pengguna dan verifikasi algoritme Stage 4. |
-| `backups/`, `dist/`, `node_modules/`, `tsconfig.tsbuildinfo`, `audit.log` | Dump database lokal, output build, dependensi, cache TypeScript, dan log audit. |
+| `backups/`, `dist/`, `node_modules/`, `tsconfig.tsbuildinfo` | Dump database lokal, output build, dependensi, dan cache TypeScript. |
 
 ### Peta API
 
@@ -384,5 +378,4 @@ Semua file bagian ini berada di [`docs/riwayat/weekly-plan/`](../riwayat/weekly-
 
 ### Catatan pelaksanaan di luar `docs/`
 
-- [`.superpowers/sdd/2026-11-21-wpc-p1-p3-conformance/progress.md`](../../.superpowers/sdd/2026-11-21-wpc-p1-p3-conformance/progress.md): jurnal pelaksanaan koreksi audit.
-- [`.superpowers/sdd/2026-11-27-wireless-scanner-realtime-dashboard/task-3-report.md`](../../.superpowers/sdd/2026-11-27-wireless-scanner-realtime-dashboard/task-3-report.md): laporan pemroses scan bersama dan publikasi event setelah transaksi berhasil.
+Catatan kerja lokal `.superpowers/` sudah dihapus dan tidak lagi menjadi bagian struktur proyek.

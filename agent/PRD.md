@@ -500,8 +500,7 @@ Gunakan daftar ini ketika data nyata mulai dimasukkan atau aturan belum tercermi
 
 ## 15. Referensi repository
 
-- Backend setup/API/seed: [`backend/README.md`](./backend/README.md)
-- Frontend setup, halaman, route, dan batas integrasi: [`frontend/README.md`](./frontend/README.md)
+- Setup, API, seed, frontend, dan batas integrasi: [`README.md`](../README.md)
 - API server: `backend/src/app.ts` dan `backend/src/routes/`
 - Skema database: `backend/prisma/schema.prisma`
 - Import Excel dan demo seed: `backend/prisma/seed.ts`

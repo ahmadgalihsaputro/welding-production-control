@@ -9,10 +9,9 @@ Skrip di sini terpisah dari layanan backend. Untuk perintah yang memang sudah di
 | [`verify/`](verify/) | Pemeriksaan kaitan data, hasil seed, dan algoritme Stage 4. |
 | [`sql/`](sql/) | Query `SELECT` untuk kalender, sequence, shift, dan part. |
 | [`excel/`](excel/) | Pembacaan workbook. |
-| [`dev/`](dev/) | Peluncur PowerShell untuk pemeriksaan dan bootstrap tes database. |
 | [`fix-data/`](fix-data/) | Skrip yang dapat mengubah isi database. |
 
-Skrip baca saja tetap bisa tersambung ke database sesuai konfigurasi. Periksa target dan persetujuan sebelum menjalankan. Peluncur di `dev/` bukan bagian dari `npm test` unit.
+Skrip baca saja tetap bisa tersambung ke database sesuai konfigurasi. Periksa target dan persetujuan sebelum menjalankan.
 
 [`check_users.ts`](check/check_users.ts) membaca data pengguna dari database. [`verify-stage4.ts`](verify/verify-stage4.ts) memeriksa algoritme Stage 4 tanpa akses database.
 

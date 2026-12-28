@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const devicesPage = readFileSync(new URL('../src/pages/users/DevicesPage.tsx', import.meta.url), 'utf8')
-const backendReadme = readFileSync(new URL('../../backend/README.md', import.meta.url), 'utf8')
-const frontendReadme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
 
 test('scanner status action is activation, not a connection claim', () => {
   assert.ok(devicesPage.includes("device.type === 'Scanner'"))
@@ -60,7 +59,7 @@ test('printer rows can send a real spooler test print', () => {
 
 test('documentation does not claim login-free scanning', () => {
   assert.ok(!devicesPage.includes('tanpa login'))
-  assert.ok(!backendReadme.includes('tanpa login'))
-  assert.ok(!frontendReadme.includes('tanpa akun login'))
-  assert.ok(backendReadme.includes('/api/scan'))
+  assert.ok(!readme.includes('tanpa login'))
+  assert.ok(!readme.includes('tanpa akun login'))
+  assert.ok(readme.includes('/api/scan'))
 })
