@@ -193,7 +193,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   const activeQueue = queue.filter((item) =>
     item.scheduleState === undefined || item.scheduleState === null || item.scheduleState === 'active',
   )
-  const visibleQueue = activeQueue
+  const visibleQueue = isAdmin ? [...activeQueue, ...scheduledQueue] : activeQueue
 
   const groupedQueue: GroupedQueueItem[] = (() => {
     const groups = new Map<string, GroupedQueueItem>()
@@ -257,6 +257,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     }
     if (!isAdmin && !activeShift) {
       addToast({ message: t('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.', 'Your shift could not be determined. Contact Admin to fix the shift configuration.'), tone: 'warning' })
+      return
+    }
+    if (group.items.some((item) => item.scheduleState === 'scheduled')) {
+      addToast({ message: t('Jadwal produksi belum aktif.', 'Production schedule is not active yet.'), tone: 'warning' })
       return
     }
     if (!group.targetShift) {
@@ -371,17 +375,17 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         <StatCard label={t('Total qty', 'Total Qty')} value={formatNumber(totalTaken)} suffix="pcs" icon={PackageSearch} tone="sky" note={t('Siap produksi', 'Ready for production')} />
       </div>
 
-      {(isAdmin || isLeader) && (scheduledQueue.length > 0 || heldScheduleQueue.length > 0) && (
+      {(isAdmin || isLeader) && (isAdmin ? heldScheduleQueue.length > 0 : scheduledQueue.length > 0 || heldScheduleQueue.length > 0) && (
         <section className="card" aria-label={t('Jadwal antrean', 'Queue schedule')}>
           <div className="section-head">
             <div>
               <h2 className="section-title">{t('Terjadwal', 'Scheduled')}</h2>
               <p className="section-sub">{t('Belum tersedia untuk dicetak atau dijalankan.', 'Not available to print or run yet.')}</p>
             </div>
-            <Badge tone="info">{scheduledQueue.length + heldScheduleQueue.length} {t('item', 'items')}</Badge>
+            <Badge tone="info">{(isAdmin ? heldScheduleQueue.length : scheduledQueue.length + heldScheduleQueue.length)} {t('item', 'items')}</Badge>
           </div>
           <div className="stack">
-            {[...scheduledQueue, ...heldScheduleQueue].map((item) => {
+            {(isAdmin ? heldScheduleQueue : [...scheduledQueue, ...heldScheduleQueue]).map((item) => {
               const status = item.scheduleState === 'scheduled'
                 ? t('Terjadwal', 'Scheduled')
                 : item.scheduleState === 'past'
@@ -442,7 +446,9 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             const unknownCount = group.items.filter((item) => item.printStatus === 'unknown').length
             const printBlockedReason = !selectedPrinter
               ? t('Pilih printer online untuk mencetak.', 'Select an online printer to print.')
-              : !isAdmin && !activeShift
+              : group.items.some((item) => item.scheduleState === 'scheduled')
+                ? t('Jadwal produksi belum aktif.', 'Production schedule is not active yet.')
+                : !isAdmin && !activeShift
                 ? t('Shift akun belum dapat ditentukan. Hubungi Admin untuk memperbaiki konfigurasi shift.', 'Your shift could not be determined. Contact Admin to fix the shift configuration.')
                 : !isAdmin && group.targetShift && group.targetShift !== activeShift
                   ? t(`Khusus operator Shift ${group.targetShift}.`, `Only Shift ${group.targetShift} operators may print.`)
@@ -545,7 +551,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           variant="primary"
                           size="sm"
                           leftIcon={<Printer size={15} />}
-                          disabled={isPrinting || !selectedPrinter || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}
+                          disabled={isPrinting || !selectedPrinter || group.items.some((item) => item.scheduleState === 'scheduled') || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}
                           title={printBlockedReason ?? undefined}
                           onClick={() => void handlePrintGroup(group, currentQty)}
                         >

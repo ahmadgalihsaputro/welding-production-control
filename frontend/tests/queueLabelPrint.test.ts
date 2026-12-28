@@ -39,7 +39,7 @@ test('queue cards do not expose priority or reorder controls', () => {
 test('the group remains printable when another item has an uncertain print result', () => {
   const actionsStart = source.indexOf('<footer className="production-queue-card__actions">')
   const actions = source.slice(actionsStart, source.indexOf('</footer>', actionsStart))
-  assert.ok(actions.includes('disabled={isPrinting || !selectedPrinter || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}'))
+  assert.ok(actions.includes("disabled={isPrinting || !selectedPrinter || group.items.some((item) => item.scheduleState === 'scheduled') || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}"))
   assert.ok(!actions.includes('unknownCount'))
   assert.ok(source.includes('Periksa printer sebelum mencoba ulang item yang hasilnya belum pasti.'))
 })

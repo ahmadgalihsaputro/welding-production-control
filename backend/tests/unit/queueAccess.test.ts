@@ -152,7 +152,7 @@ test('Robot G planned operator print requires explicit PN skill and matching shi
   assert.equal(authorizePrint('admin', { ...plannedItem, line: 'Robot H' }, [], null, { now, partSkills }).ok, true)
 })
 
-test('Robot G planned items stay out of every queue until their production shift starts', () => {
+test('Robot G planned items stay out of non-Admin queues while Admin can view the schedule', () => {
   const future = {
     ...assyItem,
     id: 'future',
@@ -180,12 +180,18 @@ test('Robot G planned items stay out of every queue until their production shift
   )
   assert.deepEqual(
     visibleQueueItems('admin', [future, active, legacy], [], context).map((item) => item.id),
-    ['active', 'legacy'],
+    ['future', 'active', 'legacy'],
   )
   assert.deepEqual(
     visibleQueueItems('leader', [future, active, legacy], [], context).map((item) => item.id),
     ['active', 'legacy'],
   )
+  assert.deepEqual(
+    visibleQueueItems('management', [future, active, legacy], [], context).map((item) => item.id),
+    ['active', 'legacy'],
+  )
+  assert.equal(authorizePrint('admin', future, [], null, { now: context.now }).ok, false)
+  assert.equal(authorizePrint('leader', future, [], 1, { now: context.now }).ok, false)
 })
 
 test('starting or completing Robot G planned items requires the active shift window', () => {
@@ -350,16 +356,18 @@ test('all queues show only current Robot G production date and shift at Jakarta 
   assert.deepEqual(visible('2026-12-22T00:30:00.000Z', 1), ['22-s1']) // 07:30 WIB
   assert.deepEqual(visible('2026-12-21T03:00:00.000Z', 2), [])
   assert.deepEqual(visible('2026-12-21T03:00:00.000Z', 1, []), [])
+  const allIds = ['21-s1', '21-s2', '22-s1', '22-s2', '20-s1']
   const adminQueue = (now: string) =>
     visibleQueueItems('admin', items, [], { now: new Date(now) }).map((item) => item.id)
   const leaderQueue = (now: string) =>
     visibleQueueItems('leader', items, [], { now: new Date(now) }).map((item) => item.id)
 
-  assert.deepEqual(adminQueue('2026-12-21T03:00:00.000Z'), ['21-s1'])
-  assert.deepEqual(adminQueue('2026-12-21T13:29:59.000Z'), ['21-s1'])
-  assert.deepEqual(adminQueue('2026-12-21T13:30:00.000Z'), ['21-s2'])
-  assert.deepEqual(adminQueue('2026-12-21T18:00:00.000Z'), ['21-s2'])
-  assert.deepEqual(adminQueue('2026-12-22T00:29:59.000Z'), ['21-s2'])
-  assert.deepEqual(adminQueue('2026-12-22T00:30:00.000Z'), ['22-s1'])
+  assert.deepEqual(adminQueue('2026-12-21T03:00:00.000Z'), allIds)
+  assert.deepEqual(adminQueue('2026-12-21T13:29:59.000Z'), allIds)
+  assert.deepEqual(adminQueue('2026-12-21T13:30:00.000Z'), allIds)
+  assert.deepEqual(adminQueue('2026-12-21T18:00:00.000Z'), allIds)
+  assert.deepEqual(adminQueue('2026-12-22T00:29:59.000Z'), allIds)
+  assert.deepEqual(adminQueue('2026-12-22T00:30:00.000Z'), allIds)
+  assert.deepEqual(leaderQueue('2026-12-21T03:00:00.000Z'), ['21-s1'])
   assert.deepEqual(leaderQueue('2026-12-21T13:30:00.000Z'), ['21-s2'])
 })

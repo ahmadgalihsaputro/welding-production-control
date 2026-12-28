@@ -28,14 +28,11 @@ test('queue cards show scan shift separately from production shift', () => {
   assert.ok(queuePage.includes('item.sourceShift'), 'grouping must keep sourceShift')
 })
 
-test('Admin and Leader see future jobs in a non-printable Terjadwal section', () => {
+test('Admin sees scheduled jobs as printable cards while Leader only sees the active shift', () => {
   assert.ok(queuePage.includes("item.scheduleState === 'scheduled'"), 'future state must leave active queue')
-  assert.ok(queuePage.includes('isAdmin || isLeader'), 'only Admin and Leader see scheduled jobs')
-  assert.ok(queuePage.includes("t('Terjadwal', 'Scheduled')"), 'scheduled section must be labelled')
-  const scheduledStart = queuePage.indexOf('[...scheduledQueue, ...heldScheduleQueue].map')
-  const activeStart = queuePage.indexOf('groupedQueue.map', scheduledStart)
-  assert.ok(scheduledStart >= 0 && activeStart > scheduledStart, 'scheduled jobs must have a separate view')
-  assert.ok(!queuePage.slice(scheduledStart, activeStart).includes('handlePrintGroup'), 'scheduled jobs must not expose print actions')
+  assert.ok(queuePage.includes('const visibleQueue = isAdmin ? [...activeQueue, ...scheduledQueue] : activeQueue'), 'Admin must see scheduled cards in the main queue')
+  assert.ok(queuePage.includes('isAdmin ? heldScheduleQueue : [...scheduledQueue, ...heldScheduleQueue]'), 'Admin scheduled cards must not be duplicated in Terjadwal')
+  assert.ok(queuePage.includes("t('Terjadwal', 'Scheduled')"), 'held scheduled section must be labelled')
 })
 
 test('queue cards share one flex height and pin the print action bottom', () => {

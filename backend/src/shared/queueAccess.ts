@@ -181,7 +181,8 @@ export function visibleQueueItems<T extends QueueAccessItem>(
   areas: AreaKey[],
   context: QueueAccessContext = {},
 ): T[] {
-  if (role === 'admin' || role === 'leader' || role === 'management') {
+  if (role === 'admin') return items
+  if (role === 'leader' || role === 'management') {
     return items.filter((item) =>
       !isRobotGPlannedQueueItem(item) || robotGQueueScheduleState(item, context.now) === 'active',
     )
