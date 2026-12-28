@@ -10,7 +10,6 @@ WPC membantu tim welding merencanakan produksi dan membagi pekerjaan ke antrean 
 | [`backend/`](backend/) | Layanan aplikasi, aturan produksi, skema database, dan tes. |
 | [`docs/`](docs/) | Panduan, peta proyek, riwayat keputusan, dan bukti uji. |
 | [`data/`](data/) | Workbook komposisi Robot G. |
-| [`_archive/`](_archive/) | Aturan penyimpanan arsip dan daftar berkas yang menunggu keputusan. |
 
 ## Menjalankan aplikasi untuk pengembangan
 

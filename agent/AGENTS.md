@@ -11,7 +11,7 @@ Kerjakan perubahan di workspace utama. Jangan push atau merge tanpa persetujuan;
 | Skema dan migrasi Prisma | `backend/prisma/` |
 | Skrip audit, pemeriksaan, atau verifikasi | `backend/scripts/audit/`, `backend/scripts/check/`, atau `backend/scripts/verify/` |
 | Skrip yang mengubah data | `backend/scripts/fix-data/` |
-| Workbook dan artefak arsip | `data/` dan `_archive/` |
+| Workbook | `data/` |
 | Peta aplikasi dan bukti pengujian | `docs/arsitektur/` dan `docs/bukti-qa/` |
 | Spesifikasi, rencana, serah terima, audit, dan laporan | `docs/riwayat/spesifikasi/`, `docs/riwayat/rencana/`, `docs/riwayat/serah-terima/`, `docs/riwayat/audit/`, dan `docs/riwayat/laporan/` |
 

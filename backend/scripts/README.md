@@ -16,4 +16,4 @@ Skrip baca saja tetap bisa tersambung ke database sesuai konfigurasi. Periksa ta
 
 [`check_users.ts`](check/check_users.ts) membaca data pengguna dari database. [`verify-stage4.ts`](verify/verify-stage4.ts) memeriksa algoritme Stage 4 tanpa akses database.
 
-Sebelas skrip yang gagal pemeriksaan tipe sudah masuk [arsip skrip lama](../../_archive/skrip-lama/README.md). Lihat [peta perpindahan file](../../docs/arsitektur/peta-perpindahan-file.md) untuk lokasi sebelumnya.
+Sebelas skrip yang gagal pemeriksaan tipe sudah dihapus karena tidak dipakai aktif. Lihat [peta perpindahan file](../../docs/arsitektur/peta-perpindahan-file.md) untuk riwayat lokasinya.

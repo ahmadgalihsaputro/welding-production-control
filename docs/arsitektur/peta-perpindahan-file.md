@@ -52,21 +52,9 @@ Daftar 292 file awal berasal dari `git diff -M --name-status` untuk commit `4f93
 | `backend/verify_seed.ts` | `backend/scripts/verify/verify_seed.ts` | Verifikasi baca saja. | `9791fd7` |
 | `komposisi_robot_g.xlsx` | `data/komposisi_robot_g.xlsx` | Simpan workbook tanpa mengganti nama. | `9791fd7` |
 
-## Skrip yang diarsipkan
+## Skrip yang dihapus
 
-| Lama | Baru | Alasan | Commit |
-|---|---|---|---|
-| `backend/apply-fixes-remaining.ts` | `_archive/skrip-lama/apply-fixes-remaining.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/apply-fixes.ts` | `_archive/skrip-lama/apply-fixes.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/apply-schedule.ts` | `_archive/skrip-lama/apply-schedule.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/audit-final.ts` | `_archive/skrip-lama/audit-final.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `tmp/check-db.mjs` | `_archive/skrip-lama/check-db.mjs` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/check_all_data.ts` | `_archive/skrip-lama/check_all_data.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/check_data_raw.ts` | `_archive/skrip-lama/check_data_raw.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/check_full.ts` | `_archive/skrip-lama/check_full.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/check_schemas.ts` | `_archive/skrip-lama/check_schemas.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/read_excel_full.ts` | `_archive/skrip-lama/read_excel_full.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
-| `backend/verify-final.ts` | `_archive/skrip-lama/verify-final.ts` | Pemeriksaan tipe lama gagal; simpan sebagai arsip. | `dc24070` |
+Sebelas skrip lama yang sempat diarsipkan di `dc24070` dihapus pada 28 Desember 2026 karena gagal pemeriksaan tipe dan tidak punya pemanggil aktif: `apply-fixes-remaining.ts`, `apply-fixes.ts`, `apply-schedule.ts`, `audit-final.ts`, `check-db.mjs`, `check_all_data.ts`, `check_data_raw.ts`, `check_full.ts`, `check_schemas.ts`, `read_excel_full.ts`, dan `verify-final.ts`.
 
 ## Artefak yang tetap ada secara lokal
 
