@@ -24,6 +24,7 @@ type QueueItem = {
   kanban: string
   kanbanId: string | null
   collectPlanId: string | null
+  type: string
 }
 
 let plan: {
@@ -65,6 +66,7 @@ function makeItem(overrides: Partial<QueueItem> & { id: string }): QueueItem {
     kanban: `K-${overrides.id}`,
     kanbanId: null,
     collectPlanId: null,
+    type: 'Assy',
     ...overrides,
   }
 }
@@ -109,6 +111,9 @@ const fixture = {
       partSkills: [],
       shiftMode: 'non_shift',
     }),
+  },
+  queueItem: {
+    findMany: async () => planItems,
   },
   $transaction: async (operation: (client: typeof tx) => Promise<unknown>) => {
     transactionCount++
@@ -463,6 +468,35 @@ test('route allows Admin and Leader to cancel items', async () => {
     const body = await response.json()
     assert.equal(body.targetShift, 1)
     assert.equal(body.cancelled[0].id, 'q1')
+  }
+})
+
+test('route publishes queue events after a successful partial cancellation', async () => {
+  const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+  const events: Array<{ kind: string; id: string; queueType: string; partNumber: string; line: string | null; targetShift?: number | null; targetDate?: string | null }> = []
+  const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+  try {
+    reset()
+    const response = await postCancelItems('admin', { targetShift: 1, queueItemIds: ['q1'] })
+    assert.equal(response.status, 200)
+    assert.equal(events.length, 2)
+    for (const event of events) {
+      assert.equal(event.kind, 'updated')
+      assert.equal(event.queueType, 'Assy')
+      assert.equal(event.partNumber, 'PN-1')
+      assert.equal(event.line, 'Robot G')
+      assert.equal(event.targetShift, 1)
+      assert.equal(event.targetDate, '2026-12-21')
+    }
+    assert.deepEqual(events.map((event) => event.id).sort(), ['q1', 'q2'])
+
+    events.length = 0
+    reset()
+    const blocked = await postCancelItems('admin', { targetShift: 1, queueItemIds: ['missing'] })
+    assert.equal(blocked.status, 409)
+    assert.deepEqual(events, [])
+  } finally {
+    unsubscribe()
   }
 })
 

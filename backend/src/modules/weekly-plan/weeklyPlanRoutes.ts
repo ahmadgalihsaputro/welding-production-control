@@ -67,10 +67,32 @@ import {
   WeeklyPlanCancelItemsConflictError,
 } from './weeklyPlanCancelItems.js'
 import { buildWeeklyPlanProgress, type QueueItemForProgress } from './weeklyPlanProgress.js'
+import { publishQueueEventsForItems, type QueueEventKind } from '../../shared/scanEvents.js'
 
 const router = Router()
 
 router.use(authenticate)
+
+async function publishWeeklyPlanQueueEvents(planId: string, kind: QueueEventKind) {
+  try {
+    const items = await prisma.queueItem.findMany({
+      where: { weeklyPlanReleaseSlot: { planDay: { line: { planId } } } },
+      select: {
+        id: true,
+        partNumber: true,
+        line: true,
+        type: true,
+        targetShift: true,
+        productionDate: true,
+        collectDate: true,
+      },
+    })
+    publishQueueEventsForItems(kind, items)
+  } catch (error) {
+    // The queue write already committed; keep the response successful and let polling retry.
+    console.error('Failed to publish weekly plan queue events', error)
+  }
+}
 
 async function getCalendar(client?: Prisma.TransactionClient): Promise<PlanCalendar> {
   const calendar = await loadProductionCalendar(client)
@@ -376,6 +398,9 @@ router.post('/scheduled', requireRole('admin'), async (req: AuthenticatedRequest
     })
 
     if (result.replayed) return res.json(scheduledCreateReplay(result.plan))
+    if (result.schedule.createdQueueItems > 0) {
+      await publishWeeklyPlanQueueEvents(result.plan.id, 'created')
+    }
     return res.status(201).json({ ok: true, replayed: false, plan: result.plan, schedule: result.schedule })
   } catch (error) {
     if (error instanceof WeeklyPlanCreateReplayConflictError) {
@@ -998,6 +1023,9 @@ router.patch('/:id/scheduled', requireRole('admin'), requireStage4Operations, as
       req.user!.name,
       input,
     )
+    if (result.createdQueueItems > 0 || result.archivedQueueItems > 0) {
+      await publishWeeklyPlanQueueEvents(String(req.params.id), 'updated')
+    }
     res.json({ ok: true, ...result })
   } catch (error) {
     if (error instanceof WeeklyPlanNumberImmutableError) {
@@ -1219,6 +1247,9 @@ router.post('/:id/schedule', requireRole('admin'), requireStage4Operations, asyn
       req.user!.name,
       body,
     )
+    if (result.createdQueueItems > 0) {
+      await publishWeeklyPlanQueueEvents(String(req.params.id), 'created')
+    }
     res.json({ ok: true, ...result })
   } catch (error) {
     if (error instanceof Stage4ReleaseReadinessError) {
@@ -1310,6 +1341,9 @@ router.post('/:id/cancel-items', requireRole('admin', 'leader'), async (req: Aut
         message: 'Tidak ada item belum tercetak yang dapat dibatalkan pada shift ini.',
         preserved: result.preserved,
       })
+    }
+    if (result.response.cancelled.length > 0) {
+      await publishWeeklyPlanQueueEvents(String(req.params.id), 'updated')
     }
     res.json(result.response)
   } catch (error) {
@@ -1453,6 +1487,9 @@ router.post('/:id/release', requireRole('admin'), requireStage4Operations, async
       body.releaseKey ?? body.queuePrefix,
       calendar,
     )
+    if (result.createdQueueItems > 0) {
+      await publishWeeklyPlanQueueEvents(planId, 'created')
+    }
 
     res.json({
       ok: true,

@@ -88,6 +88,8 @@ export interface QueueItem {
   printStatus?: 'pending' | 'printing' | 'printed' | 'unknown'
   collectDate?: string | null
   productionDate?: string | null
+  weeklyPlanReleaseSlotId?: string | null
+  weeklyPlanNumber?: string | null
   scheduleState?: 'scheduled' | 'active' | 'past' | 'invalid' | null
   stock: number
   time: string

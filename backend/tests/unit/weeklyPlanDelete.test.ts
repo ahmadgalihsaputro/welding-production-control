@@ -22,6 +22,8 @@ if (serviceExists) {
     id: string; kanban: string; archived: boolean; status: string; printStatus: string
     printedQty: number; printedKanbans: number; stock: number
     scanEventId: string | null; kanbanId: string | null; collectPlanId: string | null
+    partNumber: string; line: string | null; type: string; targetShift: number | null
+    productionDate: Date | null; collectDate: Date | null
   }> = []
   let printJobs = 0
   let scans = 0
@@ -133,6 +135,8 @@ if (serviceExists) {
     id: 'queue-1', kanban: 'queue-kanban-1', archived: false, status: 'waiting', printStatus: 'pending',
     printedQty: 0, printedKanbans: 0, stock: 0, scanEventId: null,
     kanbanId: null, collectPlanId: null,
+    partNumber: 'PN-1', line: 'Robot G', type: 'Assy', targetShift: 1,
+    productionDate: new Date('2026-12-21T00:00:00.000Z'), collectDate: null,
   }
 
   test('removes approved trial schedule, its archived queue, and release slots before plan', async () => {
@@ -184,5 +188,35 @@ if (serviceExists) {
     failAt = 'slots'
     await assert.rejects(deleteWeeklyPlanWithQueue('plan-1'), /simulated slots delete failure/)
     assert.deepEqual(deleteCalls, ['queue', 'slots'])
+  })
+
+  test('deletion publishes deleted queue events only after commit', async () => {
+    const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+    const events: Array<{ kind: string; id: string; queueType: string; partNumber: string; line: string | null; targetShift?: number | null; targetDate?: string | null }> = []
+    const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+    try {
+      reset({ status: 'approved', previousRevisionId: null })
+      linkedItems = [untouched, { ...untouched, id: 'archived-queue', archived: true }]
+      assert.equal(await deleteWeeklyPlanWithQueue('plan-1'), 'deleted')
+      assert.equal(events.length, 2)
+      for (const [index, event] of events.entries()) {
+        assert.equal(event.kind, 'deleted')
+        assert.equal(event.id, index === 0 ? 'queue-1' : 'archived-queue')
+        assert.equal(event.queueType, 'Assy')
+        assert.equal(event.partNumber, 'PN-1')
+        assert.equal(event.line, 'Robot G')
+        assert.equal(event.targetShift, 1)
+        assert.equal(event.targetDate, '2026-12-21')
+      }
+
+      events.length = 0
+      reset({ status: 'approved', previousRevisionId: null })
+      linkedItems = [untouched]
+      failAt = 'slots'
+      await assert.rejects(deleteWeeklyPlanWithQueue('plan-1'), /simulated slots delete failure/)
+      assert.deepEqual(events, [])
+    } finally {
+      unsubscribe()
+    }
   })
 }

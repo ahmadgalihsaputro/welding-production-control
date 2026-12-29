@@ -1,13 +1,112 @@
 import { Router } from 'express'
 import { prisma } from '../../shared/prisma.js'
-import { authenticate } from '../../middleware/auth.js'
+import { authenticate, type AuthenticatedRequest } from '../../middleware/auth.js'
+import { operatorQueueWhere } from '../../shared/queueAccess.js'
 import { jakartaDateKey } from '../../shared/userShift.js'
+import { productionProgressHours, productionProgressWindow, summarizeProductionProgress, summarizeStockStore } from './productionProgress.js'
 
 const router = Router()
 
 router.use(authenticate)
 
 const dateKey = (date = new Date()) => jakartaDateKey(date)
+
+router.get('/production-progress', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = req.user!
+    const line = typeof req.query.line === 'string' && req.query.line !== 'all' ? req.query.line : undefined
+    const now = new Date()
+    const { productionDate, start, shift } = productionProgressWindow(now)
+    const scope = { AND: [operatorQueueWhere(user.role, user.areas), line ? { line } : {}] }
+
+    const [progress, queue, stockAlerts, stockItems] = await Promise.all([
+      prisma.$transaction(async (tx) => {
+        const items = await tx.queueItem.findMany({
+          where: {
+            ...scope,
+            archived: false,
+            productionDate: new Date(`${productionDate}T00:00:00Z`),
+            planStatus: 'planned',
+            line: { not: null },
+            targetShift: { in: [1, 2] },
+            taken: { gt: 0 },
+          },
+          select: { id: true, line: true, partNumber: true, taken: true, printedQty: true, createdAt: true },
+        })
+        const printed = items.filter((item) => item.printedQty > 0)
+        if (!printed.length) return summarizeProductionProgress(items, [], [], start, now, line ? 'partNumber' : 'line')
+
+        const jobs = await tx.queuePrintJob.findMany({
+          where: { queueItemId: { in: printed.map((item) => item.id) }, spoolStatus: 'spooled' },
+          select: { id: true, queueItemId: true },
+        })
+        const ledger = await tx.ledgerEntry.findMany({
+          where: {
+            type: 'Store In',
+            qty: { gt: 0 },
+            time: { gte: new Date(Math.min(...printed.map((item) => item.createdAt.getTime()))), lte: now },
+            OR: [
+              { reference: { in: jobs.map((job) => `PRINT:${job.id}`) } },
+              { reference: { startsWith: 'PRINT-RECOVER:' }, partNumber: { in: [...new Set(printed.map((item) => item.partNumber))] } },
+            ],
+          },
+          select: { reference: true, qty: true, time: true },
+        })
+        return summarizeProductionProgress(items, jobs, ledger, start, now, line ? 'partNumber' : 'line')
+      }, { isolationLevel: 'RepeatableRead' }),
+      prisma.queueItem.groupBy({
+        by: ['type'],
+        where: {
+          ...scope,
+          archived: false,
+          status: { not: 'complete' },
+          printStatus: { not: 'printed' },
+          type: { in: ['Assy', 'Sub_Assy'] },
+          OR: [{ productionDate: null }, { productionDate: new Date(`${productionDate}T00:00:00Z`) }],
+        },
+        _count: true,
+      }),
+      prisma.stockItem.count({ where: { status: { in: ['low', 'empty'] } } }),
+      prisma.stockItem.findMany({
+        where: { category: { in: ['Assy', 'Sub Assy'] } },
+        select: {
+          partNumber: true,
+          category: true,
+          store: true,
+          maxStore: true,
+          productionPart: { select: { line: true } },
+        },
+      }),
+    ])
+    const stockStoreSource = stockItems.map((item) => ({
+      partNumber: item.partNumber,
+      category: item.category,
+      store: item.store,
+      maxStore: item.maxStore,
+      line: item.productionPart?.line ?? null,
+    }))
+
+    res.json({
+      line: line ?? 'all',
+      productionDate,
+      shift,
+      hours: Array.from({ length: productionProgressHours + 1 }, (_, hour) =>
+        new Date(start.getTime() + hour * 60 * 60 * 1000).toISOString()),
+      progress,
+      queue: {
+        assy: queue.find((item) => item.type === 'Assy')?._count ?? 0,
+        subAssy: queue.find((item) => item.type === 'Sub_Assy')?._count ?? 0,
+      },
+      stockAlerts,
+      stockStore: {
+        assy: summarizeStockStore(stockStoreSource, 'Assy', line),
+        subAssy: summarizeStockStore(stockStoreSource, 'Sub Assy', line),
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+})
 
 router.get('/', async (req, res, next) => {
   try {

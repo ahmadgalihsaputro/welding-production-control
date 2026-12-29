@@ -115,6 +115,38 @@ export function publishQueueEvent(event: QueueEvent): void {
   }
 }
 
+export interface QueueEventItemInput {
+  id: string
+  partNumber: string
+  line: string | null
+  type: string
+  targetShift: number | null
+  productionDate?: Date | string | null
+  collectDate?: Date | string | null
+}
+
+function queueEventDate(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10)
+  return String(value).slice(0, 10)
+}
+
+export function publishQueueEventsForItems(kind: QueueEventKind, items: QueueEventItemInput[]): void {
+  const at = new Date().toISOString()
+  for (const item of items) {
+    publishQueueEvent({
+      kind,
+      id: item.id,
+      queueType: queueEventCategory(item.type),
+      partNumber: item.partNumber,
+      line: item.line,
+      targetShift: item.targetShift,
+      targetDate: queueEventDate(item.productionDate ?? item.collectDate),
+      at,
+    })
+  }
+}
+
 /** Scan notices are an Admin/Leader surface only; other roles use queue events. */
 export function canReceiveScanEvent(role: string): boolean {
   return role === 'admin' || role === 'leader'

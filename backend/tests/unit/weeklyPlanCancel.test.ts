@@ -13,6 +13,12 @@ type Queue = {
   kanbanId: string | null
   collectPlanId: string | null
   stock: number
+  partNumber: string
+  line: string | null
+  type: string
+  targetShift: number | null
+  productionDate: Date | null
+  collectDate: Date | null
 }
 
 let plan: { status: string; revision: number } | null = null
@@ -81,6 +87,8 @@ function reset(status = 'approved') {
     id: 'item-1', archived: false, status: 'waiting', printStatus: 'pending',
     printedQty: 0, printedKanbans: 0, scanEventId: null, kanbanId: null,
     collectPlanId: null, stock: 0,
+    partNumber: 'PN-1', line: 'Robot G', type: 'Assy', targetShift: 1,
+    productionDate: new Date('2026-12-21T00:00:00.000Z'), collectDate: null,
   }]
   printJobs = 0
   scans = 0
@@ -148,4 +156,30 @@ test('history errors propagate so transaction can roll back queue and status cha
   reset()
   failHistory = true
   await assert.rejects(cancelWeeklyPlanWithQueue('plan-1', { id: 'admin-1', name: 'Admin' }), /history failed/)
+})
+
+test('cancellation publishes deleted queue events only after commit', async () => {
+  const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+  const events: Array<{ kind: string; id: string; queueType: string; partNumber: string; line: string | null; targetShift?: number | null; targetDate?: string | null }> = []
+  const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+  try {
+    reset()
+    await cancelWeeklyPlanWithQueue('plan-1', { id: 'admin-1', name: 'Admin' })
+    assert.equal(events.length, 1)
+    assert.equal(events[0].kind, 'deleted')
+    assert.equal(events[0].id, 'item-1')
+    assert.equal(events[0].queueType, 'Assy')
+    assert.equal(events[0].partNumber, 'PN-1')
+    assert.equal(events[0].line, 'Robot G')
+    assert.equal(events[0].targetShift, 1)
+    assert.equal(events[0].targetDate, '2026-12-21')
+
+    events.length = 0
+    reset()
+    failHistory = true
+    await assert.rejects(cancelWeeklyPlanWithQueue('plan-1', { id: 'admin-1', name: 'Admin' }), /history failed/)
+    assert.deepEqual(events, [])
+  } finally {
+    unsubscribe()
+  }
 })

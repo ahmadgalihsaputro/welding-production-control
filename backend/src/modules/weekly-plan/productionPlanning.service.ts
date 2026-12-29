@@ -26,11 +26,12 @@ import {
   type DailyAllocation,
   type PartShiftAllocation,
   type PlanningLineInput,
+  type PlanningOptions,
 } from './productionPlanningCore.js'
 import { isWorkingDate, loadProductionCalendar, type ProductionCalendar } from '../../shared/productionCalendar.js'
 import { allocateQueueNo } from '../../shared/queue.js'
 import { appendWeeklyPlanHistoryEvent, editWeeklyPlanHistoryChanges } from './weeklyPlanHistory.js'
-import { buildReleaseSnapshot, lockWeeklyPlan, readReleaseSnapshot } from './weeklyPlanReleaseSnapshot.js'
+import { buildReleaseSnapshot, lockWeeklyPlan, readReleaseSnapshot, savedReleaseCycleTime } from './weeklyPlanReleaseSnapshot.js'
 import {
   editCollectDates,
   distributeDays,
@@ -150,6 +151,7 @@ function createPreviewFingerprint(
       totalMinutes: day.totalMinutes,
       overloadMinutes: day.overloadMinutes,
       allocationStatus: day.allocationStatus,
+      capacity: dailyAllocationCapacitySummary(day),
       lines: [...day.lines]
         .map((line) => ({
           lineId: line.lineId,
@@ -422,9 +424,11 @@ function scheduledEditOwnershipError(plan: PlanForScheduledEdit): string | null 
       if (!snapshot || !day.releaseKey || !day.releasedAt) {
         return `Release ownership is not proven for ${line.partNumber} on ${day.collectDate.toISOString().slice(0, 10)}.`
       }
-      const actual: string[] = []
+      const mismatch = `Released Kanban evidence does not match the saved allocation for ${line.partNumber} on ${snapshot.productionDate}.`
+      const expected = snapshot.units.map((unit) => `${unit.shift}|${unit.pcs}`)
+      const archived: string[] = []
       for (const slot of day.releaseSlots) {
-        for (const item of slot.queueItems.filter((queueItem) => !queueItem.archived)) {
+        for (const item of slot.queueItems) {
           if (slot.partNumber !== snapshot.partNumber ||
               slot.productionDate.toISOString().slice(0, 10) !== snapshot.productionDate ||
               item.partNumber !== snapshot.partNumber ||
@@ -433,19 +437,81 @@ function scheduledEditOwnershipError(plan: PlanForScheduledEdit): string | null 
               item.line !== snapshot.line ||
               item.type !== snapshot.type ||
               item.planStatus !== 'planned') {
+            if (item.archived) continue
             return `Release slot evidence is inconsistent for ${line.partNumber} on ${snapshot.productionDate}.`
           }
-          actual.push(`${slot.targetShift}|${item.taken}`)
+          const unit = `${slot.targetShift}|${item.taken}`
+          if (item.archived) {
+            if (item.status === 'waiting' && item.printStatus === 'pending' && item.printedQty === 0 && item.printedKanbans === 0) {
+              archived.push(unit)
+            }
+            continue
+          }
+          const match = expected.indexOf(unit)
+          if (match < 0) return mismatch
+          expected.splice(match, 1)
         }
       }
-      const expected = snapshot.units.map((unit) => `${unit.shift}|${unit.pcs}`).sort()
-      actual.sort()
-      if (expected.length !== actual.length || expected.some((unit, index) => unit !== actual[index])) {
-        return `Released Kanban evidence does not match the saved allocation for ${line.partNumber} on ${snapshot.productionDate}.`
+      for (const missing of expected) {
+        const match = archived.indexOf(missing)
+        if (match < 0) return mismatch
+        archived.splice(match, 1)
       }
     }
   }
   return activeLines.length > 0 ? null : 'Scheduled plan has no active production lines.'
+}
+
+async function loadReservedShiftSeconds(client: PlanningClient, planId: string, dates: Date[]) {
+  const reserved = new Map<string, { s1: number; s2: number }>()
+  if (dates.length === 0) return reserved
+
+  const items = await client.queueItem.findMany({
+    where: {
+      line: 'Robot G',
+      type: 'Assy',
+      planStatus: 'planned',
+      productionDate: { in: dates },
+      targetShift: { in: [1, 2] },
+      AND: [
+        { OR: [{ archived: false }, { printedQty: { gt: 0 } }, { printedKanbans: { gt: 0 } }] },
+        { OR: [
+          { weeklyPlanReleaseSlotId: null },
+          { weeklyPlanReleaseSlot: { planDay: { line: { planId: { not: planId } } } } },
+        ] },
+      ],
+    },
+    select: {
+      productionDate: true, targetShift: true, archived: true, taken: true, printedQty: true,
+      part: { select: { cycleTime: true } },
+      weeklyPlanReleaseSlot: { select: { planDay: { select: {
+        allocationSnapshot: true,
+        line: { select: { cycleTimeSeconds: true } },
+      } } } },
+    },
+  })
+  for (const item of items) {
+    const date = item.productionDate!.toISOString().slice(0, 10)
+    const shift = item.targetShift === 1 ? 's1' : 's2'
+    const daily = reserved.get(date) ?? { s1: 0, s2: 0 }
+    const day = item.weeklyPlanReleaseSlot?.planDay
+    const cycleTime = savedReleaseCycleTime(day?.allocationSnapshot) ?? day?.line.cycleTimeSeconds ?? item.part.cycleTime
+    const qty = item.archived && item.printedQty > 0 ? item.printedQty : item.taken
+    // Do not allocate new work on top of a reservation with unknown duration.
+    daily[shift] += cycleTime !== null && Number.isFinite(cycleTime) && cycleTime > 0
+      ? qty * cycleTime : Number.POSITIVE_INFINITY
+    reserved.set(date, daily)
+  }
+  return reserved
+}
+
+async function reservedShiftSecondsForPlan(client: PlanningClient, plan: PlanningResult['plan']) {
+  const lines = plan.lines.filter((line) => line.active)
+  if (!lines.length || !lines.every((line) => line.line === 'Robot G' && line.part.type === 'Assy')) return undefined
+  const dates = [...new Set(lines.flatMap((line) => line.days
+    .filter((day) => day.active && day.customerCollectQty > 0)
+    .map((day) => day.collectDate.getTime())))]
+  return loadReservedShiftSeconds(client, plan.id, dates.map((date) => new Date(date)))
 }
 
 /**
@@ -503,13 +569,14 @@ export async function calculatePlanProduction(
   }
 
   const config = planningConfig ?? await getStage4PlanningConfig(client)
-  return calculateLoadedPlan(plan, options, config)
+  return calculateLoadedPlan(plan, options, config, await reservedShiftSecondsForPlan(client, plan))
 }
 
 function calculateLoadedPlan(
   plan: PlanningResult['plan'],
   options: { allowPartialBoxes?: boolean },
   planningConfig: Awaited<ReturnType<typeof getStage4PlanningConfig>>,
+  reservedSecondsByDate: PlanningOptions['reservedSecondsByDate'],
 ): PlanningResult {
   const {
     activeShift,
@@ -537,6 +604,7 @@ function calculateLoadedPlan(
   const { dailyAllocations, weeklySummary } = computePlanAllocations(planningLines, {
     activeShift,
     shiftCapacity,
+    reservedSecondsByDate,
     allowPartialBoxes: options.allowPartialBoxes ?? false,
     workdays: calendar.workdays,
     holidays: calendar.holidays,
@@ -713,7 +781,7 @@ export async function calculateScheduledWeeklyPlanEditPreview(
     workingDays: dates.length,
     lines,
   } as unknown as PlanningResult['plan']
-  return calculateLoadedPlan(proposedPlan, {}, config)
+  return calculateLoadedPlan(proposedPlan, {}, config, await reservedShiftSecondsForPlan(client, proposedPlan))
 }
 
 /**
@@ -1054,6 +1122,8 @@ export async function releasePlanToQueue(
               where: {
                 partNumber,
                 type: 'Assy',
+                weeklyPlanReleaseSlotId: null,
+                archived: false,
                 OR: [
                   { productionDate: productionDay },
                   { productionDate: null, line: 'Robot G', planStatus: 'planned' },
@@ -1080,24 +1150,6 @@ export async function releasePlanToQueue(
                 planDayId: day.id,
               },
               select: { id: true },
-            }).catch((error: unknown) => {
-              const code = error && typeof error === 'object' && 'code' in error
-                ? Reflect.get(error, 'code')
-                : undefined
-              const meta = error && typeof error === 'object' && 'meta' in error
-                ? Reflect.get(error, 'meta')
-                : undefined
-              const target = meta && typeof meta === 'object' && 'target' in meta
-                ? Reflect.get(meta, 'target')
-                : undefined
-              const isSlotUniqueConflict = code === 'P2002' && (
-                (Array.isArray(target) && ['partNumber', 'productionDate', 'targetShift'].every((field) => target.includes(field))) ||
-                (typeof target === 'string' && target.includes(
-                  'WeeklyPlanReleaseSlot_partNumber_productionDate_targetShift_key',
-                ))
-              )
-              if (!isSlotUniqueConflict) throw error
-              throw new WeeklyPlanScheduleConflictError(partNumber, productionDate, unit.shift)
             })
             weeklyPlanReleaseSlotId = slot.id
             releaseSlotByShift.set(unit.shift, slot.id)
@@ -1311,36 +1363,6 @@ export async function scheduleWeeklyPlanToQueue(
     const blockers = getStage4AllocationBlockers(calculation.dailyAllocations, calculation.configWarnings)
     if (blockers.length > 0) throw new Stage4ReleaseReadinessError(blockers)
 
-    const planLineById = new Map(plan.lines.map((line) => [line.id, line]))
-    for (const allocation of calculation.dailyAllocations) {
-      for (const allocatedLine of allocation.lines) {
-        const planLine = planLineById.get(allocatedLine.lineId)
-        if (!planLine) throw new Error(`Plan line ${allocatedLine.lineId} not found.`)
-        const productionDate = new Date(`${allocation.productionDate}T00:00:00.000Z`)
-        for (const [shift, qty] of [[1, allocatedLine.s1Pcs], [2, allocatedLine.s2Pcs]] as const) {
-          if (qty <= 0) continue
-          const existing = await tx.queueItem.findFirst({
-            where: {
-              partNumber: allocatedLine.partNumber,
-              line: planLine.line,
-              productionDate,
-              targetShift: shift,
-              planStatus: 'planned',
-              archived: false,
-            },
-            select: { id: true },
-          })
-          if (existing) {
-            throw new WeeklyPlanScheduleConflictError(
-              allocatedLine.partNumber,
-              allocation.productionDate,
-              shift,
-            )
-          }
-        }
-      }
-    }
-
     await persistProductionAllocationInTransaction(tx, planId, calculation.dailyAllocations, {
       expectedRevision: normalizedInput.expectedRevision,
       allowPartialBoxes: normalizedInput.allowPartialBoxes,
@@ -1441,14 +1463,11 @@ export async function editScheduledWeeklyPlanToQueue(
             pcs: unit.pcs,
           })),
         ])
-        const linkedQueueItemIds = new Set(existingQueueItems
-          .filter((item) => !item.archived)
-          .map((item) => item.id))
         const desiredSlotKeys = [...new Set(desiredUnits.map((unit) =>
           `${unit.partNumber}|${unit.productionDate}|${unit.targetShift}`))]
         for (const key of desiredSlotKeys) {
           const [partNumber, productionDate, shiftText] = key.split('|')
-          const unlinkedItems = await tx.queueItem.findMany({
+          const unlinkedItem = await tx.queueItem.findFirst({
             where: {
               partNumber,
               line: 'Robot G',
@@ -1456,10 +1475,11 @@ export async function editScheduledWeeklyPlanToQueue(
               productionDate: new Date(`${productionDate}T00:00:00.000Z`),
               targetShift: Number(shiftText),
               archived: false,
+              weeklyPlanReleaseSlotId: null,
             },
             select: { id: true },
           })
-          if (unlinkedItems.some((item) => !linkedQueueItemIds.has(item.id))) {
+          if (unlinkedItem) {
             throw new WeeklyPlanScheduleReconciliationError(
               `Unlinked Robot G queue items exist for ${partNumber} on ${productionDate} shift ${shiftText}; reconcile them before editing.`,
             )
@@ -1473,26 +1493,6 @@ export async function editScheduledWeeklyPlanToQueue(
           `${slot.partNumber}|${slot.productionDate.toISOString().slice(0, 10)}|${slot.targetShift}`,
           { id: slot.id },
         ]))
-        const newSlotKeys = [...new Set(reconciliation.createUnits.map((unit) =>
-          `${unit.partNumber}|${unit.productionDate}|${unit.targetShift}`))]
-        for (const key of newSlotKeys) {
-          const [partNumber, productionDate, shiftText] = key.split('|')
-          const targetShift = Number(shiftText)
-          const existingSlot = await tx.weeklyPlanReleaseSlot.findUnique({
-            where: {
-              partNumber_productionDate_targetShift: {
-                partNumber,
-                productionDate: new Date(`${productionDate}T00:00:00.000Z`),
-                targetShift,
-              },
-            },
-            select: { id: true, planDay: { select: { line: { select: { planId: true } } } } },
-          })
-          if (existingSlot && existingSlot.planDay.line.planId !== planId) {
-            throw new WeeklyPlanScheduleConflictError(partNumber, productionDate, targetShift as 1 | 2)
-          }
-        }
-
         const previewLineByNumber = new Map(preview.plan.lines.map((line) => [line.partNumber, line]))
         const currentLineByNumber = new Map(current.lines.map((line) => [line.partNumber, line]))
         const savedLineByNumber = new Map<string, { id: string; createdAt: Date }>()

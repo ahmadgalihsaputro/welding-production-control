@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import type { ChartSeries } from '../../types'
 import { cn, formatNumber } from '../../lib/utils'
 import {
@@ -16,6 +16,10 @@ interface AreaChartProps {
   height?: number
   showLegend?: boolean
   formatValue?: (value: number) => string
+  formatTick?: (value: number) => string
+  minimumMax?: number
+  stepped?: boolean
+  responsive?: boolean
   className?: string
   ariaLabel?: string
 }
@@ -28,32 +32,51 @@ export function AreaChart({
   height = 268,
   showLegend = true,
   formatValue = (value) => formatNumber(value),
+  formatTick = formatAxisValue,
+  minimumMax = 1,
+  stepped = false,
+  responsive = false,
   className,
   ariaLabel = 'Grafik tren',
 }: AreaChartProps) {
   const gradientKey = useId().replace(/:/g, '')
   const containerRef = useRef<HTMLDivElement>(null)
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
+  const [viewWidth, setViewWidth] = useState(VIEW_WIDTH)
 
+  useEffect(() => {
+    const container = containerRef.current
+    if (!responsive || !container) return
+    const observer = new ResizeObserver(([entry]) => {
+      setViewWidth(Math.max(240, Math.round(entry.contentRect.width)))
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [responsive])
+
+  const width = responsive ? viewWidth : VIEW_WIDTH
   const padding = { top: 18, right: 14, bottom: 26, left: 46 }
-  const plotWidth = VIEW_WIDTH - padding.left - padding.right
+  const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
 
   const allValues = series.flatMap((item) => item.values)
-  const maxValue = niceMax(Math.max(...allValues, 1))
+  const maxValue = niceMax(Math.max(...allValues, minimumMax))
   const ticks = axisTicks(maxValue, 4)
 
   const xAt = (index: number) =>
     padding.left + (index / Math.max(labels.length - 1, 1)) * plotWidth
   const yAt = (value: number) => padding.top + plotHeight - (value / maxValue) * plotHeight
 
-  const labelStep = labels.length > 8 ? Math.ceil(labels.length / 8) : 1
+  const labelCount = responsive ? Math.min(8, Math.max(2, Math.floor(plotWidth / 58))) : 8
+  const labelStep = Math.ceil(labels.length / labelCount)
 
   const handleMove = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
-    const relativeX = ((event.clientX - rect.left) / rect.width) * VIEW_WIDTH
+    const relativeX = ((event.clientX - rect.left) / rect.width) * width
     const ratio = (relativeX - padding.left) / plotWidth
-    setHoverIndex(clampIndex(Math.round(ratio * (labels.length - 1)), labels.length))
+    const dataLength = Math.max(...series.map((item) => item.values.length), 0)
+    const index = Math.round(ratio * (labels.length - 1))
+    setHoverIndex(index >= dataLength ? null : clampIndex(index, labels.length))
   }
 
   const tooltipTop =
@@ -61,13 +84,13 @@ export function AreaChart({
       ? (Math.min(...series.map((item) => yAt(item.values[hoverIndex] ?? 0))) / height) * 100
       : 0
   const tooltipLeft =
-    hoverIndex !== null ? (xAt(hoverIndex) / VIEW_WIDTH) * 100 : 0
+    hoverIndex !== null ? (xAt(hoverIndex) / width) * 100 : 0
 
   return (
     <div className={cn('chart', className)}>
       <div className="chart-canvas" ref={containerRef}>
         <svg
-          viewBox={`0 0 ${VIEW_WIDTH} ${height}`}
+          viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={ariaLabel}
           onPointerMove={handleMove}
@@ -98,12 +121,12 @@ export function AreaChart({
                 <line
                   className="chart-grid-line"
                   x1={padding.left}
-                  x2={VIEW_WIDTH - padding.right}
+                  x2={width - padding.right}
                   y1={y}
                   y2={y}
                 />
                 <text x={padding.left - 10} y={y + 3.5} textAnchor="end">
-                  {formatAxisValue(tick)}
+                  {formatTick(tick)}
                 </text>
               </g>
             )
@@ -129,8 +152,12 @@ export function AreaChart({
               x: xAt(index),
               y: yAt(value),
             }))
-            const line = smoothPath(points)
-            const area = `${line} L ${xAt(labels.length - 1)} ${
+            if (points.length === 0) return null
+            const lastPoint = points[points.length - 1]
+            const line = stepped
+              ? `M ${points[0].x} ${points[0].y}${points.slice(1).map(({ x, y }) => ` H ${x} V ${y}`).join('')}`
+              : smoothPath(points)
+            const area = `${line} L ${lastPoint.x} ${
               padding.top + plotHeight
             } L ${xAt(0)} ${padding.top + plotHeight} Z`
 

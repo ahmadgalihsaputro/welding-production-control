@@ -35,6 +35,14 @@ test('Admin sees scheduled jobs as printable cards while Leader only sees the ac
   assert.ok(queuePage.includes("t('Terjadwal', 'Scheduled')"), 'held scheduled section must be labelled')
 })
 
+test('only the Admin Assy queue separates cards by production shift', () => {
+  assert.match(queuePage, /showShiftColumns = isAdmin && type === 'Assy'/)
+  assert.match(queuePage, /\[1, 2\]\.map\(\(shift\) =>/)
+  assert.match(queuePage, /group\.targetShift === shift/)
+  assert.match(queuePage, /group\.targetShift === null/)
+  assert.doesNotMatch(queuePage, /group\.sourceShift === shift/)
+})
+
 test('queue cards share one flex height and pin the print action bottom', () => {
   const card = css.slice(css.indexOf('.production-queue-card {'), css.indexOf('@container production-queue-card'))
   assert.ok(card.includes('display: flex'), 'card must use flex layout')

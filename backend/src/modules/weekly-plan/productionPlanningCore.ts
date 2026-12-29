@@ -256,10 +256,17 @@ export interface PlanningLineInput {
 export interface PlanningOptions {
   activeShift?: ActiveShiftConfig
   shiftCapacity?: { s1: ShiftCapacity; s2: ShiftCapacity }
+  reservedSecondsByDate?: ReadonlyMap<string, { s1: number; s2: number }>
   allowPartialBoxes?: boolean
   workdays?: number[]
   holidays?: string[]
   workingOverrides?: string[]
+}
+
+function remainingShiftCapacity(capacity: ShiftCapacity, reservedSeconds: number): ShiftCapacity {
+  const normal = Math.max(0, capacity.normal - reservedSeconds / 60)
+  const max = Math.max(0, capacity.max - reservedSeconds / 60)
+  return { normal, max, overtime: max - normal }
 }
 
 /**
@@ -394,7 +401,7 @@ export function computePlanAllocations(
   options: PlanningOptions = {}
 ): { dailyAllocations: DailyAllocation[]; weeklySummary: WeeklySummary } {
   const activeShift = options.activeShift ?? { s1Active: true, s2Active: true }
-  const capacity = options.shiftCapacity ?? DEFAULT_SHIFT_CAPACITY
+  const shiftCapacity = options.shiftCapacity ?? DEFAULT_SHIFT_CAPACITY
   const calendar = {
     workdays: options.workdays ?? DEFAULT_PRODUCTION_CALENDAR.workdays,
     holidays: options.holidays ?? DEFAULT_PRODUCTION_CALENDAR.holidays,
@@ -464,12 +471,18 @@ export function computePlanAllocations(
   }
 
   const sortedDates = [...unitsByDate.keys()].sort()
-  const assigned = new Map<string, { s1: KanbanUnit[]; s2: KanbanUnit[]; backlog: KanbanUnit[] }>()
+  const assigned = new Map<string, {
+    s1: KanbanUnit[]
+    s2: KanbanUnit[]
+    backlog: KanbanUnit[]
+    capacity: { s1: ShiftCapacity; s2: ShiftCapacity }
+  }>()
   for (const date of sortedDates) {
     const s1: KanbanUnit[] = []
     const s2: KanbanUnit[] = []
     const backlog: KanbanUnit[] = []
-    const usage = { s1: 0, s2: 0 }
+    const reserved = options.reservedSecondsByDate?.get(date) ?? { s1: 0, s2: 0 }
+    const usage = { ...reserved }
     const workingDay = isWorkingDate(date, calendar)
     const shifts = {
       s1: workingDay && activeShift.s1Active,
@@ -481,7 +494,7 @@ export function computePlanAllocations(
     for (const unit of units) {
       const targetShift = unitMeta.get(unit)!.shift
       const key = targetShift === 1 ? 's1' : 's2'
-      const fits = shifts[key] && usage[key] + unit.durationSeconds <= capacity[key].max * 60
+      const fits = shifts[key] && usage[key] + unit.durationSeconds <= shiftCapacity[key].max * 60
       if (!fits) {
         backlog.push(unit)
         continue
@@ -490,14 +503,20 @@ export function computePlanAllocations(
       list.push(unit)
       usage[key] += unit.durationSeconds
     }
-    assigned.set(date, { s1, s2, backlog })
+    assigned.set(date, {
+      s1, s2, backlog,
+      capacity: {
+        s1: remainingShiftCapacity(shiftCapacity.s1, reserved.s1),
+        s2: remainingShiftCapacity(shiftCapacity.s2, reserved.s2),
+      },
+    })
   }
 
   const dailyAllocations: DailyAllocation[] = []
   for (const productionDate of sortedDates) {
     const collectDate = productionDate
     const units = unitsByDate.get(collectDate)!
-    const { s1: allocatedS1, s2: allocatedS2, backlog: backlogUnits } = assigned.get(collectDate)!
+    const { s1: allocatedS1, s2: allocatedS2, backlog: backlogUnits, capacity } = assigned.get(collectDate)!
     const fallbackBacklog = fallbackBacklogByDate.get(collectDate) ?? new Map<string, number>()
     const totalSeconds = units.reduce((sum, unit) => sum + unit.durationSeconds, 0)
     const totalMinutes = totalSeconds / 60

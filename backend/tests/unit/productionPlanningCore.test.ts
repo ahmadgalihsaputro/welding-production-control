@@ -25,6 +25,26 @@ function line(
 }
 
 describe('Production Planning Core — computePlanAllocations', () => {
+  test('another order consumes capacity only on its own production date and shift', () => {
+    const result = computePlanAllocations([
+      line('first', 'PART-A', 40, 10, 60),
+      line('next', 'PART-A', 40, 10, 60, '2026-12-15'),
+    ], {
+      shiftCapacity: {
+        s1: { normal: 25, overtime: 5, max: 30 },
+        s2: { normal: 25, overtime: 5, max: 30 },
+      },
+      reservedSecondsByDate: new Map([['2026-12-14', { s1: 900, s2: 0 }]]),
+    })
+
+    const [first, next] = result.dailyAllocations
+    assert.deepEqual([first.lines[0].s1Pcs, first.lines[0].s2Pcs, first.lines[0].backlogPcs], [10, 20, 10])
+    assert.equal(first.s1Allocation?.normalSpareMinutes, 0)
+    assert.equal(first.s1Allocation?.totalSpareMinutes, 5)
+    assert.equal(first.allocationStatus, 'OVERLOAD')
+    assert.deepEqual([next.lines[1].s1Pcs, next.lines[1].s2Pcs, next.lines[1].backlogPcs], [20, 20, 0])
+  })
+
   test('single part: 100 pcs at 60s balances PCS across shifts (A-06 production=collect, A-08 CT direct)', () => {
     const result = computePlanAllocations([line('l1', 'PART-A', 100, 10, 60)])
 

@@ -615,7 +615,7 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
     assert.equal((await prisma.weeklyProductionPlan.findUniqueOrThrow({ where: { id: plan.id } })).status, 'draft')
   })
 
-  test('overlapping Robot G plans publish one winner for the same PN/date/shift slot', async () => {
+  test('overlapping Robot G plans recheck shared shift capacity before both plans can schedule', async () => {
     const date = '2026-12-30'
     const plans = await Promise.all([
       createPlan([{ partNumber: SCHEDULE_PART, days: [{ collectDate: date, customerCollectQty: 25 }] }], date, date),
@@ -630,16 +630,27 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
       const results = await Promise.all(plans.map((plan, index) => schedulePlan(plan.id, {
         expectedRevision: previews[index].data.plan.revision,
         previewFingerprint: previews[index].data.previewFingerprint,
-        releaseReason: 'Slot Robot G tunggal',
+        releaseReason: 'Rencana Robot G terpisah',
         releaseKey: `${PREFIX}OVERLAP-${index}`,
       })))
 
       assert.deepEqual(results.map((result) => result.status).sort(), [200, 409])
-      const conflict = results.find((result) => result.status === 409)
-      assert.equal(conflict?.data.code, 'WEEKLY_PLAN_SCHEDULE_CONFLICT')
+      const staleIndex = results.findIndex((result) => result.status === 409)
+      assert.equal(results[staleIndex].data.code, 'WEEKLY_PLAN_PREVIEW_STALE')
       assert.equal((await getQueueItems(SCHEDULE_PART)).length - beforeQueue.length, 1)
+      const stalePlanId = plans[staleIndex].id
+      const refreshed = await request('POST', `/${stalePlanId}/calculate`, undefined, adminToken)
+      assert.equal(refreshed.status, 200, JSON.stringify(refreshed.data))
+      const accepted = await schedulePlan(stalePlanId, {
+        expectedRevision: refreshed.data.plan.revision,
+        previewFingerprint: refreshed.data.previewFingerprint,
+        releaseReason: 'Rencana Robot G terpisah',
+        releaseKey: `${PREFIX}OVERLAP-${staleIndex}`,
+      })
+      assert.equal(accepted.status, 200, JSON.stringify(accepted.data))
+      assert.equal((await getQueueItems(SCHEDULE_PART)).length - beforeQueue.length, 2)
       const slots = await prisma.weeklyPlanReleaseSlot.count({ where: { planDayId: { in: planDayIds } } })
-      assert.equal(slots, 1)
+      assert.equal(slots, 2)
     } finally {
       const created = (await getQueueItems(SCHEDULE_PART)).filter((item) => !beforeQueueIds.has(item.id))
       if (created.length) {
@@ -650,7 +661,7 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
     }
   })
 
-  test('release slot stays claimed after queue item is archived', async () => {
+  test('a new order can use the same shift after cancellation while the old Kanban stays archived', async () => {
     const date = '2026-12-31'
     const firstPlan = await createPlan(
       [{ partNumber: SCHEDULE_PART, days: [{ collectDate: date, customerCollectQty: 25 }] }],
@@ -674,18 +685,16 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
         row.productionDate?.toISOString().slice(0, 10) === date && !beforeQueueIds.has(row.id),
       )
       assert.ok(item)
-      await prisma.queueItem.update({
-        where: { id: item.id },
-        data: { archived: true, archivedAt: new Date(), archivedBy: adminId },
-      })
+      const cancelled = await request('POST', `/${firstPlan.id}/cancel-items`, {
+        targetShift: 1, queueItemIds: [item.id], reason: 'Order pertama dibatalkan',
+      }, adminToken)
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data))
       const savedSlots = await prisma.weeklyPlanReleaseSlot.count({
         where: { partNumber: SCHEDULE_PART, productionDate: new Date(`${date}T00:00:00.000Z`) },
       })
       assert.equal(savedSlots, 1)
-      await prisma.queueItem.delete({ where: { id: item.id } })
-
       secondPlan = await createPlan(
-        [{ partNumber: SCHEDULE_PART, days: [{ collectDate: date, customerCollectQty: 25 }] }],
+        [{ partNumber: SCHEDULE_PART, days: [{ collectDate: date, customerCollectQty: 50 }] }],
         date,
         date,
       )
@@ -697,11 +706,17 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
         releaseReason: 'Klaim slot kedua',
         releaseKey: `${PREFIX}ARCHIVE-SECOND`,
       })
-      assert.equal(retry.status, 409, JSON.stringify(retry.data))
-      assert.equal(retry.data.code, 'WEEKLY_PLAN_SCHEDULE_CONFLICT')
-      assert.equal((await getQueueItems(SCHEDULE_PART)).filter((row) =>
-        row.productionDate?.toISOString().slice(0, 10) === date,
-      ).length, beforeQueue.filter((row) => row.productionDate?.toISOString().slice(0, 10) === date).length)
+      assert.equal(retry.status, 200, JSON.stringify(retry.data))
+      assert.equal(retry.data.createdQueueItems, 2)
+      const oldItem = await prisma.queueItem.findUniqueOrThrow({ where: { id: item.id } })
+      const newItems = await prisma.queueItem.findMany({
+        where: { weeklyPlanReleaseSlot: { planDay: { line: { planId: secondPlan.id } } } },
+        orderBy: { targetShift: 'asc' },
+      })
+      assert.equal(oldItem.archived, true)
+      assert.equal(oldItem.weeklyPlanReleaseSlotId, item.weeklyPlanReleaseSlotId)
+      assert.deepEqual(newItems.map((row) => [row.targetShift, row.taken, row.archived]), [[1, 25, false], [2, 25, false]])
+      assert.notEqual(newItems[0].weeklyPlanReleaseSlotId, oldItem.weeklyPlanReleaseSlotId)
     } finally {
       const created = (await getQueueItems(SCHEDULE_PART)).filter((row) => !beforeQueueIds.has(row.id))
       if (created.length) {
@@ -773,7 +788,7 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
     }
   })
 
-  test('conflict on later release date rolls back earlier slot and queue writes', async () => {
+  test('an unlinked legacy item on a later date rolls back earlier slot and queue writes', async () => {
     const firstDate = '2027-01-04'
     const secondDate = '2027-01-05'
     const existingPlan = await createPlan(
@@ -798,7 +813,7 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
       assert.ok(existingItem)
       await prisma.queueItem.update({
         where: { id: existingItem.id },
-        data: { archived: true, archivedAt: new Date(), archivedBy: adminId },
+        data: { weeklyPlanReleaseSlotId: null },
       })
       const queueBeforeAttempt = await getQueueItems(SCHEDULE_PART)
 
@@ -1014,21 +1029,6 @@ describe('Stage 4 Approval & Release HTTP Integration', () => {
       })
     }
 
-    const duplicatePlan = await createPlan(
-      [{ partNumber: SCHEDULE_PART, days: dates }],
-      '2026-12-24',
-      '2026-12-21',
-    )
-    const duplicatePreview = await request('POST', `/${duplicatePlan.id}/calculate`, undefined, adminToken)
-    assert.equal(duplicatePreview.status, 200, JSON.stringify(duplicatePreview.data))
-    const conflict = await schedulePlan(duplicatePlan.id, {
-      expectedRevision: duplicatePreview.data.plan.revision,
-      previewFingerprint: duplicatePreview.data.previewFingerprint,
-      releaseReason: 'Jadwal Robot G duplikat',
-      releaseKey: `${PREFIX}DUPLICATE`,
-    })
-    assert.equal(conflict.status, 409, JSON.stringify(conflict.data))
-    assert.equal((await getQueueItems(SCHEDULE_PART)).length, rowsAfterFirst.length)
   })
 
   test('schedule rejects a stale preview revision without writes', async () => {

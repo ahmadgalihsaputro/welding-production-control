@@ -421,7 +421,7 @@ model WeeklyPlanReleaseSlot {
   planDay    WeeklyProductionPlanDay @relation(fields: [planDayId], references: [id], onDelete: Restrict)
   queueItems QueueItem[]
 
-  @@unique([partNumber, productionDate, targetShift])
+  @@unique([planDayId, productionDate, targetShift])
   @@index([planDayId])
 }
 

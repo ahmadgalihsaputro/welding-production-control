@@ -95,6 +95,7 @@ test('scheduled edit fingerprint changes when relevant Master Data changes after
     workArea: {
       findMany: async () => [{ line: 'Robot G', type: 'Assy', process: 'Welding' }],
     },
+    queueItem: { findMany: async () => [] },
   }
   const config = {
     activeShift: { s1Active: true, s2Active: true },

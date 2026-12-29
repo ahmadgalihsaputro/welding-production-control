@@ -35,6 +35,8 @@ export interface ApiQueueItem {
   printStatus: 'pending' | 'printing' | 'printed' | 'unknown'
   collectDate: string | null
   productionDate?: string | null
+  weeklyPlanReleaseSlotId?: string | null
+  weeklyPlanNumber?: string | null
   scheduleState?: 'scheduled' | 'active' | 'past' | 'invalid' | null
   stock: number
   time: string
@@ -174,6 +176,8 @@ export function mapQueueItem(item: ApiQueueItem): QueueItem {
     printStatus: item.printStatus,
     collectDate: item.collectDate,
     productionDate: item.productionDate,
+    weeklyPlanReleaseSlotId: item.weeklyPlanReleaseSlotId,
+    weeklyPlanNumber: item.weeklyPlanNumber,
     scheduleState: item.scheduleState,
     stock: item.stock,
     time: timeOf(item.time),

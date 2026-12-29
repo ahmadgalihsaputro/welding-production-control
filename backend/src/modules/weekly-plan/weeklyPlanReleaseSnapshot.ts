@@ -188,6 +188,16 @@ export function readReleaseSnapshot(day: ReleaseDay): ReleaseSnapshot | null {
   })
 }
 
+export function savedReleaseCycleTime(snapshot: Prisma.JsonValue | undefined): number | undefined {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+      snapshot.version !== 2 || !Array.isArray(snapshot.units)) return undefined
+  const [unit] = snapshot.units
+  if (!unit || typeof unit !== 'object' || Array.isArray(unit) ||
+      typeof unit.pcs !== 'number' || unit.pcs <= 0 ||
+      typeof unit.durationSeconds !== 'number' || unit.durationSeconds <= 0) return undefined
+  return unit.durationSeconds / unit.pcs
+}
+
 export async function lockWeeklyPlan(tx: Prisma.TransactionClient, planId: string) {
   await tx.$queryRaw`SELECT id FROM "WeeklyProductionPlan" WHERE id = ${planId} FOR UPDATE`
 }

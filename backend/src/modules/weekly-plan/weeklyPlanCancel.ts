@@ -2,6 +2,7 @@ import type { Prisma, WeeklyProductionPlan } from '@prisma/client'
 import { prisma } from '../../shared/prisma.js'
 import { appendWeeklyPlanHistoryEvent } from './weeklyPlanHistory.js'
 import { lockWeeklyPlan } from './weeklyPlanReleaseSnapshot.js'
+import { publishQueueEventsForItems, type QueueEventItemInput } from '../../shared/scanEvents.js'
 
 export type WeeklyPlanCancelResult =
   | { kind: 'cancelled'; plan: WeeklyProductionPlan }
@@ -16,7 +17,8 @@ export async function cancelWeeklyPlanWithQueue(
   actor: { id: string; name: string },
   reason?: string,
 ): Promise<WeeklyPlanCancelResult> {
-  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  let removedItems: QueueEventItemInput[] = []
+  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await lockWeeklyPlan(tx, id)
     const plan = await tx.weeklyProductionPlan.findUnique({ where: { id } })
     if (!plan) return { kind: 'not-found' as const }
@@ -52,6 +54,7 @@ export async function cancelWeeklyPlanWithQueue(
       if (jobs > 0 || scans > 0 || boxes > 0) return { kind: 'blocked' as const }
       const deleted = await tx.queueItem.deleteMany({ where: { id: { in: ids } } })
       if (deleted.count !== ids.length) throw new WeeklyPlanQueueChangedError()
+      removedItems = items
     }
     await tx.weeklyPlanReleaseSlot.deleteMany({ where: { planDay: { line: { planId: id } } } })
 
@@ -78,4 +81,8 @@ export async function cancelWeeklyPlanWithQueue(
     })
     return { kind: 'cancelled' as const, plan: updated }
   })
+  if (result.kind === 'cancelled' && removedItems.length > 0) {
+    publishQueueEventsForItems('deleted', removedItems)
+  }
+  return result
 }

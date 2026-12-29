@@ -1,12 +1,14 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../../shared/prisma.js'
 import { lockWeeklyPlan } from './weeklyPlanReleaseSnapshot.js'
+import { publishQueueEventsForItems, type QueueEventItemInput } from '../../shared/scanEvents.js'
 
 export type WeeklyPlanQueueDeleteResult =
   | 'deleted' | 'not-found' | 'not-eligible' | 'has-dependencies' | 'has-production-evidence'
 
 export async function deleteWeeklyPlanWithQueue(id: string): Promise<WeeklyPlanQueueDeleteResult> {
-  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  let removedItems: QueueEventItemInput[] = []
+  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await lockWeeklyPlan(tx, id)
     const plan = await tx.weeklyProductionPlan.findUnique({
       where: { id },
@@ -48,6 +50,7 @@ export async function deleteWeeklyPlanWithQueue(id: string): Promise<WeeklyPlanQ
       ])
       if (jobs || scans || boxes) return 'has-production-evidence'
       await tx.queueItem.deleteMany({ where: { id: { in: ids } } })
+      removedItems = items
     }
     await tx.weeklyPlanReleaseSlot.deleteMany({ where: { planDay: { line: { planId: id } } } })
     await tx.weeklyProductionPlanDay.deleteMany({ where: { line: { planId: id } } })
@@ -55,4 +58,8 @@ export async function deleteWeeklyPlanWithQueue(id: string): Promise<WeeklyPlanQ
     await tx.weeklyProductionPlan.delete({ where: { id } })
     return 'deleted'
   })
+  if (result === 'deleted' && removedItems.length > 0) {
+    publishQueueEventsForItems('deleted', removedItems)
+  }
+  return result
 }

@@ -1,15 +1,14 @@
 import {
+  Check,
   Clock3,
   Flame,
   ListOrdered,
   PackageSearch,
-  Play,
   Printer,
   Trash2,
 } from 'lucide-react'
 
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Callout } from '../../components/ui/Callout'
@@ -43,55 +42,43 @@ interface ProductionQueuePageProps {
 
 const copy: Record<
   QueueType,
-  { titleId: string; titleEn: string; subtitleId: string; subtitleEn: string; productionPath: string; device: string }
+  { titleId: string; titleEn: string; subtitleId: string; subtitleEn: string }
 > = {
   Assy: {
     titleId: 'Antrian Produksi Assy',
     titleEn: 'Assy Production Queue',
     subtitleId: 'Daftar box Assy yang siap dikerjakan operator Assy. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Assy boxes ready for Assy operators. Printing a Kanban label does not change production status.',
-    productionPath: '/production/assy-queue',
-    device: 'Tablet Assy Line 01',
   },
   'Sub Assy': {
     titleId: 'Antrian Replenishment Sub Assy',
     titleEn: 'Sub Assy Replenishment Queue',
     subtitleId: 'Antrean box Sub Assy dari pengambilan Supply. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'Sub Assy box queue from Supply picking. Printing a Kanban label does not change production status.',
-    productionPath: '/production/queue',
-    device: 'Tablet Sub Assy 02',
   },
   'Press Part': {
     titleId: 'Antrian Produksi Press Part',
     titleEn: 'Press Part Production Queue',
     subtitleId: 'Daftar box Press Part yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Press Part boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/material/supplier-queue',
-    device: 'Tablet Press Line',
   },
   'Child Part': {
     titleId: 'Antrian Produksi Child Part',
     titleEn: 'Child Part Production Queue',
     subtitleId: 'Daftar box Child Part yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Child Part boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/material/supplier-queue',
-    device: 'Tablet Child Part Line',
   },
   Bolt: {
     titleId: 'Antrian Produksi Bolt',
     titleEn: 'Bolt Production Queue',
     subtitleId: 'Daftar box Bolt yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Bolt boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/material/supplier-queue',
-    device: 'Tablet Bolt Line',
   },
   Nut: {
     titleId: 'Antrian Produksi Nut',
     titleEn: 'Nut Production Queue',
     subtitleId: 'Daftar box Nut yang siap dikerjakan. Cetak label Kanban tidak mengubah status produksi.',
     subtitleEn: 'List of Nut boxes ready for production. Printing a Kanban label does not change production status.',
-    productionPath: '/material/supplier-queue',
-    device: 'Tablet Nut Line',
   },
 }
 
@@ -102,6 +89,7 @@ interface GroupedQueueItem {
   line: string | null
   process: string | null
   targetDate: string | null
+  weeklyPlanNumber: string | null
   sourceShift: ShiftNumber | null
   targetShift: ShiftNumber | null
   type: QueueType
@@ -115,6 +103,12 @@ interface GroupedQueueItem {
   no: number
 }
 
+interface PrintFeedback {
+  group: GroupedQueueItem
+  scope: string
+  phase: 'sending' | 'success'
+}
+
 function getAvailableKanbans(item: QueueItem, fallbackQuantity = 0): number {
   const remainingQty = Math.max(item.taken - (item.printedQty ?? 0), 0)
   const kanbanQuantity = item.kanbanQuantity ?? fallbackQuantity
@@ -124,13 +118,13 @@ function getAvailableKanbans(item: QueueItem, fallbackQuantity = 0): number {
 }
 
 export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
-  const navigate = useNavigate()
   const { user, activeLine, activeWorkArea } = useAuth()
   const { t } = usePreferences()
-  const { items, audit, refresh } = useQueue()
+  const { items, refresh } = useQueue()
   const { addToast } = useToast()
   const { confirm } = useConfirmation()
   const isAdmin = user?.role === 'admin'
+  const showShiftColumns = isAdmin && type === 'Assy'
   const isLeader = user?.role === 'leader'
   const isManagement = user?.role === 'management'
   const isOperator = user?.role === 'operator_assy' || user?.role === 'operator_sub_assy' || user?.role === 'operator_both'
@@ -148,10 +142,12 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
   )
   const [printers, setPrinters] = useState<RegisteredPrinter[]>([])
   const [printer, setPrinter] = useState('')
-  const [isPrinting, setIsPrinting] = useState(false)
+  const [printFeedback, setPrintFeedback] = useState(() => new Map<string, PrintFeedback>())
+  const printFeedbackRef = useRef(printFeedback)
   const [printQuantities, setPrintQuantities] = useState<Record<string, number>>({})
-  const isPrintingRef = useRef(false)
   const [processFilter, setProcessFilter] = useState(t('Semua proses', 'All Processes'))
+  const printScope = JSON.stringify([user?.id, type, activeLine, activeWorkArea?.id])
+  const cardIdBase = useId()
 
   useEffect(() => {
     if (!canPrint) return
@@ -199,7 +195,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
     const groups = new Map<string, GroupedQueueItem>()
     for (const item of visibleQueue) {
       const targetDate = item.productionDate ?? item.collectDate ?? null
-      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.sourceShift ?? ''}|${item.targetShift ?? ''}|${targetDate ?? ''}`
+      const key = `${item.partNumber}|${item.model}|${item.line ?? ''}|${item.process ?? ''}|${item.sourceShift ?? ''}|${item.targetShift ?? ''}|${targetDate ?? ''}|${item.weeklyPlanReleaseSlotId ?? ''}`
       if (!groups.has(key)) {
         groups.set(key, {
           key,
@@ -208,6 +204,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           line: item.line ?? null,
           process: item.process ?? null,
           targetDate,
+          weeklyPlanNumber: item.weeklyPlanNumber ?? null,
           sourceShift: item.sourceShift ?? null,
           targetShift: item.targetShift ?? null,
           type: item.type,
@@ -234,22 +231,31 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
 
   const totalTaken = activeQueue.reduce((sum, item) => sum + Math.max(item.taken - (item.printedQty ?? 0), 0), 0)
   const totalAvailableKanbans = groupedQueue.reduce((sum, group) => sum + group.availableKanbans, 0)
-  const entries = audit
-    .filter((entry) => {
-      if (entry.type !== type) return false
-      if (isAdmin) return activeLine === 'all' || entry.line === activeLine
-      if (isManagement) return true
-      return activeWorkArea
-        ? matchesProductionWorkArea(activeWorkArea, { line: entry.line, type: entry.type, process: entry.process })
-        : entry.line === userLine
-    })
-    .slice(0, 6)
   const meta = copy[type]
+
+  // A queue event can remove the last Kanban before its print confirmation is visible.
+  const feedbackCards = Array.from(printFeedback.values())
+    .filter(({ group, scope }) => scope === printScope && !groupedQueue.some((item) => item.key === group.key))
+    .map(({ group, phase }) => ({
+      ...group,
+      availableKanbans: 0,
+      totalPrintedQty: phase === 'success' ? group.totalTaken : group.totalPrintedQty,
+    }))
+  const queueCards = [...groupedQueue, ...feedbackCards].sort((a, b) => a.no - b.no)
+  const cardIdByKey = new Map(queueCards.map((group, index) => [group.key, `${cardIdBase}-${index}`]))
 
   const selectedPrinter = printers.find((p) => p.id === printer) ?? null
 
+  const updatePrintFeedback = (key: string, feedback?: PrintFeedback) => {
+    const next = new Map(printFeedbackRef.current)
+    if (feedback) next.set(key, feedback)
+    else next.delete(key)
+    printFeedbackRef.current = next
+    setPrintFeedback(next)
+  }
+
   const handlePrintGroup = async (group: GroupedQueueItem, qty: number) => {
-    if (isPrintingRef.current) return
+    if (printFeedbackRef.current.has(group.key)) return
     if (!user) return
     if (!selectedPrinter) {
       addToast({ message: t('Daftarkan printer online terlebih dahulu.', 'Register an online printer first.'), tone: 'warning' })
@@ -285,8 +291,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
       return
     }
 
-    isPrintingRef.current = true
-    setIsPrinting(true)
+    updatePrintFeedback(group.key, { group, scope: printScope, phase: 'sending' })
     let printed = 0
     try {
       for (const item of printCandidates.slice(0, qty)) {
@@ -309,6 +314,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         })
         printed += 1
       }
+      updatePrintFeedback(group.key, { group, scope: printScope, phase: 'success' })
       addToast({
         message: t(`${printed} kanban ${group.partNumber} berhasil dikirim ke Windows Spooler.`, `${printed} ${group.partNumber} kanbans sent to Windows Spooler.`),
         tone: 'success',
@@ -327,11 +333,44 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           tone: 'warning',
         })
       } finally {
-        isPrintingRef.current = false
-        setIsPrinting(false)
+        if (printed === qty) await new Promise<void>((resolve) => window.setTimeout(resolve, 1000))
+        updatePrintFeedback(group.key)
         setPrintQuantities((prev) => ({ ...prev, [group.key]: 1 }))
       }
     }
+  }
+
+  const renderQueueGroups = (renderCard: (group: GroupedQueueItem) => ReactNode) => {
+    const renderCardGrid = (groups: GroupedQueueItem[]) => (
+      <div className="queue-cards production-queue-cards">{groups.map(renderCard)}</div>
+    )
+    if (!showShiftColumns) return renderCardGrid(queueCards)
+
+    const unallocated = queueCards.filter((group) => group.targetShift === null)
+    return (
+      <div className="production-queue-shifts stack">
+        <div className="production-queue-shifts__columns">
+          {[1, 2].map((shift) => {
+            const groups = queueCards.filter((group) => group.targetShift === shift)
+            const titleId = `assy-queue-shift-${shift}`
+            return (
+              <section key={shift} className="stack" aria-labelledby={titleId}>
+                <h2 id={titleId} className="section-title">{t('Shift', 'Shift')} {shift}</h2>
+                {groups.length > 0
+                  ? renderCardGrid(groups)
+                  : <p className="small muted">{t('Belum ada antrean untuk shift ini.', 'No queue items for this shift yet.')}</p>}
+              </section>
+            )
+          })}
+        </div>
+        {unallocated.length > 0 && (
+          <section className="stack" aria-labelledby="assy-queue-unallocated">
+            <h2 id="assy-queue-unallocated" className="section-title">{t('Belum dialokasikan', 'Not allocated')}</h2>
+            {renderCardGrid(unallocated)}
+          </section>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -355,11 +394,6 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
             </span>
           </>
         }
-        actions={canOperateQueue && (
-          <Button variant="primary" leftIcon={<Play size={15} />} onClick={() => navigate(meta.productionPath)}>
-            {t('Mulai produksi', 'Start Production')}
-          </Button>
-        )}
       />
 
       {(isOperator || isLeader) && !activeShift && (
@@ -432,12 +466,14 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
         </div>
       )}
 
-      {groupedQueue.length > 0 ? (
-        <div className="queue-cards production-queue-cards">
-          {groupedQueue.map((group) => {
+      {showShiftColumns || queueCards.length > 0 ? (
+        renderQueueGroups(
+          (group) => {
+            const cardId = cardIdByKey.get(group.key) ?? group.key
             const remainingQty = Math.max(group.totalTaken - group.totalPrintedQty, 0)
             const stockRatio = (group.totalStock / Math.max(remainingQty, 1)) * 100
             const availableKanbans = group.availableKanbans
+            const printState = printFeedback.get(group.key)?.phase
             const currentQty = Math.min(
               printQuantities[group.key] ?? 1,
               Math.max(availableKanbans, 1),
@@ -466,7 +502,7 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
               <article key={group.key} className="queue-card production-queue-card">
                 <div className="queue-card__head">
                   <div>
-                    <h3>{group.partNumber}</h3>
+                    <h3 id={`queue-part-${cardId}`}>{group.partNumber}</h3>
                     <span>
                       {group.line ?? userLine} · {group.model} · {type} · {t('Antrian', 'Queue')} #{group.no}
                       {group.sourceShift && group.targetShift
@@ -475,7 +511,10 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                           ? ` · ${t('Produksi Shift', 'Production Shift')} ${group.targetShift}`
                           : ` · ${t('Belum dialokasikan', 'Not allocated')}`}
                       {group.process && ` · ${group.process}`}
-                       {group.targetDate && ` · ${group.targetDate.slice(0, 10)}`}
+                      {group.targetDate && ` · ${group.targetDate.slice(0, 10)}`}
+                      {group.weeklyPlanNumber && (
+                        <> · <span id={`queue-plan-${cardId}`} style={{ overflowWrap: 'anywhere' }}>{group.weeklyPlanNumber}</span></>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -516,19 +555,19 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
 
                 {canPrint && (
                   <footer className="production-queue-card__actions">
-                    {availableKanbans > 0 && (
+                    {(availableKanbans > 0 || printState) && (
                       <>
-                        {printBlockedReason && !isPrinting && (
+                        {printBlockedReason && !printState && (
                           <span className="production-queue-card__block-reason" role="status">
                             {printBlockedReason}
                           </span>
                         )}
                         {availableKanbans > 1 && (
-                          <label className="production-queue-card__quantity" htmlFor={`print-quantity-${group.key}`}>
+                          <label className="production-queue-card__quantity" htmlFor={`print-quantity-${cardId}`}>
                             <span className="production-queue-card__label">{t('Jumlah', 'Qty')}</span>
                             <input
-                              id={`print-quantity-${group.key}`}
-                              name={`print-quantity-${group.key}`}
+                              id={`print-quantity-${cardId}`}
+                              name={`print-quantity-${cardId}`}
                               className="input"
                               type="number"
                               min={1}
@@ -543,25 +582,37 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                                   [group.key]: Math.min(availableKanbans, Math.max(1, Math.trunc(value))),
                                 }))
                               }}
-                              disabled={isPrinting}
+                              disabled={Boolean(printState)}
                             />
                           </label>
                         )}
                         <Button
                           variant="primary"
                           size="sm"
-                          leftIcon={<Printer size={15} />}
-                          disabled={isPrinting || !selectedPrinter || group.items.some((item) => item.scheduleState === 'scheduled') || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}
-                          title={printBlockedReason ?? undefined}
+                          className="production-queue-card__print"
+                          data-print-state={printState}
+                          aria-busy={printState === 'sending'}
+                          aria-labelledby={group.weeklyPlanNumber
+                            ? `queue-print-${cardId} queue-part-${cardId} queue-plan-${cardId}`
+                            : undefined}
+                          loading={printState === 'sending'}
+                          leftIcon={printState === 'success' ? <Check size={15} aria-hidden="true" /> : <Printer size={15} aria-hidden="true" />}
+                          disabled={Boolean(printState || printBlockedReason)}
+                          title={printState ? undefined : printBlockedReason ?? undefined}
                           onClick={() => void handlePrintGroup(group, currentQty)}
                         >
-                          {isPrinting ? t('Mengirim…', 'Sending…') : t('Cetak', 'Print')}
+                          <span id={`queue-print-${cardId}`} key={printState ?? 'idle'} className="production-queue-card__print-label">
+                            {printState === 'sending'
+                              ? t('Mencetak…', 'Printing…')
+                              : printState === 'success' ? t('Berhasil', 'Sent') : t('Cetak', 'Print')}
+                          </span>
                         </Button>
-                        {isAdmin && group.totalPrintedQty === 0 && (
+                        {isAdmin && availableKanbans > 0 && group.totalPrintedQty === 0 && (
                           <Button
                             variant="danger"
                             size="sm"
                             leftIcon={<Trash2 size={15} />}
+                            disabled={Boolean(printState)}
                             onClick={async () => {
                               const confirmed = await confirm({
                                 title: t('Batalkan antrean?', 'Cancel queue?'),
@@ -590,8 +641,8 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
                 )}
               </article>
             )
-          })}
-        </div>
+          },
+        )
       ) : (
         <section className="card">
           <div className="empty-state">
@@ -609,64 +660,6 @@ export function ProductionQueuePage({ type }: ProductionQueuePageProps) {
           </div>
         </section>
       )}
-
-      <div className="grid grid-2">
-        <section className="card">
-          <div className="section-head">
-            <div>
-              <h2 className="section-title">{t('Riwayat perubahan antrian', 'Queue Change History')}</h2>
-              <p className="section-sub">{t('Aktivitas terbaru', 'Recent activity')} · {activeWorkArea?.label ?? (activeLine === 'all' ? t('semua line', 'all lines') : activeLine)}</p>
-            </div>
-            <Badge tone="neutral">{entries.length} {t('aktivitas', 'activities')}</Badge>
-          </div>
-
-          {entries.length > 0 ? (
-            <div className="timeline">
-              {entries.map((entry) => (
-                <div className="timeline-item" key={entry.id}>
-                  <span className="timeline-dot timeline-dot--sky" />
-                  <div>
-                    <div className="timeline-head">
-                      <span className="timeline-title">{entry.title}</span>
-                      <span className="timeline-time">{entry.time}</span>
-                    </div>
-                    <span className="timeline-text">{entry.detail}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="small muted">{t('Belum ada aktivitas. Scan Supply dan riwayat cetak Kanban akan tercatat di sini.', 'No activity yet. Supply scans and Kanban print history will appear here.')}</span>
-          )}
-        </section>
-
-        <div className="stack">
-          <section className="card">
-            <div className="section-head">
-              <div>
-                <h2 className="section-title">{t('Aturan antrean', 'Queue Rules')} {type}</h2>
-                <p className="section-sub">{isAdmin ? t('Akses penuh: cetak lintas area dan shift, batalkan antrean.', 'Full access: print across areas and shifts, cancel queues.') : t('Cetak label tidak mengubah status produksi', 'Printing a label does not change production status')}</p>
-              </div>
-            </div>
-
-            <div className="stack">
-              <Callout tone="info" title={isAdmin ? t('Akses Admin', 'Admin Access') : t('Cetak label Kanban', 'Print Kanban Label')}>
-                {isAdmin
-                  ? t('Admin dapat mencetak Kanban lintas area dan shift, serta membatalkan antrean yang belum tercetak.', 'Admin can print Kanban labels across areas and shifts, and cancel queues that have not been printed.')
-                  : t('Satu klik Cetak mengirim satu label Kanban ke Windows Spooler.', 'One click Print sends one Kanban label to the Windows Spooler.')}
-              </Callout>
-              <div className="glass-inset" style={{ padding: 14 }}>
-                <div className="info-grid">
-                  <div className="info-item"><span className="info-label">{t('Operator', 'Operator')}</span><span className="info-value info-value--strong">{user?.name ?? t('Operator', 'Operator')}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Device', 'Device')}</span><span className="info-value">{meta.device}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Line', 'Line')}</span><span className="info-value">{isAdmin || isManagement ? t('Semua robot', 'All Robots') : userLine} — {type}</span></div>
-                  <div className="info-item"><span className="info-label">{t('Akses', 'Access')}</span><span className="info-value">{isAdmin ? t('Akses penuh', 'Full access') : isManagement ? t('Pemantauan saja', 'Monitoring only') : `${t('Aksi antrian', 'Queue Actions')} ${type}`}</span></div>
-                </div>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
     </div>
   )
 }

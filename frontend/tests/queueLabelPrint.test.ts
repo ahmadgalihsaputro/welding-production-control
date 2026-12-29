@@ -29,7 +29,8 @@ test('one quantity input controls all Kanbans printed from a queue group', () =>
 })
 
 test('queue cards do not expose priority or reorder controls', () => {
-  const cards = source.slice(source.indexOf('<div className="queue-cards production-queue-cards">'), source.indexOf('<div className="grid grid-2">'))
+  const cards = source.match(/<article\b[^>]*className="queue-card production-queue-card">[\s\S]*?<\/article>/)?.[0]
+  assert.ok(cards, 'queue card markup must exist')
   assert.ok(!cards.includes('ArrowUp'))
   assert.ok(!cards.includes('ArrowDown'))
   assert.ok(!cards.includes('updateQueuePriority'))
@@ -39,7 +40,24 @@ test('queue cards do not expose priority or reorder controls', () => {
 test('the group remains printable when another item has an uncertain print result', () => {
   const actionsStart = source.indexOf('<footer className="production-queue-card__actions">')
   const actions = source.slice(actionsStart, source.indexOf('</footer>', actionsStart))
-  assert.ok(actions.includes("disabled={isPrinting || !selectedPrinter || group.items.some((item) => item.scheduleState === 'scheduled') || (!isAdmin && (!group.targetShift || group.targetShift !== activeShift)) || availableKanbans === 0}"))
+  assert.ok(actions.includes('disabled={Boolean(printState || printBlockedReason)}'))
   assert.ok(!actions.includes('unknownCount'))
   assert.ok(source.includes('Periksa printer sebelum mencoba ulang item yang hasilnya belum pasti.'))
+})
+
+test('only the requested queue group shows sending and success feedback', () => {
+  assert.ok(source.includes('printFeedback.get(group.key)'), 'each card must read its own print status')
+  assert.ok(source.includes("loading={printState === 'sending'}"))
+  assert.ok(source.includes("printState === 'success' ? <Check"))
+  assert.ok(source.includes('availableKanbans > 0 || printState'), 'finish feedback can outlast available Kanbans')
+})
+
+test('queue card element ids are scoped to a unique rendered card id', () => {
+  assert.ok(source.includes('useId()'))
+  assert.ok(source.includes('cardIdByKey'))
+  assert.ok(source.includes('const cardId = cardIdByKey.get(group.key)'))
+  assert.ok(!source.includes('queue-part-${group.key}'))
+  assert.ok(!source.includes('queue-print-${group.key}'))
+  assert.ok(!source.includes('queue-plan-${group.key}'))
+  assert.ok(!source.includes('print-quantity-${group.key}'))
 })

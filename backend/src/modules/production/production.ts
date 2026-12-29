@@ -151,6 +151,11 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
         printStatus: { not: 'printed' },
         ...operatorQueueWhere(req.user!.role, req.user!.areas),
       },
+      include: {
+        weeklyPlanReleaseSlot: {
+          select: { planDay: { select: { line: { select: { plan: { select: { planNumber: true } } } } } } },
+        },
+      },
       orderBy: { no: 'asc' },
     })
     const now = new Date()
@@ -167,8 +172,9 @@ router.get('/queue', authenticate, async (req: AuthenticatedRequest, res, next) 
       })),
     )
     const kanbanQuantities = new Map(configResults.map((r) => [r.key, r.quantity]))
-    res.json(visible.map((item) => ({
+    res.json(visible.map(({ weeklyPlanReleaseSlot, ...item }) => ({
       ...item,
+      weeklyPlanNumber: weeklyPlanReleaseSlot?.planDay.line.plan.planNumber ?? null,
       kanbanQuantity: item.productionDate ? item.taken : kanbanQuantities.get(`${item.partNumber}:${item.model}`) ?? null,
       scheduleState: robotGQueueScheduleState(item, now),
     })))

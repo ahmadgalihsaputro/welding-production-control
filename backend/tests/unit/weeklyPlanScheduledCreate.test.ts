@@ -138,6 +138,23 @@ const fixture = {
   appSetting: {
     findUnique: async () => ({ value: { workdays: [1, 2, 3, 4, 5], holidays: [] } }),
   },
+  queueItem: {
+    findMany: async ({ where }: { where: { weeklyPlanReleaseSlot: { planDay: { line: { planId: string } } } } }) => {
+      const plan = storedPlans.find((item) => item.id === where.weeklyPlanReleaseSlot.planDay.line.planId)
+      if (!plan) return []
+      return plan.lines.flatMap((line: any) => line.days
+        .filter((day: any) => day.releaseKey)
+        .map((day: any) => ({
+          id: `queue-${day.id}`,
+          partNumber: line.partNumber,
+          line: line.line,
+          type: 'Assy',
+          targetShift: day.targetShift,
+          productionDate: day.productionDate,
+          collectDate: day.collectDate,
+        })))
+    },
+  },
   weeklyProductionPlan: {
     findUnique: async ({ where }: { where: { createRequestId: string } }) => {
       const plan = storedPlans.find((item) => item.createRequestId === where.createRequestId) ?? null
@@ -165,10 +182,13 @@ const fixture = {
           nextPlan = { id: `plan-${transactions}`, ...data, lines: [] }
           return nextPlan
         },
-        findUniqueOrThrow: async () => nextPlan,
-        update: async ({ data }: { data: Record<string, unknown> }) => {
-          Object.assign(nextPlan, data)
-          return nextPlan
+        findUniqueOrThrow: async ({ where }: { where?: { id?: string } } = {}) =>
+          nextPlan ?? storedPlans.find((plan) => plan.id === where?.id) ?? null,
+        update: async ({ where, data }: { where?: { id?: string }; data: Record<string, unknown> }) => {
+          const target = nextPlan ?? storedPlans.find((plan) => plan.id === where?.id)
+          if (!target) throw new Error('plan not found')
+          Object.assign(target, data)
+          return target
         },
       },
       weeklyProductionPlanLine: {
@@ -259,11 +279,14 @@ Object.assign(globalThis, {
     _userId: string,
     _userName: string,
     _input: { releaseKey: string; approvalReason?: string },
-    tx: any,
+    tx?: any,
   ) => {
     scheduleCalls++
     lastScheduleInput = _input
-    const plan = await tx.weeklyProductionPlan.update({ data: { status: 'approved', revision: 4 } })
+    const plan = tx
+      ? await tx.weeklyProductionPlan.update({ data: { status: 'approved', revision: 4 } })
+      : storedPlans.find((item) => item.id === _planId)
+    if (!plan) throw new Error('plan not found')
     return mockPublishedSchedule(plan, _input.releaseKey)
   },
 })
@@ -492,6 +515,116 @@ test('one-click create commits schedule in one transaction and retry creates no 
   assert.equal(storedPlans.length, 1)
   assert.equal(scheduleCalls, 1)
   assert.equal(lastScheduleInput?.approvalReason, 'Admin menyetujui unit yang muat; backlog tetap tercatat.')
+})
+
+test('one-click scheduled create publishes queue events after commit', async () => {
+  const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+  const events: Array<{
+    kind: string
+    id: string
+    queueType: string
+    partNumber: string
+    line: string | null
+    targetShift?: number | null
+    targetDate?: string | null
+  }> = []
+  const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+  try {
+    const res = await createRequest({ requestId: 'request-queue-event-123' })
+    assert.equal(res.status, 201)
+    const body = await res.json()
+    const plan = storedPlans.find((item) => item.id === body.plan.id)
+    assert.ok(plan)
+    const expected = plan.lines.flatMap((line: any) => line.days
+      .filter((day: any) => day.releaseKey)
+      .map((day: any) => ({
+        partNumber: line.partNumber,
+        line: line.line,
+        targetShift: day.targetShift,
+        targetDate: day.productionDate.toISOString().slice(0, 10),
+      })))
+    assert.ok(expected.length > 0)
+    assert.equal(events.length, expected.length)
+    for (const [index, event] of events.entries()) {
+      assert.equal(event.kind, 'created')
+      assert.equal(event.queueType, 'Assy')
+      assert.equal(event.partNumber, expected[index].partNumber)
+      assert.equal(event.line, expected[index].line)
+      assert.equal(event.targetShift, expected[index].targetShift)
+      assert.equal(event.targetDate, expected[index].targetDate)
+    }
+  } finally {
+    unsubscribe()
+  }
+})
+
+test('scheduled edit publishes updated queue events after commit', async () => {
+  const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+  const created = await createRequest({ requestId: 'request-edit-event-123', quantity: 20 })
+  assert.equal(created.status, 201)
+  const plan = (await created.json()).plan
+  const events: Array<{ kind: string; partNumber: string; line: string | null; targetDate?: string | null }> = []
+  const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+  try {
+    const res = await fetch(`${weeklyPlanBaseUrl}/${plan.id}/scheduled`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${jwt.sign({ sub: 'admin' }, secret)}`,
+      },
+      body: JSON.stringify({
+        revision: 3,
+        previewFingerprint: 'b'.repeat(64),
+        periodStart: '2026-12-21',
+        periodEnd: '2026-12-24',
+        lines: [{ partNumber: 'PART-1', customerCollectQty: 20 }],
+      }),
+    })
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()))
+    assert.ok(events.length > 0)
+    for (const event of events) {
+      assert.equal(event.kind, 'updated')
+      assert.equal(event.partNumber, 'PART-1')
+      assert.equal(event.line, 'Robot G')
+      assert.ok(event.targetDate)
+    }
+  } finally {
+    unsubscribe()
+  }
+})
+
+test('schedule endpoint publishes created queue events after commit', async () => {
+  const { queueEventBus } = await import('../../src/shared/scanEvents.js')
+  const created = await createRequest({ requestId: 'request-schedule-event-123', quantity: 20 })
+  assert.equal(created.status, 201)
+  const plan = (await created.json()).plan
+  const events: Array<{ kind: string; partNumber: string; line: string | null; targetDate?: string | null }> = []
+  const unsubscribe = queueEventBus.subscribe((event) => events.push(event))
+  try {
+    const res = await fetch(`${weeklyPlanBaseUrl}/${plan.id}/schedule`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${jwt.sign({ sub: 'admin' }, secret)}`,
+      },
+      body: JSON.stringify({
+        expectedRevision: plan.revision,
+        previewFingerprint: 'a'.repeat(64),
+        releaseReason: 'Rencana dijadwalkan ulang.',
+        releaseKey: 'SCHEDULE-EVENT-1',
+      }),
+    })
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()))
+    assert.ok(events.length > 0)
+    for (const event of events) {
+      assert.equal(event.kind, 'created')
+      assert.equal(event.partNumber, 'PART-1')
+      assert.equal(event.line, 'Robot G')
+      assert.ok(event.targetDate)
+    }
+  } finally {
+    unsubscribe()
+  }
 })
 
 test('committed scheduled create retries replay after Stage 4 is disabled', async () => {

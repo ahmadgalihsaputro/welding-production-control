@@ -127,7 +127,7 @@ const client = {
     },
   },
   productionPart: {
-    findMany: async () => [{
+    findMany: async () => [plan.lines[0].part, {
       partNumber: 'PN-2',
       models: ['MODEL-2'],
       line: 'Robot G',
@@ -161,7 +161,7 @@ const client = {
     },
     update: async ({ data }: { data: Record<string, unknown> }) => {
       writes++
-      return { id: 'day-2', ...data }
+      return { ...plan.lines[0].days[0], ...data }
     },
     create: async ({ data }: { data: Record<string, unknown> }) => {
       writes++
@@ -169,16 +169,22 @@ const client = {
     },
   },
   weeklyPlanReleaseSlot: {
-    findUnique: async () => foreignReleaseSlot
-      ? { id: 'slot-other-plan', planDay: { line: { planId: 'plan-other' } } }
-      : null,
     create: async () => {
       writes++
       return { id: 'slot-new' }
     },
   },
   queueItem: {
-    findMany: async () => [],
+    findFirst: async ({ where }: { where: { weeklyPlanReleaseSlotId?: string | null } }) =>
+      foreignReleaseSlot && where.weeklyPlanReleaseSlotId !== null ? { id: 'foreign-kanban' } : null,
+    findMany: async () => foreignReleaseSlot ? [{
+      productionDate: futureDate, targetShift: 1, archived: false, taken: 10, printedQty: 0,
+      part: { cycleTime: 60 },
+      weeklyPlanReleaseSlot: { planDay: {
+        allocationSnapshot: { version: 2, units: [{ pcs: 10, durationSeconds: 1200 }] },
+        line: { cycleTimeSeconds: 60 },
+      } },
+    }] : [],
     updateMany: async () => {
       writes++
       return { count: 1 }
@@ -210,7 +216,6 @@ const {
   WeeklyPlanQueueEditConflictError,
   WeeklyPlanPreviewStaleError,
   WeeklyPlanScheduleReconciliationError,
-  WeeklyPlanScheduleConflictError,
 } = await import('../../src/modules/weekly-plan/productionPlanning.service.js')
 
 after(() => {
@@ -362,8 +367,9 @@ test('a queue state change after row locking rejects the edit before writes', as
   }
 })
 
-test('an occupied release slot owned by another plan returns a schedule conflict before writes', async () => {
+test('another plan can own a release slot in the same shift without blocking an edit', async () => {
   queueItem.status = 'waiting'
+  replacementCycleTime = 60
   foreignReleaseSlot = true
   writes = 0
   const input = {
@@ -375,16 +381,42 @@ test('an occupied release slot owned by another plan returns a schedule conflict
   const preview = await calculateScheduledWeeklyPlanEditPreview('plan-1', input, undefined, client as never)
 
   try {
-    await assert.rejects(
-      editScheduledWeeklyPlanToQueue('plan-1', 'admin-1', 'Admin', {
-        ...input,
-        previewFingerprint: preview.previewFingerprint,
-      }),
-      WeeklyPlanScheduleConflictError,
-    )
-    assert.equal(writes, 0)
+    assert.equal(preview.dailyAllocations[0].s1Allocation?.normalSpareMinutes, 450)
+    const result = await editScheduledWeeklyPlanToQueue('plan-1', 'admin-1', 'Admin', {
+      ...input,
+      previewFingerprint: preview.previewFingerprint,
+    })
+    assert.equal(result.createdQueueItems, 1)
+    assert.equal(createdQueueData?.weeklyPlanReleaseSlotId, 'slot-new')
   } finally {
     foreignReleaseSlot = false
+  }
+})
+
+test('editing a plan can requeue cancelled demand without restoring the archived Kanban', async () => {
+  queueItem.status = 'waiting'
+  queueItem.archived = true
+  writes = 0
+  createdQueueData = null
+  const input = {
+    revision: 2,
+    periodStart: '2099-01-05',
+    periodEnd: '2099-01-05',
+    lines: [{ partNumber: 'PN-1', customerCollectQty: 10 }],
+  }
+
+  try {
+    const preview = await calculateScheduledWeeklyPlanEditPreview('plan-1', input, undefined, client as never)
+    const result = await editScheduledWeeklyPlanToQueue('plan-1', 'admin-1', 'Admin', {
+      ...input,
+      previewFingerprint: preview.previewFingerprint,
+    })
+    assert.equal(result.createdQueueItems, 1)
+    assert.equal(result.archivedQueueItems, 0)
+    assert.equal(createdQueueData?.weeklyPlanReleaseSlotId, 'slot-1')
+    assert.equal(queueItem.archived, true)
+  } finally {
+    queueItem.archived = false
   }
 })
 

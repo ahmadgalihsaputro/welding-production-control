@@ -42,6 +42,7 @@ const fixture = {
       }] : [],
     }),
   },
+  queueItem: { findMany: async () => [] },
   shiftConfig: { findMany: async () => populatedPreview ? [
     { name: 'Shift 1', workHours: 8, maxOvertimeMinutes: shift1OvertimeMinutes, operatorCount: 1 },
     { name: 'Shift 2', workHours: 7, maxOvertimeMinutes: 150, operatorCount: 1 },
